@@ -299,6 +299,28 @@ func Names(path string) (boards, providers []string) {
 	return boards, providers
 }
 
+// Outline is what a file holds before ${NAME} references are expanded: its
+// provider blocks as written, its board names, and whether it sets a clock.
+type Outline struct {
+	Providers map[string]map[string]any
+	Boards    []string
+	Clock     bool
+}
+
+// ReadOutline decodes a configuration strictly, without expanding or
+// validating it.
+func ReadOutline(b []byte) (Outline, error) {
+	c, err := decode(b)
+	if err != nil {
+		return Outline{}, err
+	}
+	o := Outline{Providers: c.Providers, Clock: c.Clock.URL != ""}
+	for _, b := range c.Boards {
+		o.Boards = append(o.Boards, b.Name)
+	}
+	return o, nil
+}
+
 // Load reads, expands and validates the file at path.
 func Load(path string) (*Config, error) {
 	b, err := os.ReadFile(path)

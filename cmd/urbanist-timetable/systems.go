@@ -98,7 +98,7 @@ func showSystem(ctx context.Context, c *cli.Command) error {
 	for line := range strings.SplitSeq(strings.TrimSpace(s.Notes), "\n") {
 		fmt.Fprintf(w, "# %s\n", line)
 	}
-	fmt.Fprintf(w, "\n%s", providerBlock(s))
+	fmt.Fprintf(w, "\n%s", providerBlock(s, s.ID))
 	fmt.Fprintf(w, "\n# Find stop IDs: urbanist-timetable stops search %s <words...>\n", s.ID)
 	fmt.Fprintf(w, "# Example stop: %s\n", s.SampleStop)
 	return nil

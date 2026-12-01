@@ -22,7 +22,7 @@ import (
 
 func TestRenderConfig(t *testing.T) {
 	sys, _ := catalog.Get("metro-lisboa")
-	got, err := renderConfig(initAnswers{
+	got, err := renderConfig(boardAnswers{
 		system: catalogChoice(sys),
 		stops:  []transit.Stop{{ID: "MP", Name: "Marquês de Pombal"}},
 		lines:  []string{"Azul", `Q"uote`},
@@ -119,7 +119,13 @@ func TestConfigInitFromFlags(t *testing.T) {
 		t.Errorf("--stdout: %q, %v", out, err)
 	}
 
+	out, err = run("--system", "bart", "--stop", "EMBR", "--layout", "grid", "--stdout")
+	if err != nil || !strings.Contains(out, "\n[boards.clock]\nlayout = \"grid\"\n") {
+		t.Errorf("--layout: %q, %v", out, err)
+	}
+
 	usage := map[string][]string{
+		"bad layout":     {"--system", "bart", "--stop", "x", "--layout", "big"},
 		"no flags":       nil,
 		"no stop":        {"--system", "bart"},
 		"unknown system": {"--system", "sf-brat", "--stop", "x"},
@@ -164,8 +170,8 @@ func TestPrompterAsksForEverything(t *testing.T) {
 	p := withCatalog(prompter{
 		in:  bufio.NewReader(strings.NewReader(input)),
 		out: &out,
-		open: func(name string) (transit.Provider, error) {
-			opened = name
+		open: func(sys chosenSystem) (transit.Provider, error) {
+			opened = sys.source
 			return fakeSource{stops: []transit.Stop{{ID: "127", Name: "Times Sq-42 St"}, {ID: "R16", Name: "Times Sq-42 St"}}}, nil
 		},
 	})
@@ -176,8 +182,8 @@ func TestPrompterAsksForEverything(t *testing.T) {
 	if opened != "mta-subway" || a.system.source != "mta-subway" {
 		t.Errorf("opened %q, system %q", opened, a.system.source)
 	}
-	want := initAnswers{system: a.system, stops: []transit.Stop{{ID: "R16", Name: "Times Sq-42 St"}}, lines: []string{"1", "2"}, board: "times-sq-42-st"}
-	if diff := cmp.Diff(want, a, cmp.AllowUnexported(initAnswers{}), cmp.Comparer(func(a, b chosenSystem) bool { return a.source == b.source })); diff != "" {
+	want := boardAnswers{system: a.system, stops: []transit.Stop{{ID: "R16", Name: "Times Sq-42 St"}}, lines: []string{"1", "2"}, board: "times-sq-42-st"}
+	if diff := cmp.Diff(want, a, cmp.AllowUnexported(boardAnswers{}), cmp.Comparer(func(a, b chosenSystem) bool { return a.source == b.source })); diff != "" {
 		t.Errorf("answers (-want +got):\n%s", diff)
 	}
 	for _, s := range []string{"No systems found", "No stops found", "Lines here now: 1, 2.", "Use 1-32 letters"} {
@@ -194,7 +200,7 @@ func TestPrompterWithoutKeysAsksForAStopID(t *testing.T) {
 	p := withCatalog(prompter{
 		in:  bufio.NewReader(strings.NewReader("metro-lisboa\nMP\n\nmp\n")),
 		out: &out,
-		open: func(string) (transit.Provider, error) {
+		open: func(chosenSystem) (transit.Provider, error) {
 			t.Error("opened a source that lacks its keys")
 			return nil, errors.New("no")
 		},
@@ -209,7 +215,7 @@ func TestPrompterWithoutKeysAsksForAStopID(t *testing.T) {
 }
 
 func TestPrompterStopsWhenInputEnds(t *testing.T) {
-	p := withCatalog(prompter{in: bufio.NewReader(strings.NewReader("mta-subway\n")), out: &bytes.Buffer{}, open: func(string) (transit.Provider, error) {
+	p := withCatalog(prompter{in: bufio.NewReader(strings.NewReader("mta-subway\n")), out: &bytes.Buffer{}, open: func(chosenSystem) (transit.Provider, error) {
 		return fakeSource{}, nil
 	}})
 	if _, err := p.ask(t.Context()); !errors.Is(err, errInputEnded) {
@@ -223,7 +229,7 @@ func TestPrompterStopsWhenCanceled(t *testing.T) {
 		r, w := io.Pipe()
 		t.Cleanup(func() { _ = w.Close() })
 		ctx, cancel := context.WithCancel(t.Context())
-		p := withCatalog(prompter{in: bufio.NewReader(r), out: &bytes.Buffer{}, open: func(string) (transit.Provider, error) {
+		p := withCatalog(prompter{in: bufio.NewReader(r), out: &bytes.Buffer{}, open: func(chosenSystem) (transit.Provider, error) {
 			return fakeSource{}, nil
 		}})
 		done := make(chan error, 1)
@@ -243,7 +249,7 @@ func TestPrompterStopsWhenCanceled(t *testing.T) {
 	})
 	t.Run("while searching", func(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
-		p := withCatalog(prompter{in: bufio.NewReader(strings.NewReader("mta-subway\ntimes\ntimes\n")), out: &bytes.Buffer{}, open: func(string) (transit.Provider, error) {
+		p := withCatalog(prompter{in: bufio.NewReader(strings.NewReader("mta-subway\ntimes\ntimes\n")), out: &bytes.Buffer{}, open: func(chosenSystem) (transit.Provider, error) {
 			return cancelingSource{cancel: cancel}, nil
 		}})
 		if _, err := p.ask(ctx); !errors.Is(err, context.Canceled) {
@@ -269,7 +275,7 @@ func TestPrompterPicksFromASearch(t *testing.T) {
 	// search), then a pick.
 	input := "lisbon\n9\nlisbon\n1\ncais\n1\n\n\n"
 	var out bytes.Buffer
-	p := withCatalog(prompter{in: bufio.NewReader(strings.NewReader(input)), out: &out, open: func(string) (transit.Provider, error) {
+	p := withCatalog(prompter{in: bufio.NewReader(strings.NewReader(input)), out: &out, open: func(chosenSystem) (transit.Provider, error) {
 		return fakeSource{stops: []transit.Stop{{ID: "060001", Name: "Cais do Sodré"}}}, nil
 	}})
 	a, err := p.ask(t.Context())
@@ -291,7 +297,7 @@ func TestPrompterPicksADirectorySystem(t *testing.T) {
 	p := prompter{
 		in:  bufio.NewReader(strings.NewReader("san mateo\n1\n70011\n\n\n")),
 		out: &out,
-		open: func(string) (transit.Provider, error) {
+		open: func(chosenSystem) (transit.Provider, error) {
 			t.Error("opened a source that lacks its key")
 			return nil, errors.New("no")
 		},
