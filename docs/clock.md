@@ -432,10 +432,14 @@ that address, and that the clock runs AWTRIX NG 1.2.2 or later.
 `timezone` or `TZ`, so a window like `"07:00-09:00"` may be hours off. A
 board with `no usable data; board not updated` in the logs has neither
 fresh nor recent departures: run `departures` for its stop to see the error.
+A stop whose source is often down can name a
+[fallback](#a-fallback-for-each-stop) to show in the meantime.
 
-**Times are dimmed.** They come from the schedule: the agency publishes no
-realtime feed for those trips, or the feed is failing and the last good
-times are shown. See [Reading the display](#reading-the-display).
+**Times are dimmed.** They are not live predictions: they come from the
+schedule, because the agency publishes no realtime feed for those trips
+or a stop's [fallback](#a-fallback-for-each-stop) is standing in; or from
+the last good fetch, while the source is failing. See
+[Reading the display](#reading-the-display).
 
 **"The schedule ended" or "the schedule starts".** The agency's published
 schedule doesn't cover today, so its times and line names may be out of
