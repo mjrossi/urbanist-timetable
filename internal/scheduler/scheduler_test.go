@@ -23,7 +23,9 @@ type fakeProvider struct {
 	// departures.
 	partial error
 	// live gives every departure a prediction.
-	live  bool
+	live bool
+	// line is the departures' line ID; empty means "azul".
+	line  string
 	calls int
 	// during, if set, runs while a fetch is in progress.
 	during func()
@@ -41,7 +43,11 @@ func (p *fakeProvider) Departures(_ context.Context, q transit.Query) ([]transit
 	if p.partial != nil {
 		err = &transit.PartialError{Err: p.partial}
 	}
-	line := transit.Line{ID: "azul", ShortName: "Azul", Mode: transit.ModeMetro}
+	id := p.line
+	if id == "" {
+		id = "azul"
+	}
+	line := transit.Line{ID: id, ShortName: id, Mode: transit.ModeMetro}
 	var out []transit.Departure
 	for _, m := range []int{2, 6, 10} {
 		d := transit.Departure{

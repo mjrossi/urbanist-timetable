@@ -53,6 +53,9 @@ type SourceResult struct {
 	// Usable.
 	Departures []transit.Departure
 	Filter     transit.Filter
+	// Fallback reports that the stop had no usable data, so this result is
+	// its fallback's: Name, StopID and the rest are the fallback's.
+	Fallback bool
 }
 
 // Rows filters every usable source at now and groups the result into rows.
@@ -84,6 +87,9 @@ type Source struct {
 	Provider transit.Provider
 	StopID   string
 	Filter   transit.Filter
+	// Fallback stands in for the source while it has no usable data. Its
+	// own Fallback is ignored.
+	Fallback *Source
 }
 
 // Board is everything one runner needs.
@@ -111,6 +117,11 @@ type sourceState struct {
 	// partial is the last partial-result problem reported, so a lasting
 	// one is logged when it starts and ends rather than every poll.
 	partial string
+	// fallback is the state of the source's fallback, if it has one.
+	fallback *sourceState
+	// onFallback is set while the fallback stands in, so switching is
+	// logged once each way.
+	onFallback bool
 }
 
 // phase is a board's last logged state, so a lasting one is logged when it
@@ -151,8 +162,18 @@ func NewRunner(b Board, out Output, log *slog.Logger, now func() time.Time) *Run
 		out:   out,
 		log:   log.With(slog.String("board", b.Name)),
 		now:   now,
-		state: make([]sourceState, len(b.Sources)),
+		state: newStates(b.Sources),
 	}
+}
+
+func newStates(srcs []Source) []sourceState {
+	out := make([]sourceState, len(srcs))
+	for i, src := range srcs {
+		if src.Fallback != nil {
+			out[i].fallback = &sourceState{}
+		}
+	}
+	return out
 }
 
 // Run ticks every poll interval until ctx is done.
@@ -264,23 +285,61 @@ func (r *Runner) Snapshot(ctx context.Context, now time.Time) (snap Snapshot, ok
 		}
 	}
 	wg.Wait()
+	// Fallbacks refresh only for stops whose own data is unusable, after
+	// their primary has had its chance this tick.
 	for i, src := range r.board.Sources {
 		st := &r.state[i]
-		res := SourceResult{
-			Name:      src.Name,
-			StopID:    src.StopID,
-			FetchedAt: st.fetchedAt,
-			Failing:   st.failures > 0,
-			Partial:   st.partial,
-			Usable:    !st.fetchedAt.IsZero() && now.Sub(st.fetchedAt) <= r.board.MaxStale,
-			Filter:    src.Filter,
+		if fb := st.fallback; fb != nil && !r.usable(st, now) && !now.Before(fb.nextAttempt) {
+			wg.Go(func() { r.refresh(ctx, *src.Fallback, fb, now) })
 		}
-		if res.Usable {
-			res.Departures, ok = st.deps, true
+	}
+	wg.Wait()
+	for i, src := range r.board.Sources {
+		st := &r.state[i]
+		res := r.result(src, st, now)
+		if fb := st.fallback; fb != nil && !res.Usable && r.usable(fb, now) {
+			res = r.result(*src.Fallback, fb, now)
+			res.Fallback = true
 		}
+		r.noteFallback(ctx, src, st, res.Fallback)
+		ok = ok || res.Usable
 		snap.Sources = append(snap.Sources, res)
 	}
 	return snap, ok
+}
+
+func (r *Runner) usable(st *sourceState, now time.Time) bool {
+	return !st.fetchedAt.IsZero() && now.Sub(st.fetchedAt) <= r.board.MaxStale
+}
+
+func (r *Runner) result(src Source, st *sourceState, now time.Time) SourceResult {
+	res := SourceResult{
+		Name:      src.Name,
+		StopID:    src.StopID,
+		FetchedAt: st.fetchedAt,
+		Failing:   st.failures > 0,
+		Partial:   st.partial,
+		Usable:    r.usable(st, now),
+		Filter:    src.Filter,
+	}
+	if res.Usable {
+		res.Departures = st.deps
+	}
+	return res
+}
+
+// noteFallback logs when a source's fallback starts or stops standing in.
+func (r *Runner) noteFallback(ctx context.Context, src Source, st *sourceState, on bool) {
+	if on == st.onFallback || ctx.Err() != nil {
+		return
+	}
+	st.onFallback = on
+	attrs := []any{slog.String("source", src.Name), slog.String("fallback", src.Fallback.Name)}
+	if on {
+		r.log.InfoContext(ctx, "using fallback", attrs...)
+	} else {
+		r.log.InfoContext(ctx, "fallback ended", attrs...)
+	}
 }
 
 func (r *Runner) refresh(ctx context.Context, src Source, st *sourceState, now time.Time) {
