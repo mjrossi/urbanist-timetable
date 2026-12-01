@@ -52,28 +52,24 @@ func boardFor(cfg *config.Config, b config.Board, provs map[string]transit.Provi
 		Quiet:        cfg.Quiet,
 		Location:     b.Location(),
 	}
-	for _, s := range b.Stops {
-		p, ok := provs[s.Provider]
+	source := func(provider, stop string, f transit.Filter) (scheduler.Source, error) {
+		p, ok := provs[provider]
 		if !ok {
-			return scheduler.Board{}, fmt.Errorf("board %s: provider %q not built", b.Name, s.Provider)
+			return scheduler.Source{}, fmt.Errorf("board %s: provider %q not built", b.Name, provider)
 		}
-		src := scheduler.Source{
-			Name:     s.Provider + ":" + s.Stop,
-			Provider: p,
-			StopID:   s.Stop,
-			Filter:   s.Filter(),
+		return scheduler.Source{Name: provider + ":" + stop, Provider: p, StopID: stop, Filter: f}, nil
+	}
+	for _, s := range b.Stops {
+		src, err := source(s.Provider, s.Stop, s.Filter())
+		if err != nil {
+			return scheduler.Board{}, err
 		}
 		if fb := s.Fallback; fb != nil {
-			fp, ok := provs[fb.Provider]
-			if !ok {
-				return scheduler.Board{}, fmt.Errorf("board %s: provider %q not built", b.Name, fb.Provider)
+			fsrc, err := source(fb.Provider, fb.Stop, s.FallbackFilter())
+			if err != nil {
+				return scheduler.Board{}, err
 			}
-			src.Fallback = &scheduler.Source{
-				Name:     fb.Provider + ":" + fb.Stop,
-				Provider: fp,
-				StopID:   fb.Stop,
-				Filter:   s.FallbackFilter(),
-			}
+			src.Fallback = &fsrc
 		}
 		sb.Sources = append(sb.Sources, src)
 	}
