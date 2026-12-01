@@ -519,6 +519,8 @@ func (b *Board) validate(providers map[string]map[string]any) error {
 				errs = append(errs, fmt.Errorf("stops[%d].fallback: provider and stop are required", j))
 			} else if _, ok := providers[fb.Provider]; !ok {
 				errs = append(errs, fmt.Errorf("stops[%d].fallback: no [providers.%s] section", j, fb.Provider))
+			} else if fb.Provider == s.Provider && fb.Stop == s.Stop {
+				errs = append(errs, fmt.Errorf("stops[%d].fallback: is the stop itself", j))
 			}
 		}
 	}

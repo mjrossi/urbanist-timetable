@@ -171,6 +171,7 @@ func TestInvalid(t *testing.T) {
 		"train needs rows":             {withClock("group = \"train\""), "group"},
 		"fallback no provider section": {minimal + "[boards.stops.fallback]\nprovider = \"nope\"\nstop = \"BC\"\n", "stops[0].fallback: no [providers.nope]"},
 		"fallback missing stop":        {minimal + "[boards.stops.fallback]\nprovider = \"demo\"\n", "stops[0].fallback: provider and stop"},
+		"fallback is the stop itself":  {minimal + "[boards.stops.fallback]\nprovider = \"demo\"\nstop = \"s1\"\n", "stops[0].fallback: is the stop itself"},
 		"nested fallback":              {minimal + "[boards.stops.fallback]\nprovider = \"demo\"\nstop = \"BC\"\n[boards.stops.fallback.fallback]\nprovider = \"demo\"\nstop = \"x\"\n", "fallback"},
 		"duplicate":                    {minimal + "[[boards]]\nname = \"metro\"\n[[boards.stops]]\nprovider = \"demo\"\nstop = \"s\"\n", "duplicate"},
 	}

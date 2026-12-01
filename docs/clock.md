@@ -363,7 +363,9 @@ The fallback is fetched only once the stop's own source has had no good
 data for `max_stale`; until then the last good data is shown, dimmed.
 Its times show as scheduled, dimmer and without the live dot, unless the
 fallback has live data itself. The first good fetch from the stop's own
-source switches back. The logs say when a stop switches either way.
+source switches back. The logs say when a stop switches either way. An
+answer with no departures counts as data, so a suspended line or the end
+of service is not replaced by the fallback's timetable.
 
 Sources name lines and directions differently, so the fallback's
 `lines`, `headsigns` and `directions` are its own: set them with

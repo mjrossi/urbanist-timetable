@@ -301,7 +301,7 @@ func (r *Runner) Snapshot(ctx context.Context, now time.Time) (snap Snapshot, ok
 			res = r.result(*src.Fallback, fb, now)
 			res.Fallback = true
 		}
-		r.noteFallback(ctx, src, st, res.Fallback)
+		r.noteFallback(ctx, src, st, res.Fallback, r.usable(st, now))
 		ok = ok || res.Usable
 		snap.Sources = append(snap.Sources, res)
 	}
@@ -329,15 +329,18 @@ func (r *Runner) result(src Source, st *sourceState, now time.Time) SourceResult
 }
 
 // noteFallback logs when a source's fallback starts or stops standing in.
-func (r *Runner) noteFallback(ctx context.Context, src Source, st *sourceState, on bool) {
+// A fallback that goes stale while the primary is still down is not
+// logged as ended: the board's "no usable data" warning covers it.
+func (r *Runner) noteFallback(ctx context.Context, src Source, st *sourceState, on, primaryUsable bool) {
 	if on == st.onFallback || ctx.Err() != nil {
 		return
 	}
 	st.onFallback = on
 	attrs := []any{slog.String("source", src.Name), slog.String("fallback", src.Fallback.Name)}
-	if on {
+	switch {
+	case on:
 		r.log.InfoContext(ctx, "using fallback", attrs...)
-	} else {
+	case primaryUsable:
 		r.log.InfoContext(ctx, "fallback ended", attrs...)
 	}
 }

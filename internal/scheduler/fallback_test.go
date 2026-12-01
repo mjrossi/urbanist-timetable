@@ -131,6 +131,38 @@ func TestPrimaryRecoveryEndsFallback(t *testing.T) {
 	if n := count(h.logs.msgs, "fallback ended"); n != 1 {
 		t.Errorf("\"fallback ended\" logged %d times, want 1: %q", n, h.logs.msgs)
 	}
+	if h.fallback.calls != 1 {
+		t.Errorf("fallback calls = %d, want 1: none once the primary is back", h.fallback.calls)
+	}
+}
+
+func TestStaleFallbackIsNotLoggedAsEnded(t *testing.T) {
+	h := newFallbackHarness()
+	h.prov.err = errors.New("upstream down")
+	h.runner.Tick(t.Context()) // fallback shown
+	h.fallback.err = errors.New("schedule down")
+	h.now = start.Add(20 * time.Minute)
+	h.runner.Tick(t.Context())
+	if n := count(h.logs.msgs, "fallback ended"); n != 0 {
+		t.Errorf("\"fallback ended\" logged %d times while the primary is down: %q", n, h.logs.msgs)
+	}
+	if n := count(h.logs.msgs, "no usable data; board not updated"); n != 1 {
+		t.Errorf("logs = %q, want one \"no usable data\"", h.logs.msgs)
+	}
+}
+
+// An answer with no departures is data: a suspended line or the end of
+// service is shown as such, not replaced by the fallback's timetable.
+func TestEmptyAnswerDoesNotFallBack(t *testing.T) {
+	h := newFallbackHarness()
+	h.prov.empty = true
+	h.runner.Tick(t.Context())
+	if h.fallback.calls != 0 {
+		t.Errorf("fallback calls = %d, want 0 for an empty answer", h.fallback.calls)
+	}
+	if len(h.out.pushes) != 1 || h.out.pushes[0].Sources[0].Fallback {
+		t.Errorf("want one push from the stop's own source")
+	}
 }
 
 func TestBothDownPublishesNothing(t *testing.T) {

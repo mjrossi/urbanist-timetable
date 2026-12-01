@@ -24,6 +24,8 @@ type fakeProvider struct {
 	partial error
 	// live gives every departure a prediction.
 	live bool
+	// empty returns no departures and no error.
+	empty bool
 	// line is the departures' line ID; empty means "azul".
 	line  string
 	calls int
@@ -38,6 +40,9 @@ func (p *fakeProvider) Departures(_ context.Context, q transit.Query) ([]transit
 	}
 	if p.err != nil {
 		return nil, p.err
+	}
+	if p.empty {
+		return nil, nil
 	}
 	var err error
 	if p.partial != nil {
