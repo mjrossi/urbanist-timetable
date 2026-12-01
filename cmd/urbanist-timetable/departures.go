@@ -365,6 +365,9 @@ func (q query) fetch(ctx context.Context, now time.Time, bq boardQuery) (termout
 		primaryErr error
 	}
 	results := make([]result, len(bq.stops))
+	// shown is the source that answered for each stop, for the title; a
+	// stop that failed keeps only its ID.
+	shown := make([]scheduler.Source, len(bq.stops))
 	var wg sync.WaitGroup
 	for i, s := range bq.stops {
 		wg.Go(func() {
@@ -392,6 +395,7 @@ func (q query) fetch(ctx context.Context, now time.Time, bq boardQuery) (termout
 	wg.Wait()
 	for i, s := range bq.stops {
 		deps, err := results[i].deps, results[i].err
+		shown[i] = scheduler.Source{StopID: s.StopID}
 		if perr := results[i].primaryErr; perr != nil {
 			warn(q.warnings, fmt.Errorf("stop %s: %w; showing %s", s.StopID, perr, results[i].used.Name))
 			b.Fallbacks = append(b.Fallbacks, results[i].used.Name)
@@ -409,6 +413,7 @@ func (q query) fetch(ctx context.Context, now time.Time, bq boardQuery) (termout
 			failed = append(failed, fmt.Errorf("stop %s: %w", s.StopID, err))
 			continue
 		}
+		shown[i] = s
 		kept := s.Filter.Apply(now, deps)
 		hidden += len(deps) - len(kept)
 		narrowed = narrowed || s.Filter.Narrows()
@@ -430,7 +435,7 @@ func (q query) fetch(ctx context.Context, now time.Time, bq boardQuery) (termout
 		b.Partial = true
 		warn(q.warnings, err)
 	}
-	b.Title = title(ctx, now, bq)
+	b.Title = title(ctx, now, bq.name, shown)
 	if len(b.Departures) == 0 && hidden > 0 && narrowed && !q.json {
 		prefix := "note: "
 		if bq.name != "" {
@@ -449,9 +454,9 @@ func warn(w io.Writer, err error) {
 // title names a board's stops where the provider already holds names, and
 // gives IDs otherwise; a name is not worth a search or a metered request.
 // A configured board's name comes first.
-func title(ctx context.Context, now time.Time, bq boardQuery) string {
-	names := make([]string, len(bq.stops))
-	for i, s := range bq.stops {
+func title(ctx context.Context, now time.Time, board string, stops []scheduler.Source) string {
+	names := make([]string, len(stops))
+	for i, s := range stops {
 		names[i] = s.StopID
 		if namer, ok := s.Provider.(transit.StopNamer); ok {
 			if n, ok := namer.StopName(ctx, s.StopID, now); ok {
@@ -460,8 +465,8 @@ func title(ctx context.Context, now time.Time, bq boardQuery) string {
 		}
 	}
 	t := strings.Join(slices.Compact(names), " / ")
-	if bq.name != "" {
-		t = bq.name + ": " + t
+	if board != "" {
+		t = board + ": " + t
 	}
 	return t
 }

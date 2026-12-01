@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -432,5 +433,53 @@ func TestDeparturesBoardFallsBack(t *testing.T) {
 	}
 	if strings.Contains(out, "Reboleira") || strings.Contains(out, "Live data unavailable") {
 		t.Errorf("working primary: %q, want no fallback", out)
+	}
+}
+
+// named is a provider that answers with err (nil for one departure) and
+// names every stop name, counting how often it is asked.
+type named struct {
+	err   error
+	name  string
+	asked *int
+}
+
+func (n named) Departures(_ context.Context, q transit.Query) ([]transit.Departure, error) {
+	if n.err != nil {
+		return nil, n.err
+	}
+	return []transit.Departure{{Line: transit.Line{ID: "1"}, StopID: q.StopID, Scheduled: q.Now.Add(time.Minute), Status: transit.StatusScheduled}}, nil
+}
+
+func (n named) StopName(context.Context, string, time.Time) (string, bool) {
+	*n.asked++
+	return n.name, n.name != ""
+}
+
+// A stop whose source failed is not asked for its name: the request would
+// fail too, and can take as long as the failed fetch.
+func TestTitleComesFromTheSourcesShown(t *testing.T) {
+	now := time.Date(2026, 11, 25, 8, 0, 0, 0, time.UTC)
+	var primaryAsked, fallbackAsked, brokenAsked int
+	down := errors.New("token: context deadline exceeded")
+	q := query{boards: []boardQuery{{
+		name: "metro", source: "metro", window: time.Hour,
+		stops: []scheduler.Source{
+			{
+				Name: "metro:BC", Provider: named{err: down, asked: &primaryAsked}, StopID: "BC",
+				Fallback: &scheduler.Source{Name: "sched:BC", Provider: named{name: "Baixa / Chiado", asked: &fallbackAsked}, StopID: "BC"},
+			},
+			{Name: "metro:XX", Provider: named{err: down, asked: &brokenAsked}, StopID: "XX"},
+		},
+	}}, warnings: io.Discard, log: slog.New(slog.DiscardHandler)}
+	out, err := q.show(t.Context(), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(out, "metro: Baixa / Chiado / XX ") {
+		t.Errorf("output %q, want the fallback's name and the failed stop's ID", out)
+	}
+	if primaryAsked != 0 || brokenAsked != 0 || fallbackAsked != 1 {
+		t.Errorf("asked primary %d, failed stop %d, fallback %d; want 0, 0, 1", primaryAsked, brokenAsked, fallbackAsked)
 	}
 }
