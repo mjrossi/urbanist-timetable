@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"maps"
 	"os"
 	"path/filepath"
@@ -11,10 +12,12 @@ import (
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
+	"github.com/urfave/cli/v3"
 
 	"github.com/mjrossi/urbanist-timetable/internal/config"
 	"github.com/mjrossi/urbanist-timetable/internal/render"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit"
+	"github.com/mjrossi/urbanist-timetable/pkg/transit/catalog"
 )
 
 // startConfig writes the file `config init --system bart --stop EMBR`
@@ -275,13 +278,16 @@ func TestPrompterForAnotherBoard(t *testing.T) {
 	tests := []struct {
 		name       string
 		askLayouts bool
+		given      boardAnswers
 		input      string
 		board      string
 		layout     render.Layout
 	}{
 		// A taken name is refused, and the suggestion avoids it.
-		{"without a clock", false, "mta-subway\ntimes\n1\n\ntimes-sq-42-st\n\n", "times-sq-42-st-2", ""},
-		{"with a clock", true, "mta-subway\ntimes\n1\n\n\nbig\nGrid\n", "times-sq-42-st-2", render.LayoutGrid},
+		{"without a clock", false, boardAnswers{}, "mta-subway\ntimes\n1\n\ntimes-sq-42-st\n\n", "times-sq-42-st-2", ""},
+		{"with a clock", true, boardAnswers{}, "mta-subway\ntimes\n1\n\n\nbig\nGrid\n", "times-sq-42-st-2", render.LayoutGrid},
+		// Flags answer their questions, so only the system and stop are asked.
+		{"with flags", false, boardAnswers{lines: []string{"1"}, board: "work", layout: render.LayoutRows}, "mta-subway\ntimes\n1\n", "work", render.LayoutRows},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -289,10 +295,11 @@ func TestPrompterForAnotherBoard(t *testing.T) {
 			p := withCatalog(prompter{
 				in:  bufio.NewReader(strings.NewReader(tt.input)),
 				out: &out,
-				open: func(string) (transit.Provider, error) {
+				open: func(chosenSystem) (transit.Provider, error) {
 					return fakeSource{stops: []transit.Stop{{ID: "127", Name: "Times Sq-42 St"}}}, nil
 				},
 				taken:      []string{"times-sq-42-st"},
+				given:      tt.given,
 				askLayouts: tt.askLayouts,
 			})
 			a, err := p.ask(t.Context())
@@ -304,6 +311,82 @@ func TestPrompterForAnotherBoard(t *testing.T) {
 			}
 			if asked := strings.Contains(out.String(), "Clock layout"); asked != tt.askLayouts {
 				t.Errorf("asked for a layout: %v; prompts:\n%s", asked, out.String())
+			}
+			for prompt, given := range map[string]bool{"Only some lines": tt.given.lines != nil, "Board name": tt.given.board != ""} {
+				if asked := strings.Contains(out.String(), prompt); asked == given {
+					t.Errorf("asked %q: %v; prompts:\n%s", prompt, asked, out.String())
+				}
+			}
+		})
+	}
+}
+
+func TestGivenAnswers(t *testing.T) {
+	tests := []struct {
+		name string
+		args []string
+		want boardAnswers
+		err  string
+	}{
+		{"none", nil, boardAnswers{}, ""},
+		{"all", []string{"--lines", "1,2", "--name", "work", "--layout", "Grid"}, boardAnswers{lines: []string{"1", "2"}, board: "work", layout: render.LayoutGrid}, ""},
+		{"bad layout", []string{"--layout", "big"}, boardAnswers{}, "must be departure, rows or grid"},
+		{"bad name", []string{"--name", "a b"}, boardAnswers{}, "must be 1-32 letters"},
+		{"taken name", []string{"--name", "home"}, boardAnswers{}, "already exists"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var (
+				got boardAnswers
+				err error
+			)
+			c := &cli.Command{Name: "add", Flags: boardFlags(), Action: func(_ context.Context, c *cli.Command) error {
+				got, err = givenAnswers(c, []string{"home"})
+				return nil
+			}}
+			if rerr := c.Run(t.Context(), append([]string{"add"}, tt.args...)); rerr != nil {
+				t.Fatal(rerr)
+			}
+			if tt.err != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.err) {
+					t.Fatalf("error %v, want %q", err, tt.err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if diff := cmp.Diff(tt.want, got, cmp.AllowUnexported(boardAnswers{}, chosenSystem{})); diff != "" {
+				t.Errorf("answers (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// The stop search opens the block the board will read, found by its
+// system rather than by its name.
+func TestOpenChosen(t *testing.T) {
+	bart, _ := catalog.Get("bart")
+	sys := catalogChoice(bart)
+	for _, tt := range []struct {
+		name, file, err string
+	}{
+		{"no block", "", ""},
+		{"a block named for another system", "[providers.bart]\nsystem = \"mta-subway\"\napi_key = \"${UNSET_FOR_OPEN_CHOSEN}\"\n", ""},
+		{"a block for the system", "[providers.home]\nsystem = \"bart\"\napi_key = \"${UNSET_FOR_OPEN_CHOSEN}\"\n", "providers.home"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "config.toml")
+			if err := os.WriteFile(path, []byte(tt.file), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			existing, err := config.ReadOutline([]byte(tt.file))
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = openChosen(t.Context(), path, existing, sys, nil)
+			if tt.err == "" && err != nil || tt.err != "" && (err == nil || !strings.Contains(err.Error(), tt.err)) {
+				t.Errorf("error %v, want %q", err, tt.err)
 			}
 		})
 	}

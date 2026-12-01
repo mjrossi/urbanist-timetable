@@ -24,6 +24,7 @@ import (
 	"github.com/mjrossi/urbanist-timetable/pkg/awtrix"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit/catalog"
+	"github.com/mjrossi/urbanist-timetable/pkg/transit/providers"
 )
 
 // maxListed caps the stops a search lists, so a short search does not fill
@@ -36,7 +37,8 @@ func initCommand() *cli.Command {
 		Usage: "create a configuration file with a system and a stop",
 		Description: "At a terminal without flags, asks for an agency or city, searches\n" +
 			"for your stop, and saves it as a board that `departures` shows without\n" +
-			"arguments. With flags, or when input is not a terminal, --system and\n" +
+			"arguments; --lines, --name and --layout answer their questions. With\n" +
+			"--system or --stop, or when input is not a terminal, --system and\n" +
 			"--stop are required. Writes to --config, and does not replace a file that\n" +
 			"exists unless --force.\n\n" +
 			"   urbanist-timetable config init\n" +
@@ -256,35 +258,67 @@ func printKeyHint(w io.Writer, sys chosenSystem, missing []string, then string) 
 }
 
 // askAnswers asks at a terminal, or reads the flags. existing is the file a
-// board is added to, if any: its board names are taken, and the layout is
-// asked for only when it sets a clock.
+// board is added to, if any: its board names are taken, its blocks are
+// where stops are searched, and the layout is asked for only when it sets a
+// clock.
 func askAnswers(ctx context.Context, c *cli.Command, existing config.Outline) (boardAnswers, error) {
 	dir := newDirectory(c)
 	if c.IsSet("system") || c.IsSet("stop") || !isTerminal(c.Root().Reader) || !isTerminal(c.Root().ErrWriter) {
 		return answersFromFlags(ctx, c, dir, existing.Boards)
 	}
+	given, err := givenAnswers(c, existing.Boards)
+	if err != nil {
+		return boardAnswers{}, err
+	}
 	path := c.String("config")
 	p := prompter{
 		in:  bufio.NewReader(c.Root().Reader),
 		out: c.Root().ErrWriter,
-		open: func(name string) (transit.Provider, error) {
-			return openSource(ctx, path, name, dir, providerOptions(c)...)
+		open: func(sys chosenSystem) (transit.Provider, error) {
+			return openChosen(ctx, path, existing, sys, dir, providerOptions(c)...)
 		},
 		find: dir.Search,
 		resolve: func(ctx context.Context, id string) (chosenSystem, error) {
 			return resolveChoice(ctx, dir, id)
 		},
 		taken:      existing.Boards,
+		given:      given,
 		askLayouts: existing.Clock && !c.IsSet("layout"),
 	}
-	a, err := p.ask(ctx)
+	return p.ask(ctx)
+}
+
+// openChosen opens sys for the stop search. A block in the file for sys is
+// the one the board will read, so it is opened; otherwise sys is opened by
+// its ID, and a block that only shares that name is not used.
+func openChosen(ctx context.Context, path string, existing config.Outline, sys chosenSystem, dir *directory.Directory, opts ...providers.Option) (transit.Provider, error) {
+	if name, ok := findBlock(existing.Providers, sys.settings); ok {
+		return openSource(ctx, path, name, dir, opts...)
+	}
+	if cs, ok := catalog.Get(sys.source); ok {
+		return providers.Open(sys.source, envSettings(cs), opts...)
+	}
+	return openDirectorySystem(ctx, dir, sys.source, opts...)
+}
+
+// givenAnswers reads the board flags other than --system and --stop. They
+// are checked before any question, so a bad flag does not waste answers.
+func givenAnswers(c *cli.Command, taken []string) (boardAnswers, error) {
+	layout, err := parseLayout(c, c.String("layout"))
 	if err != nil {
 		return boardAnswers{}, err
 	}
-	if c.IsSet("layout") {
-		if a.layout, err = parseLayout(c, c.String("layout")); err != nil {
-			return boardAnswers{}, err
-		}
+	a := boardAnswers{board: c.String("name"), layout: layout}
+	// An unset --lines reads as empty, not nil, and nil is what asks.
+	if c.IsSet("lines") {
+		a.lines = c.StringSlice("lines")
+	}
+	switch {
+	case a.board == "":
+	case !awtrix.ValidAppName(a.board):
+		return boardAnswers{}, newUsageError(c, "board name %q must be 1-32 letters, digits, - or _", a.board)
+	case slices.Contains(taken, a.board):
+		return boardAnswers{}, newUsageError(c, "a board named %q already exists; choose another --name", a.board)
 	}
 	return a, nil
 }
@@ -294,7 +328,7 @@ func answersFromFlags(ctx context.Context, c *cli.Command, dir *directory.Direct
 	if id == "" || len(stops) == 0 {
 		return boardAnswers{}, newUsageError(c, "give --system and --stop, such as `config %s --system mta-subway --stop 127N`; find stop IDs with `stops search`", c.Name)
 	}
-	layout, err := parseLayout(c, c.String("layout"))
+	a, err := givenAnswers(c, taken)
 	if err != nil {
 		return boardAnswers{}, err
 	}
@@ -305,17 +339,12 @@ func answersFromFlags(ctx context.Context, c *cli.Command, dir *directory.Direct
 	if sys.warning != "" {
 		fmt.Fprintln(c.Root().ErrWriter, sys.warning)
 	}
-	a := boardAnswers{system: sys, lines: c.StringSlice("lines"), board: c.String("name"), layout: layout}
+	a.system = sys
 	for _, s := range dedupe(stops) {
 		a.stops = append(a.stops, transit.Stop{ID: s})
 	}
-	switch {
-	case a.board == "":
+	if a.board == "" {
 		a.board = unused(slug(sys.name+"-"+stops[0]), taken)
-	case !awtrix.ValidAppName(a.board):
-		return boardAnswers{}, newUsageError(c, "board name %q must be 1-32 letters, digits, - or _", a.board)
-	case slices.Contains(taken, a.board):
-		return boardAnswers{}, newUsageError(c, "a board named %q already exists; choose another --name", a.board)
 	}
 	return a, nil
 }
@@ -358,17 +387,21 @@ func unused(name string, taken []string) string {
 // Ctrl-D.
 var errInputEnded = errors.New("config: input ended before the answers were complete")
 
-// prompter asks for the answers at a terminal. open builds a source by
-// name, find searches for systems and resolve looks one up by ID, so tests
-// can give fakes.
+// prompter asks for the answers at a terminal. open builds the chosen
+// system's source, find searches for systems and resolve looks one up by
+// ID, so tests can give fakes.
 type prompter struct {
 	in      *bufio.Reader
 	out     io.Writer
-	open    func(name string) (transit.Provider, error)
+	open    func(sys chosenSystem) (transit.Provider, error)
 	find    func(ctx context.Context, words string) (directory.Results, error)
 	resolve func(ctx context.Context, id string) (chosenSystem, error)
 	// taken lists the board names already in use.
 	taken []string
+	// given holds the answers from flags. Its lines when not nil and its
+	// board when not empty are not asked; its layout stands unless
+	// askLayouts.
+	given boardAnswers
 	// askLayouts asks for the board's clock layout, which only the clock
 	// uses.
 	askLayouts bool
@@ -379,7 +412,8 @@ func (p prompter) ask(ctx context.Context) (boardAnswers, error) {
 	if err != nil {
 		return boardAnswers{}, err
 	}
-	a := boardAnswers{system: sys}
+	a := p.given
+	a.system = sys
 	// Before the stop search, which downloads the schedule.
 	if sys.warning != "" {
 		fmt.Fprintln(p.out, sys.warning)
@@ -391,7 +425,7 @@ func (p prompter) ask(ctx context.Context) (boardAnswers, error) {
 		if sys.keyInfo != "" {
 			fmt.Fprintf(p.out, "Get a key at %s\n", termout.Clean(sys.keyInfo))
 		}
-	} else if prov, err = p.open(sys.source); err != nil {
+	} else if prov, err = p.open(sys); err != nil {
 		fmt.Fprintf(p.out, "\nCould not open %s: %s\n", sys.source, oneLine(err))
 	}
 
@@ -401,11 +435,15 @@ func (p prompter) ask(ctx context.Context) (boardAnswers, error) {
 	}
 	a.stops = []transit.Stop{stop}
 
-	if a.lines, err = p.askLines(ctx, prov, stop.ID); err != nil {
-		return boardAnswers{}, err
+	if a.lines == nil {
+		if a.lines, err = p.askLines(ctx, prov, stop.ID); err != nil {
+			return boardAnswers{}, err
+		}
 	}
-	if a.board, err = p.askBoard(ctx, unused(slug(cmp.Or(stop.Name, stop.ID)), p.taken)); err != nil {
-		return boardAnswers{}, err
+	if a.board == "" {
+		if a.board, err = p.askBoard(ctx, unused(slug(cmp.Or(stop.Name, stop.ID)), p.taken)); err != nil {
+			return boardAnswers{}, err
+		}
 	}
 	if p.askLayouts {
 		if a.layout, err = p.askLayout(ctx); err != nil {

@@ -30,6 +30,9 @@ version may break configuration.
 
 - `config init --stop` without `--system` now asks for `--system` instead
   of starting the questions and ignoring `--stop`.
+- At a terminal, `config init --name` and `--lines` answer their
+  questions instead of being ignored, and a bad `--name` or `--layout` is
+  refused before the first question.
 
 ## [0.8.0] - 2026-11-27
 
