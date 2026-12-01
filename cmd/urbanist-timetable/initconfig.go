@@ -234,12 +234,17 @@ func initConfig(ctx context.Context, c *cli.Command) error {
 	}
 	w := c.Root().Writer
 	fmt.Fprintf(w, "Saved %s.\n", path)
-	if missing := a.system.missing(); len(missing) > 0 {
-		printKeyHint(w, a.system, missing, ", then try: urbanist-timetable departures")
-	} else {
-		fmt.Fprintln(w, "Try: urbanist-timetable departures")
-	}
+	printTry(w, a.system, a.system.missing(), "urbanist-timetable departures")
 	return nil
+}
+
+// printTry says what to run next, once the missing variables are set.
+func printTry(w io.Writer, sys chosenSystem, missing []string, try string) {
+	if len(missing) > 0 {
+		printKeyHint(w, sys, missing, ", then try: "+try)
+		return
+	}
+	fmt.Fprintln(w, "Try: "+try)
 }
 
 // printKeyHint says which variables to set and where to get a key.

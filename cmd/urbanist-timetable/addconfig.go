@@ -60,11 +60,16 @@ func addConfig(ctx context.Context, c *cli.Command) error {
 		return err
 	}
 
+	// A block already in the file is taken to be set up.
+	var missing []string
+	if added != "" {
+		missing = a.system.missing()
+	}
 	if c.Bool("stdout") {
 		if _, err := io.WriteString(c.Root().Writer, src); err != nil {
 			return err
 		}
-		if missing := a.system.missing(); added != "" && len(missing) > 0 {
+		if len(missing) > 0 {
 			printKeyHint(c.Root().ErrWriter, a.system, missing, "")
 		}
 		return nil
@@ -78,12 +83,7 @@ func addConfig(ctx context.Context, c *cli.Command) error {
 		fmt.Fprintf(w, ", with [providers.%s]", added)
 	}
 	fmt.Fprintln(w, ".")
-	try := "urbanist-timetable departures " + a.board
-	if missing := a.system.missing(); added != "" && len(missing) > 0 {
-		printKeyHint(w, a.system, missing, ", then try: "+try)
-	} else {
-		fmt.Fprintln(w, "Try: "+try)
-	}
+	printTry(w, a.system, missing, "urbanist-timetable departures "+a.board)
 	return nil
 }
 
