@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 	"unicode"
@@ -157,6 +158,40 @@ func TestPartialBoardSaysSo(t *testing.T) {
 	}
 	if !bytes.Contains(out.Bytes(), []byte("Some data could not be loaded")) {
 		t.Errorf("empty partial board: %q", out.String())
+	}
+}
+
+func TestFallbackNote(t *testing.T) {
+	const note = "Live data unavailable; showing sched:BC.\n"
+	b := board(dep(bus, "Cais do Sodré", 3, false))
+	var text, js bytes.Buffer
+	if err := termout.Text(&text, b, termout.Options{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := termout.JSON(&js, b); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(text.String(), "Live data unavailable") || strings.Contains(js.String(), "fallbacks") {
+		t.Errorf("board without fallbacks: %q %q", text.String(), js.String())
+	}
+	b.Fallbacks = []string{"sched:BC"}
+	text.Reset()
+	js.Reset()
+	if err := termout.Text(&text, b, termout.Options{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := termout.JSON(&js, b); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix(text.String(), note) {
+		t.Errorf("text %q, want it to end with %q", text.String(), note)
+	}
+	var v struct{ Fallbacks []string }
+	if err := json.Unmarshal(js.Bytes(), &v); err != nil {
+		t.Fatal(err)
+	}
+	if diff := cmp.Diff([]string{"sched:BC"}, v.Fallbacks); diff != "" {
+		t.Errorf("json fallbacks (-want +got):\n%s", diff)
 	}
 }
 

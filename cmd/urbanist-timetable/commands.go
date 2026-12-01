@@ -113,15 +113,21 @@ func logStartup(ctx context.Context, log *slog.Logger, cfg *config.Config, clock
 		slog.Any("quiet_hours", cfg.QuietHours))
 	for _, b := range cfg.Boards {
 		stops := make([]string, len(b.Stops))
+		var fallbacks []string
 		for i, s := range b.Stops {
 			stops[i] = s.Provider + ":" + s.Stop
+			if fb := s.Fallback; fb != nil {
+				fallbacks = append(fallbacks, fb.Provider+":"+fb.Stop)
+			}
 		}
-		log.InfoContext(ctx, "board configured",
-			slog.String("board", b.Name),
-			slog.Any("stops", stops),
+		attrs := []any{slog.String("board", b.Name), slog.Any("stops", stops)}
+		if len(fallbacks) > 0 {
+			attrs = append(attrs, slog.Any("fallbacks", fallbacks))
+		}
+		log.InfoContext(ctx, "board configured", append(attrs,
 			slog.Any("active_hours", b.ActiveHours),
 			slog.Duration("poll_interval", b.PollInterval.D()),
-			slog.Duration("lifetime", b.Clock.Lifetime.D()))
+			slog.Duration("lifetime", b.Clock.Lifetime.D()))...)
 	}
 }
 

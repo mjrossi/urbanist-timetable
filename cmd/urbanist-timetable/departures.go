@@ -185,6 +185,9 @@ func boardsQuery(c *cli.Command, args []string) (query, error) {
 	for _, b := range boards {
 		for _, s := range b.Stops {
 			used[s.Provider] = cfg.Providers[s.Provider]
+			if fb := s.Fallback; fb != nil {
+				used[fb.Provider] = cfg.Providers[fb.Provider]
+			}
 		}
 	}
 	provs, err := buildProviders(used, providerOptions(c)...)
@@ -208,6 +211,9 @@ func boardsQuery(c *cli.Command, args []string) (query, error) {
 		var blocks []string
 		for i, s := range b.Stops {
 			bq.stops[i].Filter = flagFilter(c, bq.stops[i].Filter)
+			if fb := bq.stops[i].Fallback; fb != nil {
+				fb.Filter = flagFilter(c, fb.Filter)
+			}
 			blocks = append(blocks, s.Provider)
 		}
 		bq.source = strings.Join(dedupe(blocks), ", ")
@@ -352,6 +358,11 @@ func (q query) fetch(ctx context.Context, now time.Time, bq boardQuery) (termout
 	type result struct {
 		deps []transit.Departure
 		err  error
+		// used is the fallback when it stood in for the stop, otherwise the
+		// stop itself.
+		used scheduler.Source
+		// primaryErr is the stop's own failure when its fallback stood in.
+		primaryErr error
 	}
 	results := make([]result, len(bq.stops))
 	var wg sync.WaitGroup
@@ -359,14 +370,33 @@ func (q query) fetch(ctx context.Context, now time.Time, bq boardQuery) (termout
 		wg.Go(func() {
 			start := time.Now()
 			deps, err := s.Provider.Departures(ctx, transit.Query{StopID: s.StopID, Now: now, Window: bq.window})
-			results[i] = result{deps, err}
 			q.log.DebugContext(ctx, "fetched stop", slog.String("board", bq.name), slog.String("stop", s.Name),
 				slog.Int("departures", len(deps)), slog.Duration("took", time.Since(start).Round(time.Millisecond)), slog.Any("err", err))
+			results[i] = result{deps: deps, err: err, used: s}
+			var partial *transit.PartialError
+			if err == nil || errors.As(err, &partial) || s.Fallback == nil || ctx.Err() != nil {
+				return
+			}
+			fb := *s.Fallback
+			start = time.Now()
+			fdeps, ferr := fb.Provider.Departures(ctx, transit.Query{StopID: fb.StopID, Now: now, Window: bq.window})
+			q.log.DebugContext(ctx, "fetched fallback", slog.String("board", bq.name), slog.String("stop", fb.Name),
+				slog.Int("departures", len(fdeps)), slog.Duration("took", time.Since(start).Round(time.Millisecond)), slog.Any("err", ferr))
+			if ferr != nil && !errors.As(ferr, &partial) {
+				results[i].err = errors.Join(err, fmt.Errorf("fallback %s: %w", fb.Name, ferr))
+				return
+			}
+			results[i] = result{deps: fdeps, err: ferr, used: fb, primaryErr: err}
 		})
 	}
 	wg.Wait()
 	for i, s := range bq.stops {
 		deps, err := results[i].deps, results[i].err
+		if perr := results[i].primaryErr; perr != nil {
+			warn(q.warnings, fmt.Errorf("stop %s: %w; showing %s", s.StopID, perr, results[i].used.Name))
+			b.Fallbacks = append(b.Fallbacks, results[i].used.Name)
+			s = results[i].used
+		}
 		var partial *transit.PartialError
 		switch {
 		case errors.As(err, &partial):

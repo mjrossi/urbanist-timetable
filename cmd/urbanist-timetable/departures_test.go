@@ -399,3 +399,38 @@ func TestDeparturesFromAScheduleAlone(t *testing.T) {
 		t.Errorf("output %s, want a timetabled departure to Harbor", out)
 	}
 }
+
+func TestDeparturesBoardFallsBack(t *testing.T) {
+	at(t, carrisRecorded)
+	providers := carrisServer(t) + "[providers.demo]\n[[providers.demo.lines]]\nid = \"azul\"\nheadsign = \"Reboleira\"\nheadway = \"6m\"\n"
+	config := func(stop string) string {
+		return "[clock]\nurl = \"http://clock.local\"\n" + providers +
+			"[[boards]]\nname = \"bus\"\n[[boards.stops]]\nprovider = \"cm\"\nstop = \"" + stop + "\"\n" +
+			"[boards.stops.fallback]\nprovider = \"demo\"\nstop = \"s1\"\n"
+	}
+	const note = "Live data unavailable; showing demo:s1."
+
+	out, stderr, err := runCLIOut(t, config("999999"), "departures", "bus")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "Reboleira") || !strings.Contains(out, note) {
+		t.Errorf("stdout %q, want the fallback's departures and %q", out, note)
+	}
+	if !strings.Contains(stderr, "stop 999999") || !strings.Contains(stderr, "showing demo:s1") {
+		t.Errorf("stderr %q, want a warning naming the stop and its fallback", stderr)
+	}
+
+	out, _, err = runCLIOut(t, config("999999"), "departures", "--lines", "x", "bus")
+	if err != nil || !strings.Contains(out, "No departures") {
+		t.Errorf("--lines must filter the fallback too: %q, %v", out, err)
+	}
+
+	out, _, err = runCLIOut(t, config("060001"), "departures", "bus")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out, "Reboleira") || strings.Contains(out, "Live data unavailable") {
+		t.Errorf("working primary: %q, want no fallback", out)
+	}
+}

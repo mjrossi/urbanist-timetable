@@ -33,6 +33,9 @@ type Board struct {
 	Departures []transit.Departure
 	// Partial is set when part of the data could not be loaded.
 	Partial bool
+	// Fallbacks name the fallback sources shown for stops whose own source
+	// failed, such as "sched:BC".
+	Fallbacks []string
 }
 
 // Options shape the text output.
@@ -126,6 +129,9 @@ func Text(w io.Writer, b Board, o Options) error {
 		sb.WriteString("x = canceled\n")
 	}
 	sb.WriteString(partialNote(b))
+	if len(b.Fallbacks) > 0 {
+		sb.WriteString("Live data unavailable; showing " + strings.Join(b.Fallbacks, ", ") + ".\n")
+	}
 	_, err := io.WriteString(w, sb.String())
 	return err
 }
@@ -194,6 +200,7 @@ type jsonBoard struct {
 	Source     string          `json:"source"`
 	At         time.Time       `json:"at"`
 	Partial    bool            `json:"partial"`
+	Fallbacks  []string        `json:"fallbacks,omitempty"`
 	Departures []jsonDeparture `json:"departures"`
 }
 
@@ -351,7 +358,7 @@ func encode(w io.Writer, v any) error {
 func jsonFor(b Board) jsonBoard {
 	deps := slices.Clone(b.Departures)
 	transit.SortByTime(deps)
-	out := jsonBoard{Board: b.Name, Source: b.Source, At: b.At, Partial: b.Partial, Departures: []jsonDeparture{}}
+	out := jsonBoard{Board: b.Name, Source: b.Source, At: b.At, Partial: b.Partial, Fallbacks: b.Fallbacks, Departures: []jsonDeparture{}}
 	for _, d := range deps {
 		out.Departures = append(out.Departures, jsonDeparture{
 			Stop:      d.StopID,

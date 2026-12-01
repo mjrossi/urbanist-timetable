@@ -57,12 +57,25 @@ func boardFor(cfg *config.Config, b config.Board, provs map[string]transit.Provi
 		if !ok {
 			return scheduler.Board{}, fmt.Errorf("board %s: provider %q not built", b.Name, s.Provider)
 		}
-		sb.Sources = append(sb.Sources, scheduler.Source{
+		src := scheduler.Source{
 			Name:     s.Provider + ":" + s.Stop,
 			Provider: p,
 			StopID:   s.Stop,
 			Filter:   s.Filter(),
-		})
+		}
+		if fb := s.Fallback; fb != nil {
+			fp, ok := provs[fb.Provider]
+			if !ok {
+				return scheduler.Board{}, fmt.Errorf("board %s: provider %q not built", b.Name, fb.Provider)
+			}
+			src.Fallback = &scheduler.Source{
+				Name:     fb.Provider + ":" + fb.Stop,
+				Provider: fp,
+				StopID:   fb.Stop,
+				Filter:   s.FallbackFilter(),
+			}
+		}
+		sb.Sources = append(sb.Sources, src)
 	}
 	return sb, nil
 }
