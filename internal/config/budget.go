@@ -78,11 +78,17 @@ func (c *Config) EstimateRequests(refresh map[string]time.Duration) map[string]i
 	boards := map[source][]Board{}
 	for _, b := range c.Boards {
 		for _, s := range b.Stops {
-			if _, ok := refresh[s.Provider]; !ok {
-				continue
+			srcs := []source{{s.Provider, s.Stop}}
+			// A fallback is counted as always polled, so a long outage of
+			// the primary cannot exceed the quota.
+			if fb := s.Fallback; fb != nil {
+				srcs = append(srcs, source{fb.Provider, fb.Stop})
 			}
-			k := source{s.Provider, s.Stop}
-			boards[k] = append(boards[k], b)
+			for _, k := range srcs {
+				if _, ok := refresh[k.provider]; ok {
+					boards[k] = append(boards[k], b)
+				}
+			}
 		}
 	}
 

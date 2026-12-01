@@ -151,25 +151,28 @@ func TestEnvExpansion(t *testing.T) {
 
 func TestInvalid(t *testing.T) {
 	tests := map[string]struct{ src, want string }{
-		"unknown key":         {minimal + "color = 1\n", "color"},
-		"bad name":            {strings.Replace(minimal, `name = "metro"`, `name = "my board"`, 1), "name"},
-		"fast poll":           {strings.Replace(minimal, `name = "metro"`, "name = \"m\"\npoll_interval = \"5s\"", 1), "poll_interval"},
-		"short life":          {withClock("lifetime = \"20s\""), "clock.lifetime"},
-		"no provider section": {strings.Replace(minimal, "[providers.demo]", "", 1), "providers.demo"},
-		"bad hours":           {strings.Replace(minimal, `name = "metro"`, "name = \"m\"\nactive_hours = \"6-23\"", 1), "active_hours: "},
-		"bad quiet hours":     {"quiet_hours = \"23-6\"\n" + minimal, "quiet_hours: "},
-		"all-day quiet hours": {"quiet_hours = \"00:00-00:00\"\n" + minimal, "quiet_hours: "},
-		"unquoted hours":      {strings.Replace(minimal, `name = "metro"`, "name = \"m\"\nactive_hours = 6", 1), "active_hours: "},
-		"unquoted quiet int":  {"quiet_hours = 6\n" + minimal, "quiet_hours: "},
-		"unquoted quiet num":  {"quiet_hours = 6.5\n" + minimal, "quiet_hours: "},
-		"unquoted quiet bool": {"quiet_hours = true\n" + minimal, "quiet_hours: "},
-		"bad zone":            {"timezone = \"Mars/Olympus\"\n" + minimal, "timezone"},
-		"bad layout":          {withClock("layout = \"columns\""), "clock: layout"},
-		"bad overflow":        {withClock("overflow = \"wrap\""), "overflow"},
-		"negative rows":       {withClock("max_rows = -1"), "max_rows"},
-		"bad group":           {withClock("group = \"line\""), "group"},
-		"train needs rows":    {withClock("group = \"train\""), "group"},
-		"duplicate":           {minimal + "[[boards]]\nname = \"metro\"\n[[boards.stops]]\nprovider = \"demo\"\nstop = \"s\"\n", "duplicate"},
+		"unknown key":                  {minimal + "color = 1\n", "color"},
+		"bad name":                     {strings.Replace(minimal, `name = "metro"`, `name = "my board"`, 1), "name"},
+		"fast poll":                    {strings.Replace(minimal, `name = "metro"`, "name = \"m\"\npoll_interval = \"5s\"", 1), "poll_interval"},
+		"short life":                   {withClock("lifetime = \"20s\""), "clock.lifetime"},
+		"no provider section":          {strings.Replace(minimal, "[providers.demo]", "", 1), "providers.demo"},
+		"bad hours":                    {strings.Replace(minimal, `name = "metro"`, "name = \"m\"\nactive_hours = \"6-23\"", 1), "active_hours: "},
+		"bad quiet hours":              {"quiet_hours = \"23-6\"\n" + minimal, "quiet_hours: "},
+		"all-day quiet hours":          {"quiet_hours = \"00:00-00:00\"\n" + minimal, "quiet_hours: "},
+		"unquoted hours":               {strings.Replace(minimal, `name = "metro"`, "name = \"m\"\nactive_hours = 6", 1), "active_hours: "},
+		"unquoted quiet int":           {"quiet_hours = 6\n" + minimal, "quiet_hours: "},
+		"unquoted quiet num":           {"quiet_hours = 6.5\n" + minimal, "quiet_hours: "},
+		"unquoted quiet bool":          {"quiet_hours = true\n" + minimal, "quiet_hours: "},
+		"bad zone":                     {"timezone = \"Mars/Olympus\"\n" + minimal, "timezone"},
+		"bad layout":                   {withClock("layout = \"columns\""), "clock: layout"},
+		"bad overflow":                 {withClock("overflow = \"wrap\""), "overflow"},
+		"negative rows":                {withClock("max_rows = -1"), "max_rows"},
+		"bad group":                    {withClock("group = \"line\""), "group"},
+		"train needs rows":             {withClock("group = \"train\""), "group"},
+		"fallback no provider section": {minimal + "[boards.stops.fallback]\nprovider = \"nope\"\nstop = \"BC\"\n", "stops[0].fallback: no [providers.nope]"},
+		"fallback missing stop":        {minimal + "[boards.stops.fallback]\nprovider = \"demo\"\n", "stops[0].fallback: provider and stop"},
+		"nested fallback":              {minimal + "[boards.stops.fallback]\nprovider = \"demo\"\nstop = \"BC\"\n[boards.stops.fallback.fallback]\nprovider = \"demo\"\nstop = \"x\"\n", "fallback"},
+		"duplicate":                    {minimal + "[[boards]]\nname = \"metro\"\n[[boards.stops]]\nprovider = \"demo\"\nstop = \"s\"\n", "duplicate"},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -336,6 +339,41 @@ func TestStopFilter(t *testing.T) {
 	want := transit.Filter{Lines: []string{"azul"}, Headsigns: []string{"Santa"}, MinLead: 4 * time.Minute, KeepCanceled: true}
 	if diff := cmp.Diff(want, cfg.Boards[0].Stops[0].Filter()); diff != "" {
 		t.Errorf("filter mismatch (-want +got):\n%s", diff)
+	}
+}
+
+func TestStopFallback(t *testing.T) {
+	base := strings.Replace(minimal, "%s", "clock.local", 1) + "lines = [\"azul\"]\nmin_lead = \"2m\"\n"
+	tests := map[string]struct {
+		fallback   string
+		want       *config.StopFallback
+		wantFilter transit.Filter
+	}{
+		"own lines": {
+			fallback:   "lines = [\"Am\"]\n",
+			want:       &config.StopFallback{Provider: "sched", Stop: "BC", Lines: []string{"Am"}},
+			wantFilter: transit.Filter{Lines: []string{"Am"}, MinLead: 2 * time.Minute},
+		},
+		"lines not inherited": {
+			want:       &config.StopFallback{Provider: "sched", Stop: "BC"},
+			wantFilter: transit.Filter{MinLead: 2 * time.Minute},
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			src := base + "[boards.stops.fallback]\nprovider = \"sched\"\nstop = \"BC\"\n" + tt.fallback + "[providers.sched]\ntype = \"demo\"\n"
+			cfg, err := config.Parse([]byte(src), noEnv)
+			if err != nil {
+				t.Fatal(err)
+			}
+			s := cfg.Boards[0].Stops[0]
+			if diff := cmp.Diff(tt.want, s.Fallback); diff != "" {
+				t.Errorf("fallback mismatch (-want +got):\n%s", diff)
+			}
+			if diff := cmp.Diff(tt.wantFilter, s.FallbackFilter()); diff != "" {
+				t.Errorf("filter mismatch (-want +got):\n%s", diff)
+			}
+		})
 	}
 }
 
