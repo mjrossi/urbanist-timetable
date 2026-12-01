@@ -85,6 +85,8 @@ func TestTC002Golden(t *testing.T) {
 	tests := map[string]struct {
 		rows []transit.Row
 		opts render.Options
+		// next, if set, renders the empty board with a next departure.
+		next time.Time
 	}{
 		"departure_metro": {
 			rows: []transit.Row{row(azul, "Reboleira", 3, 8, 14)},
@@ -142,10 +144,23 @@ func TestTC002Golden(t *testing.T) {
 			opts: render.Options{Layout: render.LayoutRows, Group: render.GroupTrain},
 		},
 		"empty": {},
+		"empty_next": {
+			next: time.Date(2026, 11, 23, 5, 42, 0, 0, time.UTC),
+		},
+		"empty_next_accented": {
+			next: time.Date(2026, 11, 23, 5, 42, 0, 0, time.UTC),
+			opts: render.Options{NextText: "Próxima"},
+		},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			got, err := json.MarshalIndent(render.TC002(tt.rows, now, tt.opts), "", "  ")
+			var l *awtrix.Layout
+			if tt.next.IsZero() {
+				l = render.TC002(tt.rows, now, tt.opts)
+			} else {
+				l = render.Empty(tt.next, tt.opts)
+			}
+			got, err := json.MarshalIndent(l, "", "  ")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -691,6 +706,33 @@ func TestEmptyTextUsesNameFont(t *testing.T) {
 	l := render.TC002(nil, now, render.Options{EmptyText: "Não há"})
 	if f := l.Regions[0].Font; f != render.AccentFont {
 		t.Errorf("font %q, want %q", f, render.AccentFont)
+	}
+}
+
+func TestEmptyNext(t *testing.T) {
+	at := func(h, m int) time.Time { return time.Date(2026, 11, 23, h, m, 0, 0, time.UTC) }
+	tests := map[string]struct {
+		next time.Time
+		opts render.Options
+		want string
+	}{
+		"unknown":     {want: "No departures"},
+		"morning":     {next: at(5, 42), want: "Next 5:42"},
+		"afternoon":   {next: at(14, 10), want: "Next 14:10"},
+		"after 00:00": {next: at(0, 15), want: "Next 0:15"},
+		"translated":  {next: at(5, 42), opts: render.Options{NextText: "Prochain"}, want: "Prochain 5:42"},
+		"accented":    {next: at(5, 42), opts: render.Options{NextText: "Próxima"}, want: "Próxima 5:42"},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			var texts []string
+			for _, r := range render.Empty(tt.next, tt.opts).Regions {
+				texts = append(texts, r.Text.Plain)
+			}
+			if got := strings.Join(texts, " "); got != tt.want {
+				t.Errorf("text = %q, want %q", got, tt.want)
+			}
+		})
 	}
 }
 

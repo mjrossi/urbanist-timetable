@@ -368,7 +368,10 @@ func TestServerTextCannotDriveTheTerminal(t *testing.T) {
 }
 
 // A schedule alone, without --realtime, gives timetabled departures.
-func TestDeparturesFromAScheduleAlone(t *testing.T) {
+// scheduleServer serves a schedule whose one trip leaves stop S daily at
+// 14:05 for Harbor, and returns its URL.
+func scheduleServer(t *testing.T) string {
+	t.Helper()
 	files := map[string]string{
 		"agency.txt":     "agency_id,agency_name,agency_url,agency_timezone\nA,Town,https://example.com,UTC\n",
 		"routes.txt":     "route_id,route_short_name,route_type\nR1,1,3\n",
@@ -391,14 +394,40 @@ func TestDeparturesFromAScheduleAlone(t *testing.T) {
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(zipped.Bytes()) }))
 	t.Cleanup(srv.Close)
+	return srv.URL + "/gtfs.zip"
+}
+
+func TestDeparturesFromAScheduleAlone(t *testing.T) {
+	url := scheduleServer(t)
 	at(t, time.Date(2026, 11, 26, 14, 0, 0, 0, time.UTC))
 
-	out, _, err := runCLIOut(t, "", "departures", "--static", srv.URL+"/gtfs.zip", "--json", "S")
+	out, _, err := runCLIOut(t, "", "departures", "--static", url, "--json", "S")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(out, `"headsign": "Harbor"`) || strings.Contains(out, `"predicted"`) {
 		t.Errorf("output %s, want a timetabled departure to Harbor", out)
+	}
+}
+
+// The look-ahead crosses midnight into the next service day.
+func TestEmptyBoardShowsNextDeparture(t *testing.T) {
+	url := scheduleServer(t)
+	at(t, time.Date(2026, 11, 26, 22, 0, 0, 0, time.UTC))
+
+	out, _, err := runCLIOut(t, "", "departures", "--static", url, "S")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "No departures in the next 90 minutes; next at 14:05") {
+		t.Errorf("output %q, want the next day's 14:05", out)
+	}
+	out, _, err = runCLIOut(t, "", "departures", "--static", url, "--lines", "9", "S")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out, "next at") {
+		t.Errorf("output %q; the look-ahead must apply the board's filter", out)
 	}
 }
 

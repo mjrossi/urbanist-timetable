@@ -145,6 +145,8 @@ per_row = 3
 # name_font = "small" # font of destination names and of empty_text. By default names with
                       # accents above letters use matrix-light6
 # empty_text = "No departures"
+# next_text = "Next"  # before the next departure's time, such as "Next 5:42", when
+                      # nothing departs in the window but something does within a day
 
 # Shorter display names. About 13 characters fit across the display;
 # `urbanist-timetable clock preview` marks names that will scroll.

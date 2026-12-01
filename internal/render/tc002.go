@@ -72,12 +72,16 @@ type Options struct {
 	NameFont string
 	// EmptyText is shown when there are no departures, drawn in NameFont.
 	EmptyText string
+	// NextText comes before the time of the next departure past the
+	// window, when one is known, in place of EmptyText.
+	NextText string
 }
 
 // Defaults for Options.
 const (
 	DefaultFont      = "small"
 	DefaultEmptyText = "No departures"
+	DefaultNextText  = "Next"
 	// AccentFont replaces the small font for names with accents above
 	// Latin-1 letters. The small font fits those accents by shortening the
 	// letter, without a blank row between them, so "ã" reads as a blob.
@@ -135,6 +139,7 @@ func (o Options) WithDefaults() Options {
 	o.Overflow = cmp.Or(o.Overflow, OverflowScroll)
 	o.Font = cmp.Or(o.Font, DefaultFont)
 	o.EmptyText = cmp.Or(o.EmptyText, DefaultEmptyText)
+	o.NextText = cmp.Or(o.NextText, DefaultNextText)
 	if o.MaxRows <= 0 || o.MaxRows > maxRows {
 		o.MaxRows = maxRows
 	}
@@ -182,15 +187,7 @@ const unlit = "#000000"
 func TC002(rows []transit.Row, now time.Time, opts Options) *awtrix.Layout {
 	opts = opts.WithDefaults()
 	if len(rows) == 0 {
-		return &awtrix.Layout{Version: 1, Regions: []awtrix.Region{{
-			ID:       "empty",
-			Box:      awtrix.Box{0, 0, awtrix.TC002Width, awtrix.TC002Height},
-			Text:     awtrix.PlainText(opts.EmptyText),
-			Font:     opts.nameFont(opts.EmptyText),
-			Color:    DimColor,
-			Scroll:   opts.scroll(),
-			TextCase: awtrix.TextCaseAsTyped,
-		}}}
+		return Empty(time.Time{}, opts)
 	}
 	shown := opts.prepare(Visible(rows, opts))
 	switch opts.Layout {
@@ -201,6 +198,45 @@ func TC002(rows []transit.Row, now time.Time, opts Options) *awtrix.Layout {
 	default:
 		return departureLayout(shown[0], now, opts)
 	}
+}
+
+// Empty renders a board with no departures in its window: the time of next,
+// the first departure past it, or EmptyText when next is zero.
+func Empty(next time.Time, opts Options) *awtrix.Layout {
+	opts = opts.WithDefaults()
+	region := func(id string, box awtrix.Box, text, font string) awtrix.Region {
+		return awtrix.Region{
+			ID:       id,
+			Box:      box,
+			Text:     awtrix.PlainText(text),
+			Font:     font,
+			Color:    DimColor,
+			Scroll:   opts.scroll(),
+			TextCase: awtrix.TextCaseAsTyped,
+		}
+	}
+	full := awtrix.Box{0, 0, awtrix.TC002Width, awtrix.TC002Height}
+	if next.IsZero() {
+		return &awtrix.Layout{Version: 1, Regions: []awtrix.Region{region("empty", full, opts.EmptyText, opts.nameFont(opts.EmptyText))}}
+	}
+	// "5:42" rather than "05:42": the zero costs a glyph and says nothing.
+	at := strings.TrimPrefix(next.Format("15:04"), "0")
+	label := opts.NextText
+	font := opts.nameFont(label)
+	if font == opts.Font {
+		return &awtrix.Layout{Version: 1, Regions: []awtrix.Region{region("empty", full, label+" "+at, font)}}
+	}
+	// A label in the name font gets its own region, so the time stays in the
+	// board's font like every other time.
+	tw := FontWidth(opts.Font, at)
+	lw := min(FontWidth(font, label), awtrix.TC002Width-tw-charWidth)
+	// The pair is centered, rather than leaving the slack on the right.
+	x := (awtrix.TC002Width - lw - charWidth - tw) / 2
+	name := region("empty", awtrix.Box{x, 0, lw, awtrix.TC002Height}, label, font)
+	name.Align = awtrix.AlignStart
+	t := region("empty-time", awtrix.Box{x + lw + charWidth, 0, tw, awtrix.TC002Height}, at, opts.Font)
+	t.Align, t.Scroll = awtrix.AlignStart, nil
+	return &awtrix.Layout{Version: 1, Regions: []awtrix.Region{name, t}}
 }
 
 // Visible returns the rows a layout shows, in display order. rows should

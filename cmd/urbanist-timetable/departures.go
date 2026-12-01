@@ -420,6 +420,9 @@ func (q query) fetch(ctx context.Context, now time.Time, bq boardQuery) (termout
 		warn(q.warnings, err)
 	}
 	b.Title = title(ctx, now, bq.name, shown)
+	if len(b.Departures) == 0 {
+		b.Next = q.next(ctx, now, bq, shown)
+	}
 	if len(b.Departures) == 0 && hidden > 0 && narrowed && !q.json {
 		prefix := "note: "
 		if bq.name != "" {
@@ -428,6 +431,34 @@ func (q query) fetch(ctx context.Context, now time.Time, bq boardQuery) (termout
 		fmt.Fprintf(q.warnings, "%sthe filters hid %d departures; lines here: %s\n", prefix, hidden, strings.Join(lineNames(seen), ", "))
 	}
 	return b, nil
+}
+
+// next returns the soonest departure past the window at the stops that
+// answered, or zero if none is known. A failed look-ahead only loses the
+// hint, so it is logged, not shown.
+func (q query) next(ctx context.Context, now time.Time, bq boardQuery, stops []scheduler.Source) time.Time {
+	found := make([]time.Time, len(stops))
+	var wg sync.WaitGroup
+	for i, s := range stops {
+		if s.Provider == nil {
+			continue
+		}
+		wg.Go(func() {
+			d, ok, err := transit.Next(ctx, s.Provider, s.StopID, now, s.Filter)
+			q.log.DebugContext(ctx, "looked ahead", slog.String("board", bq.name), slog.String("stop", s.Name), slog.Bool("found", ok), slog.Any("err", err))
+			if ok {
+				found[i] = d.Time()
+			}
+		})
+	}
+	wg.Wait()
+	var next time.Time
+	for _, t := range found {
+		if !t.IsZero() && (next.IsZero() || t.Before(next)) {
+			next = t
+		}
+	}
+	return next
 }
 
 // stopResult is what one stop answered.

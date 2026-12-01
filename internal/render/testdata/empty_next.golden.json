@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "regions": [
+    {
+      "id": "empty",
+      "box": [
+        0,
+        0,
+        52,
+        16
+      ],
+      "text": "Next 5:42",
+      "font": "small",
+      "color": "#A0998E",
+      "scroll": {
+        "mode": "wrap"
+      },
+      "textCase": "asTyped"
+    }
+  ]
+}

@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "regions": [
+    {
+      "id": "empty",
+      "box": [
+        3,
+        0,
+        27,
+        16
+      ],
+      "text": "Próxima",
+      "font": "matrix-light6",
+      "color": "#A0998E",
+      "align": "start",
+      "scroll": {
+        "mode": "wrap"
+      },
+      "textCase": "asTyped"
+    },
+    {
+      "id": "empty-time",
+      "box": [
+        34,
+        0,
+        15,
+        16
+      ],
+      "text": "5:42",
+      "font": "small",
+      "color": "#A0998E",
+      "align": "start",
+      "textCase": "asTyped"
+    }
+  ]
+}

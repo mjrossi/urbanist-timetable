@@ -15,6 +15,11 @@ import (
 // maxBackoff caps how long a failing source waits between attempts.
 const maxBackoff = 10 * time.Minute
 
+// lookAheadRetry is how long a stop waits to look ahead again after finding
+// nothing, since a day without service rarely changes within minutes, and a
+// look-ahead can cost a metered request.
+const lookAheadRetry = 15 * time.Minute
+
 // Output receives each board's snapshots.
 type Output interface {
 	// Publish shows a board's latest snapshot. It is called on every tick
@@ -56,6 +61,9 @@ type SourceResult struct {
 	// Fallback reports that the stop had no usable data, so this result is
 	// its fallback's: Name, StopID and the rest are the fallback's.
 	Fallback bool
+	// Next is the first departure past the board's window that passes
+	// Filter, found when nothing in the window does; zero if unknown.
+	Next time.Time
 }
 
 // Rows filters every usable source at now and groups the result into rows.
@@ -79,6 +87,18 @@ func (s Snapshot) Rows(now time.Time) []transit.Row {
 		deps = append(deps, kept...)
 	}
 	return transit.Group(deps, 0, s.PerRow)
+}
+
+// Next returns the soonest departure after now that a usable source found
+// past the window, for a board with no rows to show, in now's location.
+func (s Snapshot) Next(now time.Time) (time.Time, bool) {
+	var next time.Time
+	for _, src := range s.Sources {
+		if src.Usable && src.Next.After(now) && (next.IsZero() || src.Next.Before(next)) {
+			next = src.Next
+		}
+	}
+	return next.In(now.Location()), !next.IsZero()
 }
 
 // Source is one stop on a board.
@@ -122,6 +142,10 @@ type sourceState struct {
 	// onFallback is set while the fallback stands in, so switching is
 	// logged once each way.
 	onFallback bool
+	// next is the first departure past the window, from the last
+	// look-ahead, and nextLook the earliest time to look again after
+	// one found nothing.
+	next, nextLook time.Time
 }
 
 // phase is a board's last logged state, so a lasting one is logged when it
@@ -294,18 +318,94 @@ func (r *Runner) Snapshot(ctx context.Context, now time.Time) (snap Snapshot, ok
 		}
 	}
 	wg.Wait()
+	r.lookAheads(ctx, now)
 	for i, src := range r.board.Sources {
 		st := &r.state[i]
-		res := r.result(src, st, now)
-		if fb := st.fallback; fb != nil && !res.Usable && r.usable(fb, now) {
-			res = r.result(*src.Fallback, fb, now)
-			res.Fallback = true
-		}
-		r.noteFallback(ctx, src, st, res.Fallback, r.usable(st, now))
+		used, ust, fallback := r.standing(i, now)
+		res := r.result(used, ust, now)
+		res.Fallback = fallback
+		r.noteFallback(ctx, src, st, fallback, r.usable(st, now))
 		ok = ok || res.Usable
 		snap.Sources = append(snap.Sources, res)
 	}
 	return snap, ok
+}
+
+// standing returns the source whose data shows for stop i, and its state:
+// the fallback when only it is usable, otherwise the stop itself.
+func (r *Runner) standing(i int, now time.Time) (src Source, st *sourceState, fallback bool) {
+	src, st = r.board.Sources[i], &r.state[i]
+	if fb := st.fallback; fb != nil && !r.usable(st, now) && r.usable(fb, now) {
+		return *src.Fallback, fb, true
+	}
+	return src, st, false
+}
+
+// lookAheads finds the next departure for stops with nothing in the
+// window, but only while the whole board is empty: a board with rows never
+// shows it, and each look-ahead is a request.
+func (r *Runner) lookAheads(ctx context.Context, now time.Time) {
+	type stop struct {
+		src Source
+		st  *sourceState
+	}
+	var empty []stop
+	boardEmpty := true
+	for i := range r.board.Sources {
+		src, st, _ := r.standing(i, now)
+		if !r.usable(st, now) {
+			continue
+		}
+		if r.settle(src, st, now) {
+			empty = append(empty, stop{src, st})
+		} else {
+			boardEmpty = false
+		}
+	}
+	if !boardEmpty {
+		return
+	}
+	var wg sync.WaitGroup
+	for _, s := range empty {
+		if !s.st.next.After(now) && !now.Before(s.st.nextLook) {
+			wg.Go(func() { r.lookAhead(ctx, s.src, s.st, now) })
+		}
+	}
+	wg.Wait()
+}
+
+// settle reports whether st has nothing left in the window. It forgets the
+// last look-ahead once the window has departures again, or once a fetch
+// has covered the departure it found without returning it, so a trip
+// canceled since does not linger.
+func (r *Runner) settle(src Source, st *sourceState, now time.Time) (empty bool) {
+	if len(src.Filter.Apply(now, st.deps)) > 0 {
+		st.next, st.nextLook = time.Time{}, time.Time{}
+		return false
+	}
+	if st.next.After(now) && r.covered(st, st.next) {
+		st.next = time.Time{}
+	}
+	return true
+}
+
+// covered reports whether st's last fetch reached t.
+func (r *Runner) covered(st *sourceState, t time.Time) bool {
+	return !t.After(st.fetchedAt.Add(r.board.Window))
+}
+
+func (r *Runner) lookAhead(ctx context.Context, src Source, st *sourceState, now time.Time) {
+	d, ok, err := transit.Next(ctx, src.Provider, src.StopID, now, src.Filter)
+	// A departure the board's own, more current fetch reached and did not
+	// return is not trusted: looking again at once would find it again.
+	if ok && !r.covered(st, d.Time()) {
+		st.next = d.Time()
+		return
+	}
+	st.next, st.nextLook = time.Time{}, now.Add(lookAheadRetry)
+	if err != nil && ctx.Err() == nil {
+		r.log.DebugContext(ctx, "look ahead", slog.String("source", src.Name), slog.Any("err", err))
+	}
 }
 
 func (r *Runner) usable(st *sourceState, now time.Time) bool {
@@ -324,6 +424,9 @@ func (r *Runner) result(src Source, st *sourceState, now time.Time) SourceResult
 	}
 	if res.Usable {
 		res.Departures = st.deps
+		if st.next.After(now) {
+			res.Next = st.next
+		}
 	}
 	return res
 }

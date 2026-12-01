@@ -98,6 +98,9 @@ type BoardClock struct {
 	// draws the name's accents well.
 	NameFont  string `toml:"name_font"`
 	EmptyText string `toml:"empty_text"`
+	// NextText comes before the next departure's time when nothing
+	// departs in the window.
+	NextText string `toml:"next_text"`
 	// Overflow is "scroll" or "clip" for names wider than their box.
 	Overflow render.Overflow `toml:"overflow"`
 	// Labels maps headsigns to shorter display names.
@@ -120,6 +123,7 @@ func (c BoardClock) options() render.Options {
 		Font:      c.Font,
 		NameFont:  c.NameFont,
 		EmptyText: c.EmptyText,
+		NextText:  c.NextText,
 	}
 }
 

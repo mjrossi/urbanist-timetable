@@ -25,6 +25,16 @@ version may break configuration.
   `config init` sets it.
 - The README answers common questions, and `docs/clock.md` has a
   troubleshooting section.
+- A board with nothing in its window shows when the next departure
+  leaves, within a day: "Next 5:42" on the clock, and
+  `No departures in the next 90 minutes; next at 05:42` from
+  `departures`, whose `--json` adds `next`. `next_text` in
+  `[boards.clock]` translates "Next". Sources with predictions only, such
+  as `tfl`, keep `empty_text`. On `transitland` this costs a request per
+  stop when the whole board empties, such as once a night, and another
+  every 15 minutes while it finds nothing or only a trip the board's own
+  fetch no longer lists, such as a canceled one; `departures` costs one
+  per stop on each run that finds nothing in its window.
 
 ### Changed
 

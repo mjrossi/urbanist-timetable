@@ -29,6 +29,12 @@ type fakeProvider struct {
 	// line is the departures' line ID; empty means "azul".
 	line  string
 	calls int
+	// later, if set, is a departure that far after start, which only a
+	// look-ahead past the board's window reaches. lookAheadErr fails
+	// look-aheads, and lookAheads counts them.
+	later        time.Duration
+	lookAheadErr error
+	lookAheads   int
 	// during, if set, runs while a fetch is in progress.
 	during func()
 }
@@ -40,6 +46,20 @@ func (p *fakeProvider) Departures(_ context.Context, q transit.Query) ([]transit
 	}
 	if p.err != nil {
 		return nil, p.err
+	}
+	if q.Window == transit.Lookahead {
+		p.lookAheads++
+		if p.lookAheadErr != nil {
+			return nil, p.lookAheadErr
+		}
+		if at := start.Add(p.later); p.later > 0 && q.Contains(at) {
+			line := transit.Line{ID: p.line}
+			if line.ID == "" {
+				line.ID = "azul"
+			}
+			return []transit.Departure{{Line: line, StopID: q.StopID, Scheduled: at, Status: transit.StatusScheduled}}, nil
+		}
+		return nil, nil
 	}
 	if p.empty {
 		return nil, nil
