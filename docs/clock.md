@@ -332,6 +332,45 @@ Stopping the service works the same way: its boards leave the display when
 their `lifetime` ends, and the web UI lists them as "no data" until it runs
 again.
 
+## A fallback for each stop
+
+A stop can name a second source to show while its own is down, such as
+the agency's schedule for a stop whose live times come from its own API:
+
+```toml
+[providers.metro]
+system = "metro-lisboa"
+client_id = "${METRO_LISBOA_CLIENT_ID}"
+client_secret = "${METRO_LISBOA_CLIENT_SECRET}"
+
+# Metro de Lisboa's GTFS schedule, as `systems show tld-716` prints it
+[providers.metro-schedule]
+type = "gtfsrt"
+static_url = "https://www.metrolisboa.pt/google_transit/googleTransit.zip"
+
+[[boards.stops]]
+provider = "metro"
+stop = "BC"
+lines = ["Azul"]
+
+[boards.stops.fallback]
+provider = "metro-schedule"
+stop = "BC"
+lines = ["Az"]
+```
+
+The fallback is fetched only once the stop's own source has had no good
+data for `max_stale`; until then the last good data is shown, dimmed.
+Its times show as scheduled, dimmer and without the live dot, unless the
+fallback has live data itself. The first good fetch from the stop's own
+source switches back. The logs say when a stop switches either way.
+
+Sources name lines and directions differently, so the fallback's
+`lines`, `headsigns` and `directions` are its own: set them with
+`stops search` and `departures` against the fallback. `min_lead` and
+`keep_canceled` come from the stop. `departures <board>` falls back too
+and says so under the board.
+
 ## How it behaves
 
 - Each push sets a lifetime (three poll intervals by default), so the app
@@ -339,7 +378,8 @@ again.
   times.
 - If a provider fails, the last good data is reused for up to `max_stale`
   (10 minutes by default) while the provider is retried with backoff.
-  Minutes are recomputed on every push.
+  Minutes are recomputed on every push. After that, a stop with a
+  [fallback](#a-fallback-for-each-stop) shows the fallback.
 - A board removed from the configuration is removed from the clock at the
   next start, including its place in the rotation. If the clock is off, this
   is retried with backoff, from one minute up to one hour. Apps of other

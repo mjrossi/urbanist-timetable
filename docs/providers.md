@@ -160,6 +160,11 @@ Station IDs are two letters, such as `BC` for Baixa/Chiado;
 prediction: the API has no timetable. Lines are Azul, Amarela, Verde and
 Vermelha. Data CC BY 4.0, © Metropolitano de Lisboa.
 
+The API's gateway can be down for days. Metro's GTFS schedule, `tld-716`,
+uses the same station IDs, so it makes a good
+[fallback](./clock.md#a-fallback-for-each-stop): `systems show tld-716`
+prints its block. There the lines are `Az`, `Am`, `Vd` and `Vm`.
+
 ## carrismetropolitana
 
 Regional buses in 15 of the 18 municipalities of the Lisbon metropolitan

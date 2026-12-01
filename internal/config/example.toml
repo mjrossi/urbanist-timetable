@@ -181,3 +181,10 @@ lines = ["verde"]
 # [[boards.stops]]
 # provider = "carrismetropolitana"
 # stop = "060001"
+#
+# A stop can name a second source to show once its own has had no data
+# for max_stale, such as the schedule; see docs/clock.md.
+# [boards.stops.fallback]
+# provider = "metro-schedule"    # a [providers.*] block
+# stop = "BC"
+# lines = ["Az"]                 # its own; min_lead and keep_canceled come from the stop
