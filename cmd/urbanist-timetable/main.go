@@ -63,7 +63,8 @@ func newRootCommand() *cli.Command {
 			"   urbanist-timetable agencies search mta               # find your agency's system\n" +
 			"   urbanist-timetable stops search mta-subway times sq  # find a stop ID in it\n" +
 			"   urbanist-timetable departures mta-subway 127N        # its next departures\n" +
-			"   urbanist-timetable config init                       # save stops to show by default",
+			"   urbanist-timetable config init                       # save stops to show by default\n" +
+			"   urbanist-timetable config add                        # and another board",
 		EnableShellCompletion:           true,
 		ConfigureShellCompletionCommand: showCompletionCommand,
 		Flags: []cli.Flag{

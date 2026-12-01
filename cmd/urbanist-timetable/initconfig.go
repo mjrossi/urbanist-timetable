@@ -18,6 +18,7 @@ import (
 	"github.com/mjrossi/urbanist-timetable/internal/config"
 	"github.com/mjrossi/urbanist-timetable/internal/directory"
 	"github.com/mjrossi/urbanist-timetable/internal/fold"
+	"github.com/mjrossi/urbanist-timetable/internal/render"
 	"github.com/mjrossi/urbanist-timetable/internal/termout"
 	"github.com/mjrossi/urbanist-timetable/internal/tomlout"
 	"github.com/mjrossi/urbanist-timetable/pkg/awtrix"
@@ -41,25 +42,34 @@ func initCommand() *cli.Command {
 			"   urbanist-timetable config init\n" +
 			"   urbanist-timetable config init --system mta-subway --stop 127N --lines 1,2,3\n" +
 			"   urbanist-timetable config init --system bart --stop EMBR --stdout",
-		Flags: []cli.Flag{
-			&cli.StringFlag{Name: "system", Usage: "a system ID from `systems` or `agencies search`"},
-			&cli.StringSliceFlag{Name: "stop", Usage: "a stop ID for the board"},
-			&cli.StringSliceFlag{Name: "lines", Usage: "only these lines (IDs or short names)"},
-			&cli.StringFlag{Name: "name", Usage: "the board's name (default: from the stop)"},
+		Flags: append(boardFlags(),
 			&cli.BoolFlag{Name: "force", Usage: "replace a configuration file that exists"},
 			&cli.BoolFlag{Name: "stdout", Usage: "print the configuration instead of writing it"},
-		},
+		),
 		Action: initConfig,
 	}
 }
 
-// initAnswers is what a new configuration holds: one system, and one board
-// of its stops.
+// boardFlags are the flags `config init` and `config add` share.
+func boardFlags() []cli.Flag {
+	return []cli.Flag{
+		&cli.StringFlag{Name: "system", Usage: "a system ID from `systems` or `agencies search`"},
+		&cli.StringSliceFlag{Name: "stop", Usage: "a stop ID for the board"},
+		&cli.StringSliceFlag{Name: "lines", Usage: "only these lines (IDs or short names)"},
+		&cli.StringFlag{Name: "name", Usage: "the board's name (default: from the stop)"},
+		&cli.StringFlag{Name: "layout", Usage: "the board's layout on the clock: departure, rows or grid"},
+	}
+}
+
+// initAnswers is what a new board holds: its system, its stops, and how it
+// shows on the clock.
 type initAnswers struct {
 	system chosenSystem
 	stops  []transit.Stop
 	lines  []string
 	board  string
+	// layout is empty for the default.
+	layout render.Layout
 }
 
 // chosenSystem is the system a new configuration uses: a catalog entry or a
@@ -76,6 +86,8 @@ type chosenSystem struct {
 	keyInfo string
 	// block is the [providers] block, with any comment before it.
 	block string
+	// settings is the block's settings, before ${NAME} is expanded.
+	settings map[string]any
 	// warning is printed once the system is chosen.
 	warning string
 	// found and foundBlock are the directory's system and block, for as.
@@ -98,7 +110,10 @@ func (c chosenSystem) as(row directory.System) (chosenSystem, error) {
 }
 
 func catalogChoice(sys catalog.System) chosenSystem {
-	c := chosenSystem{source: sys.ID, name: sys.ID, title: sys.Title(), place: sys.City, info: sys.InfoURL, block: providerBlock(sys)}
+	c := chosenSystem{
+		source: sys.ID, name: sys.ID, title: sys.Title(), place: sys.City, info: sys.InfoURL,
+		block: providerBlock(sys, sys.ID), settings: map[string]any{"system": sys.ID},
+	}
 	for _, k := range sys.RequiredOptions {
 		c.needs = append(c.needs, sys.EnvName(k))
 	}
@@ -107,16 +122,46 @@ func catalogChoice(sys catalog.System) chosenSystem {
 
 func directoryChoice(sys directory.System, b directory.Block) (chosenSystem, error) {
 	name := sys.BlockName()
-	text, err := b.TOML(name)
+	text, err := directoryBlock(b, name)
 	if err != nil {
 		return chosenSystem{}, err
 	}
 	return chosenSystem{
 		source: sys.ID, name: name, title: sys.Title(), place: sys.Place,
 		needs: sys.Needs, keyInfo: sys.KeyInfo,
-		block: "# " + termout.Clean(b.Comment) + "\n" + text,
+		block: text, settings: b.Settings(),
 		found: &sys, foundBlock: b,
 	}, nil
+}
+
+func directoryBlock(b directory.Block, name string) (string, error) {
+	text, err := b.TOML(name)
+	if err != nil {
+		return "", err
+	}
+	return "# " + termout.Clean(b.Comment) + "\n" + text, nil
+}
+
+// renamed returns c with its [providers] block named name.
+func (c chosenSystem) renamed(name string) (chosenSystem, error) {
+	if name == c.name {
+		return c, nil
+	}
+	if c.found != nil {
+		text, err := directoryBlock(c.foundBlock, name)
+		if err != nil {
+			return chosenSystem{}, err
+		}
+		c.block = text
+	} else {
+		sys, ok := catalog.Get(c.source)
+		if !ok {
+			return chosenSystem{}, unknownSystemError(c.source)
+		}
+		c.block = providerBlock(sys, name)
+	}
+	c.name = name
+	return c, nil
 }
 
 // missing lists the environment variables the system needs that are not
@@ -164,31 +209,10 @@ func initConfig(ctx context.Context, c *cli.Command) error {
 		}
 	}
 
-	var (
-		a   initAnswers
-		err error
-	)
-	dir := newDirectory(c)
-	if c.IsSet("system") || !isTerminal(c.Root().Reader) || !isTerminal(c.Root().ErrWriter) {
-		a, err = initFromFlags(ctx, c, dir)
-	} else {
-		p := prompter{
-			in:  bufio.NewReader(c.Root().Reader),
-			out: c.Root().ErrWriter,
-			open: func(name string) (transit.Provider, error) {
-				return openSource(ctx, path, name, dir, providerOptions(c)...)
-			},
-			find: dir.Search,
-			resolve: func(ctx context.Context, id string) (chosenSystem, error) {
-				return resolveChoice(ctx, dir, id)
-			},
-		}
-		a, err = p.ask(ctx)
-	}
+	a, err := askAnswers(ctx, c, config.Outline{})
 	if err != nil {
 		return err
 	}
-
 	src, err := renderConfig(a)
 	if err != nil {
 		return err
@@ -226,10 +250,48 @@ func printKeyHint(w io.Writer, sys chosenSystem, missing []string, then string) 
 	}
 }
 
-func initFromFlags(ctx context.Context, c *cli.Command, dir *directory.Directory) (initAnswers, error) {
+// askAnswers asks at a terminal, or reads the flags. existing is the file a
+// board is added to, if any: its board names are taken, and the layout is
+// asked for only when it sets a clock.
+func askAnswers(ctx context.Context, c *cli.Command, existing config.Outline) (initAnswers, error) {
+	dir := newDirectory(c)
+	if c.IsSet("system") || c.IsSet("stop") || !isTerminal(c.Root().Reader) || !isTerminal(c.Root().ErrWriter) {
+		return answersFromFlags(ctx, c, dir, existing.Boards)
+	}
+	path := c.String("config")
+	p := prompter{
+		in:  bufio.NewReader(c.Root().Reader),
+		out: c.Root().ErrWriter,
+		open: func(name string) (transit.Provider, error) {
+			return openSource(ctx, path, name, dir, providerOptions(c)...)
+		},
+		find: dir.Search,
+		resolve: func(ctx context.Context, id string) (chosenSystem, error) {
+			return resolveChoice(ctx, dir, id)
+		},
+		taken:      existing.Boards,
+		askLayouts: existing.Clock && !c.IsSet("layout"),
+	}
+	a, err := p.ask(ctx)
+	if err != nil {
+		return initAnswers{}, err
+	}
+	if c.IsSet("layout") {
+		if a.layout, err = parseLayout(c, c.String("layout")); err != nil {
+			return initAnswers{}, err
+		}
+	}
+	return a, nil
+}
+
+func answersFromFlags(ctx context.Context, c *cli.Command, dir *directory.Directory, taken []string) (initAnswers, error) {
 	id, stops := c.String("system"), c.StringSlice("stop")
 	if id == "" || len(stops) == 0 {
-		return initAnswers{}, newUsageError(c, "give --system and --stop, such as `config init --system mta-subway --stop 127N`; find stop IDs with `stops search`")
+		return initAnswers{}, newUsageError(c, "give --system and --stop, such as `config %s --system mta-subway --stop 127N`; find stop IDs with `stops search`", c.Name)
+	}
+	layout, err := parseLayout(c, c.String("layout"))
+	if err != nil {
+		return initAnswers{}, err
 	}
 	sys, err := resolveChoice(ctx, dir, id)
 	if err != nil {
@@ -238,22 +300,58 @@ func initFromFlags(ctx context.Context, c *cli.Command, dir *directory.Directory
 	if sys.warning != "" {
 		fmt.Fprintln(c.Root().ErrWriter, sys.warning)
 	}
-	a := initAnswers{system: sys, lines: c.StringSlice("lines"), board: c.String("name")}
+	a := initAnswers{system: sys, lines: c.StringSlice("lines"), board: c.String("name"), layout: layout}
 	for _, s := range dedupe(stops) {
 		a.stops = append(a.stops, transit.Stop{ID: s})
 	}
-	if a.board == "" {
-		a.board = slug(sys.name + "-" + stops[0])
-	}
-	if !awtrix.ValidAppName(a.board) {
+	switch {
+	case a.board == "":
+		a.board = unused(slug(sys.name+"-"+stops[0]), taken)
+	case !awtrix.ValidAppName(a.board):
 		return initAnswers{}, newUsageError(c, "board name %q must be 1-32 letters, digits, - or _", a.board)
+	case slices.Contains(taken, a.board):
+		return initAnswers{}, newUsageError(c, "a board named %q already exists; choose another --name", a.board)
 	}
 	return a, nil
 }
 
+func parseLayout(c *cli.Command, s string) (render.Layout, error) {
+	if l, ok := layoutNamed(s); ok {
+		return l, nil
+	}
+	return "", newUsageError(c, "layout %q must be departure, rows or grid", s)
+}
+
+// layoutNamed reads a layout. The default, departure or empty, is empty, so
+// that no [boards.clock] is written for it.
+func layoutNamed(s string) (render.Layout, bool) {
+	switch l := render.Layout(strings.ToLower(strings.TrimSpace(s))); l {
+	case "", render.LayoutDeparture:
+		return "", true
+	case render.LayoutRows, render.LayoutGrid:
+		return l, true
+	}
+	return "", false
+}
+
+// unused returns name, or name with the first free -2, -3 … suffix, kept
+// within 32 characters.
+func unused(name string, taken []string) string {
+	if !slices.Contains(taken, name) {
+		return name
+	}
+	for n := 2; ; n++ {
+		suffix := "-" + strconv.Itoa(n)
+		next := strings.TrimRight(name[:min(len(name), 32-len(suffix))], "-") + suffix
+		if !slices.Contains(taken, next) {
+			return next
+		}
+	}
+}
+
 // errInputEnded is returned when the person stops answering, such as with
 // Ctrl-D.
-var errInputEnded = errors.New("config init: input ended before the configuration was complete")
+var errInputEnded = errors.New("config: input ended before the answers were complete")
 
 // prompter asks for the answers at a terminal. open builds a source by
 // name, find searches for systems and resolve looks one up by ID, so tests
@@ -264,6 +362,11 @@ type prompter struct {
 	open    func(name string) (transit.Provider, error)
 	find    func(ctx context.Context, words string) (directory.Results, error)
 	resolve func(ctx context.Context, id string) (chosenSystem, error)
+	// taken lists the board names already in use.
+	taken []string
+	// askLayouts asks for the board's clock layout, which only the clock
+	// uses.
+	askLayouts bool
 }
 
 func (p prompter) ask(ctx context.Context) (initAnswers, error) {
@@ -296,8 +399,13 @@ func (p prompter) ask(ctx context.Context) (initAnswers, error) {
 	if a.lines, err = p.askLines(ctx, prov, stop.ID); err != nil {
 		return initAnswers{}, err
 	}
-	if a.board, err = p.askBoard(ctx, slug(cmp.Or(stop.Name, stop.ID))); err != nil {
+	if a.board, err = p.askBoard(ctx, unused(slug(cmp.Or(stop.Name, stop.ID)), p.taken)); err != nil {
 		return initAnswers{}, err
+	}
+	if p.askLayouts {
+		if a.layout, err = p.askLayout(ctx); err != nil {
+			return initAnswers{}, err
+		}
 	}
 	return a, nil
 }
@@ -477,10 +585,29 @@ func (p prompter) askBoard(ctx context.Context, suggested string) (string, error
 		if answer == "" {
 			answer = suggested
 		}
-		if awtrix.ValidAppName(answer) {
+		switch {
+		case !awtrix.ValidAppName(answer):
+			fmt.Fprintln(p.out, "Use 1-32 letters, digits, - or _.")
+		case slices.Contains(p.taken, answer):
+			fmt.Fprintf(p.out, "A board named %s already exists.\n", answer)
+		default:
 			return answer, nil
 		}
-		fmt.Fprintln(p.out, "Use 1-32 letters, digits, - or _.")
+	}
+}
+
+func (p prompter) askLayout(ctx context.Context) (render.Layout, error) {
+	fmt.Fprintln(p.out, "\nOn the clock, departure shows one line and direction like a platform sign;")
+	fmt.Fprintln(p.out, "rows, a line and direction per row, two rows; grid, up to four lines, next time only.")
+	for {
+		answer, err := p.line(ctx, "Clock layout [departure]: ")
+		if err != nil {
+			return "", err
+		}
+		if l, ok := layoutNamed(answer); ok {
+			return l, nil
+		}
+		fmt.Fprintln(p.out, "Give departure, rows or grid.")
 	}
 }
 
@@ -534,16 +661,47 @@ func renderConfig(a initAnswers) (string, error) {
 	var b strings.Builder
 	b.WriteString("# Written by `urbanist-timetable config init`.\n")
 	b.WriteString("# `urbanist-timetable config example` explains every setting.\n\n")
-	fmt.Fprintf(&b, "# %s", termout.Clean(a.system.title))
-	if a.system.place != "" {
-		fmt.Fprintf(&b, ", %s", termout.Clean(a.system.place))
+	b.WriteString(systemSection(a.system))
+	b.WriteString("\n")
+	b.WriteString(boardSection(a))
+	b.WriteString("\n# To show the boards on an AWTRIX NG clock, add its address and run\n")
+	b.WriteString("# `urbanist-timetable clock preview`, then `clock run`:\n")
+	b.WriteString("# [clock]\n")
+	b.WriteString("# url = \"http://192.168.1.50\"\n")
+
+	src := b.String()
+	if err := checkConfig(src); err != nil {
+		return "", fmt.Errorf("config init made an invalid file: %w", err)
 	}
-	if a.system.info != "" {
-		fmt.Fprintf(&b, ". More: %s", a.system.info)
+	return src, nil
+}
+
+// checkConfig reports whether src loads, with every ${NAME} set.
+func checkConfig(src string) error {
+	anyValue := func(string) (string, bool) { return "x", true }
+	_, err := config.Parse([]byte(src), anyValue)
+	return err
+}
+
+// systemSection is the system's [providers] block, after a line naming it.
+func systemSection(sys chosenSystem) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "# %s", termout.Clean(sys.title))
+	if sys.place != "" {
+		fmt.Fprintf(&b, ", %s", termout.Clean(sys.place))
+	}
+	if sys.info != "" {
+		fmt.Fprintf(&b, ". More: %s", sys.info)
 	}
 	b.WriteString("\n")
-	b.WriteString(a.system.block)
-	fmt.Fprintf(&b, "\n# `urbanist-timetable departures` shows every board; `departures %s`, this one.\n", a.board)
+	b.WriteString(sys.block)
+	return b.String()
+}
+
+// boardSection is the board, its stops reading from the system's block.
+func boardSection(a initAnswers) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "# `urbanist-timetable departures` shows every board; `departures %s`, this one.\n", a.board)
 	b.WriteString("[[boards]]\n")
 	fmt.Fprintf(&b, "name = %s\n", tomlout.String(a.board))
 	for _, s := range a.stops {
@@ -562,25 +720,18 @@ func renderConfig(a initAnswers) (string, error) {
 			fmt.Fprintf(&b, "lines = [%s]\n", strings.Join(quoted, ", "))
 		}
 	}
-	b.WriteString("\n# To show the boards on an AWTRIX NG clock, add its address and run\n")
-	b.WriteString("# `urbanist-timetable clock preview`, then `clock run`:\n")
-	b.WriteString("# [clock]\n")
-	b.WriteString("# url = \"http://192.168.1.50\"\n")
-
-	src := b.String()
-	anyValue := func(string) (string, bool) { return "x", true }
-	if _, err := config.Parse([]byte(src), anyValue); err != nil {
-		return "", fmt.Errorf("config init made an invalid file: %w", err)
+	if a.layout != "" {
+		fmt.Fprintf(&b, "\n[boards.clock]\nlayout = %s\n", tomlout.String(string(a.layout)))
 	}
-	return src, nil
+	return b.String()
 }
 
 // providerBlock is a [providers] block for sys, reading the settings it
 // requires from the environment. Optional settings are commented out,
 // because a ${NAME} that is not set fails the block.
-func providerBlock(sys catalog.System) string {
+func providerBlock(sys catalog.System, name string) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "[providers.%s]\nsystem = %s\n", sys.ID, tomlout.String(sys.ID))
+	fmt.Fprintf(&b, "[providers.%s]\nsystem = %s\n", tomlout.Key(name), tomlout.String(sys.ID))
 	for _, k := range sys.RequiredOptions {
 		fmt.Fprintf(&b, "%s = %s\n", k, tomlout.String("${"+sys.EnvName(k)+"}"))
 	}

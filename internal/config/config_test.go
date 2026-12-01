@@ -521,6 +521,51 @@ name = "work"
 	}
 }
 
+func TestReadOutline(t *testing.T) {
+	tests := []struct {
+		name string
+		src  string
+		want config.Outline
+	}{
+		{
+			name: "references are left as written",
+			src: `[clock]
+url = "${CLOCK_URL}"
+[providers.b]
+api_key = "${UNSET_FOR_OUTLINE_TEST}"
+[[boards]]
+name = "home"
+[[boards]]
+name = "work"
+`,
+			want: config.Outline{
+				Providers: map[string]map[string]any{"b": {"api_key": "${UNSET_FOR_OUTLINE_TEST}"}},
+				Boards:    []string{"home", "work"},
+				Clock:     true,
+			},
+		},
+		{
+			name: "no clock",
+			src:  "[providers.a]\nsystem = \"bart\"\n",
+			want: config.Outline{Providers: map[string]map[string]any{"a": {"system": "bart"}}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := config.ReadOutline([]byte(tt.src))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if diff := cmp.Diff(tt.want, got); diff != "" {
+				t.Errorf("outline (-want +got):\n%s", diff)
+			}
+		})
+	}
+	if _, err := config.ReadOutline([]byte("[[boards]]\nunknown_key = \"x\"\n")); err == nil {
+		t.Error("an unknown key: no error")
+	}
+}
+
 func TestExpandSettingsReadsOnlyAllowedNames(t *testing.T) {
 	t.Setenv("TOWN_API_KEY", "k")
 	t.Setenv("OTHER_SECRET", "s")

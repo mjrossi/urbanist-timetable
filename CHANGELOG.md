@@ -17,6 +17,12 @@ version may break configuration.
   fallback's `lines`, `headsigns` and `directions` are its own;
   `min_lead` and `keep_canceled` come from the stop. `departures <board>`
   falls back too and says so under the board.
+- `config add` adds another board to the configuration file, asking as
+  `config init` does, or from `--system` and `--stop`. It appends to the
+  file, so comments are kept, and adds a `[providers]` block only when the
+  file has none for the system. When the file sets a `[clock]`, it also
+  asks for the board's layout; `--layout` on `config add` and
+  `config init` sets it.
 - The README answers common questions, and `docs/clock.md` has a
   troubleshooting section.
 

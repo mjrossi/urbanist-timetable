@@ -98,6 +98,12 @@ stop = "127N"
 lines = ["1", "2", "3"]
 ```
 
+`config add` asks the same questions and adds another board to the end of
+the file, with a `[providers]` block only when the file has none for that
+system; the rest of the file, comments included, is left as it was. When
+the file sets a `[clock]`, it also asks for the board's
+[layout](docs/clock.md#layouts) there, and `--layout` sets it without asking.
+
 The clock shows the same boards, but a terminal needs no `[clock]`.
 
 Schedules are downloaded once a day into your cache directory (`--cache-dir`;
@@ -171,6 +177,7 @@ urbanist-timetable agencies search WORDS        # find an agency's system by nam
 urbanist-timetable systems show ID              # print a system's block for config.toml
 urbanist-timetable systems                      # list the verified systems
 urbanist-timetable config init                  # write a configuration with one board
+urbanist-timetable config add                   # add another board to it
 urbanist-timetable config validate              # check the configuration
 urbanist-timetable config example               # print an example that explains every setting
 urbanist-timetable cache clear                  # delete cached GTFS schedules and the feed list

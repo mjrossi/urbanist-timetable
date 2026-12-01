@@ -225,7 +225,7 @@ func configCommand() *cli.Command {
 	return &cli.Command{
 		Name:  "config",
 		Usage: "create, check or explain the configuration file",
-		Commands: []*cli.Command{initCommand(), {
+		Commands: []*cli.Command{initCommand(), addCommand(), {
 			Name:  "example",
 			Usage: "print an example configuration that explains every setting",
 			Action: func(_ context.Context, c *cli.Command) error {

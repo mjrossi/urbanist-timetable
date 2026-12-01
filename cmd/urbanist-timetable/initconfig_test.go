@@ -119,7 +119,13 @@ func TestConfigInitFromFlags(t *testing.T) {
 		t.Errorf("--stdout: %q, %v", out, err)
 	}
 
+	out, err = run("--system", "bart", "--stop", "EMBR", "--layout", "grid", "--stdout")
+	if err != nil || !strings.Contains(out, "\n[boards.clock]\nlayout = \"grid\"\n") {
+		t.Errorf("--layout: %q, %v", out, err)
+	}
+
 	usage := map[string][]string{
+		"bad layout":     {"--system", "bart", "--stop", "x", "--layout", "big"},
 		"no flags":       nil,
 		"no stop":        {"--system", "bart"},
 		"unknown system": {"--system", "sf-brat", "--stop", "x"},
