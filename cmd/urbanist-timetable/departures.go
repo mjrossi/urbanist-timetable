@@ -148,7 +148,7 @@ func sourceQuery(ctx context.Context, c *cli.Command, source string, stops []str
 
 func adHocQuery(c *cli.Command, source string, p transit.Provider, stops []string) query {
 	f := flagFilter(c, transit.Filter{})
-	bq := boardQuery{source: source, window: c.Duration("window"), perRow: c.Int("per-row")}
+	bq := boardQuery{sources: []string{source}, window: c.Duration("window"), perRow: c.Int("per-row")}
 	for _, stop := range dedupe(stops) {
 		bq.stops = append(bq.stops, scheduler.Source{Name: source + ":" + stop, Provider: p, StopID: stop, Filter: f})
 	}
@@ -211,15 +211,16 @@ func boardsQuery(c *cli.Command, args []string) (query, error) {
 		var blocks []string
 		for i, s := range b.Stops {
 			bq.stops[i].Filter = flagFilter(c, bq.stops[i].Filter)
-			fbBlock := ""
 			if fb := bq.stops[i].Fallback; fb != nil {
 				fb.Filter = flagFilter(c, fb.Filter)
-				fbBlock = s.Fallback.Provider
+				if bq.fallbackBlocks == nil {
+					bq.fallbackBlocks = map[string]string{}
+				}
+				bq.fallbackBlocks[fb.Name] = s.Fallback.Provider
 			}
 			blocks = append(blocks, s.Provider)
-			bq.fallbackBlocks = append(bq.fallbackBlocks, fbBlock)
 		}
-		bq.source = strings.Join(dedupe(blocks), ", ")
+		bq.sources = dedupe(blocks)
 		q.boards = append(q.boards, bq)
 	}
 	q.list = true
@@ -273,11 +274,11 @@ type query struct {
 type boardQuery struct {
 	// name is the configured board, or empty for stops on the command line.
 	name string
-	// source names the provider blocks, systems or types queried.
-	source string
-	// fallbackBlocks names each stop's fallback provider block, or is empty
-	// for a stop without one.
-	fallbackBlocks []string
+	// sources names the provider blocks, systems or types queried.
+	sources []string
+	// fallbackBlocks names the provider block of each fallback, by the
+	// fallback's Name.
+	fallbackBlocks map[string]string
 	stops          []scheduler.Source
 	window         time.Duration
 	perRow         int
@@ -353,7 +354,8 @@ func (q query) show(ctx context.Context, now time.Time) (string, error) {
 
 // fetch fetches one board's stops. It fails only when every stop fails.
 func (q query) fetch(ctx context.Context, now time.Time, bq boardQuery) (termout.Board, error) {
-	b := termout.Board{Name: bq.name, Source: bq.source, At: now, Window: bq.window}
+	b := termout.Board{Name: bq.name, At: now, Window: bq.window}
+	sources := slices.Clone(bq.sources)
 	var (
 		failed   []error
 		unknown  int
@@ -361,42 +363,13 @@ func (q query) fetch(ctx context.Context, now time.Time, bq boardQuery) (termout
 		narrowed bool
 		seen     []transit.Departure
 	)
-	type result struct {
-		deps []transit.Departure
-		err  error
-		// used is the fallback when it stood in for the stop, otherwise the
-		// stop itself.
-		used scheduler.Source
-		// primaryErr is the stop's own failure when its fallback stood in.
-		primaryErr error
-	}
-	results := make([]result, len(bq.stops))
+	results := make([]stopResult, len(bq.stops))
 	// shown is the source that answered for each stop, for the title; a
 	// stop that failed keeps only its ID.
 	shown := make([]scheduler.Source, len(bq.stops))
 	var wg sync.WaitGroup
 	for i, s := range bq.stops {
-		wg.Go(func() {
-			start := time.Now()
-			deps, err := s.Provider.Departures(ctx, transit.Query{StopID: s.StopID, Now: now, Window: bq.window})
-			q.log.DebugContext(ctx, "fetched stop", slog.String("board", bq.name), slog.String("stop", s.Name),
-				slog.Int("departures", len(deps)), slog.Duration("took", time.Since(start).Round(time.Millisecond)), slog.Any("err", err))
-			results[i] = result{deps: deps, err: err, used: s}
-			var partial *transit.PartialError
-			if err == nil || errors.As(err, &partial) || s.Fallback == nil || ctx.Err() != nil {
-				return
-			}
-			fb := *s.Fallback
-			start = time.Now()
-			fdeps, ferr := fb.Provider.Departures(ctx, transit.Query{StopID: fb.StopID, Now: now, Window: bq.window})
-			q.log.DebugContext(ctx, "fetched fallback", slog.String("board", bq.name), slog.String("stop", fb.Name),
-				slog.Int("departures", len(fdeps)), slog.Duration("took", time.Since(start).Round(time.Millisecond)), slog.Any("err", ferr))
-			if ferr != nil && !errors.As(ferr, &partial) {
-				results[i].err = errors.Join(err, fmt.Errorf("fallback %s: %w", fb.Name, ferr))
-				return
-			}
-			results[i] = result{deps: fdeps, err: ferr, used: fb, primaryErr: err}
-		})
+		wg.Go(func() { results[i] = q.fetchStop(ctx, now, bq, s) })
 	}
 	wg.Wait()
 	for i, s := range bq.stops {
@@ -405,8 +378,8 @@ func (q query) fetch(ctx context.Context, now time.Time, bq boardQuery) (termout
 		if perr := results[i].primaryErr; perr != nil {
 			warn(q.warnings, fmt.Errorf("stop %s: %w; showing %s", s.StopID, perr, results[i].used.Name))
 			b.Fallbacks = append(b.Fallbacks, results[i].used.Name)
-			if i < len(bq.fallbackBlocks) && bq.fallbackBlocks[i] != "" {
-				b.Source = strings.Join(dedupe(append(strings.Split(b.Source, ", "), bq.fallbackBlocks[i])), ", ")
+			if block, ok := bq.fallbackBlocks[results[i].used.Name]; ok {
+				sources = append(sources, block)
 			}
 			s = results[i].used
 		}
@@ -429,6 +402,7 @@ func (q query) fetch(ctx context.Context, now time.Time, bq boardQuery) (termout
 		seen = append(seen, deps...)
 		b.Departures = append(b.Departures, kept...)
 	}
+	b.Source = strings.Join(dedupe(sources), ", ")
 	if len(failed) == len(bq.stops) {
 		err := errors.Join(failed...)
 		if unknown == len(bq.stops) && bq.name == "" {
@@ -436,7 +410,7 @@ func (q query) fetch(ctx context.Context, now time.Time, bq boardQuery) (termout
 			for i, s := range bq.stops {
 				stops[i] = s.StopID
 			}
-			return b, &unknownStopsError{source: bq.source, stops: stops, err: err}
+			return b, &unknownStopsError{source: strings.Join(bq.sources, ", "), stops: stops, err: err}
 		}
 		return b, err
 	}
@@ -453,6 +427,41 @@ func (q query) fetch(ctx context.Context, now time.Time, bq boardQuery) (termout
 		fmt.Fprintf(q.warnings, "%sthe filters hid %d departures; lines here: %s\n", prefix, hidden, strings.Join(lineNames(seen), ", "))
 	}
 	return b, nil
+}
+
+// stopResult is what one stop answered.
+type stopResult struct {
+	deps []transit.Departure
+	err  error
+	// used is the fallback when it stood in for the stop, otherwise the
+	// stop itself.
+	used scheduler.Source
+	// primaryErr is the stop's own failure when its fallback stood in.
+	primaryErr error
+}
+
+// fetchStop fetches s, and its fallback when s fails outright. A partial
+// result from s is kept: it is still the stop's own data.
+func (q query) fetchStop(ctx context.Context, now time.Time, bq boardQuery, s scheduler.Source) stopResult {
+	deps, err := q.fetchSource(ctx, now, bq, s, "fetched stop")
+	var partial *transit.PartialError
+	if err == nil || errors.As(err, &partial) || s.Fallback == nil || ctx.Err() != nil {
+		return stopResult{deps: deps, err: err, used: s}
+	}
+	fb := *s.Fallback
+	fdeps, ferr := q.fetchSource(ctx, now, bq, fb, "fetched fallback")
+	if ferr != nil && !errors.As(ferr, &partial) {
+		return stopResult{deps: deps, err: errors.Join(err, fmt.Errorf("fallback %s: %w", fb.Name, ferr)), used: s}
+	}
+	return stopResult{deps: fdeps, err: ferr, used: fb, primaryErr: err}
+}
+
+func (q query) fetchSource(ctx context.Context, now time.Time, bq boardQuery, s scheduler.Source, msg string) ([]transit.Departure, error) {
+	start := time.Now()
+	deps, err := s.Provider.Departures(ctx, transit.Query{StopID: s.StopID, Now: now, Window: bq.window})
+	q.log.DebugContext(ctx, msg, slog.String("board", bq.name), slog.String("stop", s.Name),
+		slog.Int("departures", len(deps)), slog.Duration("took", time.Since(start).Round(time.Millisecond)), slog.Any("err", err))
+	return deps, err
 }
 
 // warn prints err as one warning line.

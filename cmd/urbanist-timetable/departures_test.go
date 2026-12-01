@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -334,7 +335,7 @@ func TestServerTextCannotDriveTheTerminal(t *testing.T) {
 	now := time.Date(2026, 11, 25, 8, 0, 0, 0, time.UTC)
 	var warnings bytes.Buffer
 	q := query{boards: []boardQuery{{
-		source: "x", window: time.Hour,
+		sources: []string{"x"}, window: time.Hour,
 		stops: []scheduler.Source{{Provider: failing{err: hostile, partial: true}, StopID: "s"}},
 	}}, warnings: &warnings, log: slog.New(slog.DiscardHandler)}
 	if _, err := q.show(t.Context(), now); err != nil {
@@ -468,7 +469,7 @@ func TestTitleComesFromTheSourcesShown(t *testing.T) {
 	var primaryAsked, fallbackAsked, brokenAsked int
 	down := errors.New("token: context deadline exceeded")
 	q := query{boards: []boardQuery{{
-		name: "metro", source: "metro", window: time.Hour,
+		name: "metro", sources: []string{"metro"}, window: time.Hour,
 		stops: []scheduler.Source{
 			{
 				Name: "metro:BC", Provider: named{err: down, asked: &primaryAsked}, StopID: "BC",
@@ -502,7 +503,7 @@ func TestPartialFallbackIsShown(t *testing.T) {
 	var asked int
 	var warnings bytes.Buffer
 	q := query{boards: []boardQuery{{
-		name: "metro", source: "metro", fallbackBlocks: []string{"sched"}, window: time.Hour,
+		name: "metro", sources: []string{"metro"}, fallbackBlocks: map[string]string{"sched:BC": "sched"}, window: time.Hour,
 		stops: []scheduler.Source{{
 			Name: "metro:BC", Provider: named{err: errors.New("upstream down"), asked: &asked}, StopID: "BC",
 			Fallback: &scheduler.Source{Name: "sched:BC", Provider: partialProv{}, StopID: "BC"},
@@ -519,5 +520,28 @@ func TestPartialFallbackIsShown(t *testing.T) {
 	}
 	if !strings.Contains(warnings.String(), "trip updates: 503") {
 		t.Errorf("warnings %q, want the fallback's partial error", warnings.String())
+	}
+}
+
+func TestFallbackBlockJoinsTheSource(t *testing.T) {
+	now := time.Date(2026, 11, 25, 8, 0, 0, 0, time.UTC)
+	var asked int
+	q := query{warnings: io.Discard, log: slog.New(slog.DiscardHandler)}
+	bq := boardQuery{
+		name: "metro", sources: []string{"metro"}, fallbackBlocks: map[string]string{"sched:BC": "sched"}, window: time.Hour,
+		stops: []scheduler.Source{{
+			Name: "metro:BC", Provider: named{err: errors.New("upstream down"), asked: &asked}, StopID: "BC",
+			Fallback: &scheduler.Source{Name: "sched:BC", Provider: partialProv{}, StopID: "BC"},
+		}},
+	}
+	b, err := q.fetch(t.Context(), now, bq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.Source != "metro, sched" {
+		t.Errorf("source %q, want %q", b.Source, "metro, sched")
+	}
+	if !slices.Equal(bq.sources, []string{"metro"}) {
+		t.Errorf("board's own sources became %q", bq.sources)
 	}
 }
