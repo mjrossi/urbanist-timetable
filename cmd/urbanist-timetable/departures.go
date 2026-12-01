@@ -40,8 +40,9 @@ func departuresCommand() *cli.Command {
 			"board. Otherwise <source> is a system ID from `agencies search` or a\n" +
 			"[providers.NAME] block in the config.\n" +
 			"With --static or --realtime there is no source. Flags replace a board's\n" +
-			"settings, its stops' fallbacks' included. Times marked * are timetabled, without a live prediction. The\n" +
-			"--json shape may change before 1.0.\n\n" +
+			"settings, including those of stops' fallbacks. Times marked * are\n" +
+			"timetabled, without a live prediction. The --json shape may change\n" +
+			"before 1.0.\n\n" +
 			"   urbanist-timetable departures\n" +
 			"   urbanist-timetable departures mta-subway 127N\n" +
 			"   urbanist-timetable departures mta-subway 127N --lines 1,2,3 --watch\n" +

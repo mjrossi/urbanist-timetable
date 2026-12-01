@@ -359,8 +359,9 @@ stop = "BC"
 lines = ["Az"]
 ```
 
-The fallback is fetched only once the stop's own source has had no good
-data for `max_stale`; until then the last good data is shown, dimmed.
+The fallback is fetched only while the stop's own source has no good data
+newer than `max_stale`, or none yet, as at a start during an outage; until
+then the last good data is shown, dimmed.
 Its times show as scheduled, dimmer and without the live dot, unless the
 fallback has live data itself. The first good fetch from the stop's own
 source switches back. The logs say when a stop switches either way. An
