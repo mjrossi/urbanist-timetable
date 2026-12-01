@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Remove API keys, passwords and your clock's public address from anything you paste.
+        Remove API keys, and your clock's address and password from anything you paste.
         For a stop or agency that gives no departures, use the "Agency or stop" form instead.
   - type: input
     id: version
@@ -42,7 +42,7 @@ body:
     id: config
     attributes:
       label: Configuration check
-      description: Output of `urbanist-timetable config validate`, and of `clock preview --json` for clock problems.
+      description: Output of `urbanist-timetable config validate`, and of `clock preview` for clock problems.
       render: text
   - type: textarea
     id: logs

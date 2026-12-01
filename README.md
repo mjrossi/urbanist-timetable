@@ -141,8 +141,8 @@ such as `:0.8` rather than `:latest`. To upgrade, read the
 TC001 and other 32 × 8 clocks don't.
 
 **Does it run on the clock?** No. Schedules are zip files that can run
-to tens of megabytes, and realtime feeds are protocol buffers; neither
-fits on the clock. The container fetches them and pushes each board to
+to tens of megabytes, and merging them with realtime feeds is too much
+work for the clock. The container fetches them and pushes each board to
 the clock over HTTP, as an app in its rotation.
 
 **Does it need Home Assistant or MQTT?** No. It talks to the clock's
@@ -154,8 +154,8 @@ publishes no realtime feed for that trip or the feed is failing.
 
 **How do I find my agency and stop?** `agencies search` with the
 agency's name or city, then `stops search` with that system's ID and
-words from the stop's name. `config init` asks for both and writes the
-configuration.
+words from the stop's name. At a terminal, `config init` asks for both
+and writes the configuration; elsewhere, pass `--system` and `--stop`.
 
 **My agency isn't found or gives no departures.** Open an
 [issue](https://github.com/mjrossi/urbanist-timetable/issues/new/choose)

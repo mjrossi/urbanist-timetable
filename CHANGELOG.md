@@ -17,6 +17,8 @@ version may break configuration.
   fallback's `lines`, `headsigns` and `directions` are its own;
   `min_lead` and `keep_canceled` come from the stop. `departures <board>`
   falls back too and says so under the board.
+- The README answers common questions, and `docs/clock.md` has a
+  troubleshooting section.
 
 ## [0.8.0] - 2026-11-27
 

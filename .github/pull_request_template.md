@@ -8,4 +8,4 @@
 - [ ] A `CHANGELOG.md` entry under `Unreleased`, for a user-visible change
 - [ ] `just golden` run and its diff reviewed, for a layout change
 - [ ] Docs and comments updated where the change makes them wrong
-- [ ] A new provider passes `transittest.Run` against responses in its `testdata/` (see `CONTRIBUTING.md`)
+- [ ] For a catalog entry: `just catalog-check` passes, `verified` is set, and the README's systems table is updated (see `CONTRIBUTING.md`)
