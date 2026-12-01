@@ -20,11 +20,11 @@ on a machine that stays on, such as a NAS. Images for `linux/amd64` and
 
 | Tag | Contents |
 |---|---|
-| `latest`, `0.8`, `0.8.0` | Releases |
+| `latest`, `0.9`, `0.9.0` | Releases |
 | `main` | The latest commit on `main`, for fixes not yet released |
 
 Before 1.0, a minor version may change the configuration, so pin a minor
-tag such as `0.8` in place of `latest` in the commands below, and read
+tag such as `0.9` in place of `latest` in the commands below, and read
 the [changelog](../CHANGELOG.md) before changing it.
 
 ### 1. Create the config
