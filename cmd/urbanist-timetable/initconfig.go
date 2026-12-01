@@ -61,9 +61,9 @@ func boardFlags() []cli.Flag {
 	}
 }
 
-// initAnswers is what a new board holds: its system, its stops, and how it
+// boardAnswers is what a new board holds: its system, its stops, and how it
 // shows on the clock.
-type initAnswers struct {
+type boardAnswers struct {
 	system chosenSystem
 	stops  []transit.Stop
 	lines  []string
@@ -258,7 +258,7 @@ func printKeyHint(w io.Writer, sys chosenSystem, missing []string, then string) 
 // askAnswers asks at a terminal, or reads the flags. existing is the file a
 // board is added to, if any: its board names are taken, and the layout is
 // asked for only when it sets a clock.
-func askAnswers(ctx context.Context, c *cli.Command, existing config.Outline) (initAnswers, error) {
+func askAnswers(ctx context.Context, c *cli.Command, existing config.Outline) (boardAnswers, error) {
 	dir := newDirectory(c)
 	if c.IsSet("system") || c.IsSet("stop") || !isTerminal(c.Root().Reader) || !isTerminal(c.Root().ErrWriter) {
 		return answersFromFlags(ctx, c, dir, existing.Boards)
@@ -279,33 +279,33 @@ func askAnswers(ctx context.Context, c *cli.Command, existing config.Outline) (i
 	}
 	a, err := p.ask(ctx)
 	if err != nil {
-		return initAnswers{}, err
+		return boardAnswers{}, err
 	}
 	if c.IsSet("layout") {
 		if a.layout, err = parseLayout(c, c.String("layout")); err != nil {
-			return initAnswers{}, err
+			return boardAnswers{}, err
 		}
 	}
 	return a, nil
 }
 
-func answersFromFlags(ctx context.Context, c *cli.Command, dir *directory.Directory, taken []string) (initAnswers, error) {
+func answersFromFlags(ctx context.Context, c *cli.Command, dir *directory.Directory, taken []string) (boardAnswers, error) {
 	id, stops := c.String("system"), c.StringSlice("stop")
 	if id == "" || len(stops) == 0 {
-		return initAnswers{}, newUsageError(c, "give --system and --stop, such as `config %s --system mta-subway --stop 127N`; find stop IDs with `stops search`", c.Name)
+		return boardAnswers{}, newUsageError(c, "give --system and --stop, such as `config %s --system mta-subway --stop 127N`; find stop IDs with `stops search`", c.Name)
 	}
 	layout, err := parseLayout(c, c.String("layout"))
 	if err != nil {
-		return initAnswers{}, err
+		return boardAnswers{}, err
 	}
 	sys, err := resolveChoice(ctx, dir, id)
 	if err != nil {
-		return initAnswers{}, err
+		return boardAnswers{}, err
 	}
 	if sys.warning != "" {
 		fmt.Fprintln(c.Root().ErrWriter, sys.warning)
 	}
-	a := initAnswers{system: sys, lines: c.StringSlice("lines"), board: c.String("name"), layout: layout}
+	a := boardAnswers{system: sys, lines: c.StringSlice("lines"), board: c.String("name"), layout: layout}
 	for _, s := range dedupe(stops) {
 		a.stops = append(a.stops, transit.Stop{ID: s})
 	}
@@ -313,9 +313,9 @@ func answersFromFlags(ctx context.Context, c *cli.Command, dir *directory.Direct
 	case a.board == "":
 		a.board = unused(slug(sys.name+"-"+stops[0]), taken)
 	case !awtrix.ValidAppName(a.board):
-		return initAnswers{}, newUsageError(c, "board name %q must be 1-32 letters, digits, - or _", a.board)
+		return boardAnswers{}, newUsageError(c, "board name %q must be 1-32 letters, digits, - or _", a.board)
 	case slices.Contains(taken, a.board):
-		return initAnswers{}, newUsageError(c, "a board named %q already exists; choose another --name", a.board)
+		return boardAnswers{}, newUsageError(c, "a board named %q already exists; choose another --name", a.board)
 	}
 	return a, nil
 }
@@ -374,12 +374,12 @@ type prompter struct {
 	askLayouts bool
 }
 
-func (p prompter) ask(ctx context.Context) (initAnswers, error) {
+func (p prompter) ask(ctx context.Context) (boardAnswers, error) {
 	sys, err := p.askSystem(ctx)
 	if err != nil {
-		return initAnswers{}, err
+		return boardAnswers{}, err
 	}
-	a := initAnswers{system: sys}
+	a := boardAnswers{system: sys}
 	// Before the stop search, which downloads the schedule.
 	if sys.warning != "" {
 		fmt.Fprintln(p.out, sys.warning)
@@ -397,19 +397,19 @@ func (p prompter) ask(ctx context.Context) (initAnswers, error) {
 
 	stop, err := p.askStop(ctx, prov)
 	if err != nil {
-		return initAnswers{}, err
+		return boardAnswers{}, err
 	}
 	a.stops = []transit.Stop{stop}
 
 	if a.lines, err = p.askLines(ctx, prov, stop.ID); err != nil {
-		return initAnswers{}, err
+		return boardAnswers{}, err
 	}
 	if a.board, err = p.askBoard(ctx, unused(slug(cmp.Or(stop.Name, stop.ID)), p.taken)); err != nil {
-		return initAnswers{}, err
+		return boardAnswers{}, err
 	}
 	if p.askLayouts {
 		if a.layout, err = p.askLayout(ctx); err != nil {
-			return initAnswers{}, err
+			return boardAnswers{}, err
 		}
 	}
 	return a, nil
@@ -662,7 +662,7 @@ func (p prompter) required(ctx context.Context, prompt string) (string, error) {
 
 // renderConfig writes the answers as a commented configuration file, and
 // checks that it loads.
-func renderConfig(a initAnswers) (string, error) {
+func renderConfig(a boardAnswers) (string, error) {
 	var b strings.Builder
 	b.WriteString("# Written by `urbanist-timetable config init`.\n")
 	b.WriteString("# `urbanist-timetable config example` explains every setting.\n\n")
@@ -704,7 +704,7 @@ func systemSection(sys chosenSystem) string {
 }
 
 // boardSection is the board, its stops reading from the system's block.
-func boardSection(a initAnswers) string {
+func boardSection(a boardAnswers) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# `urbanist-timetable departures` shows every board; `departures %s`, this one.\n", a.board)
 	b.WriteString("[[boards]]\n")

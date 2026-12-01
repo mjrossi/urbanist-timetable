@@ -91,7 +91,7 @@ func addConfig(ctx context.Context, c *cli.Command) error {
 // for its system when existing has none. It appends text rather than
 // encoding the configuration again, which would drop the file's comments.
 // added names the block it added, if any.
-func appendBoard(old []byte, existing config.Outline, a initAnswers) (src, added string, err error) {
+func appendBoard(old []byte, existing config.Outline, a boardAnswers) (src, added string, err error) {
 	sys := a.system
 	name, found := findBlock(existing.Providers, sys.settings)
 	if !found {

@@ -22,7 +22,7 @@ import (
 
 func TestRenderConfig(t *testing.T) {
 	sys, _ := catalog.Get("metro-lisboa")
-	got, err := renderConfig(initAnswers{
+	got, err := renderConfig(boardAnswers{
 		system: catalogChoice(sys),
 		stops:  []transit.Stop{{ID: "MP", Name: "Marquês de Pombal"}},
 		lines:  []string{"Azul", `Q"uote`},
@@ -182,8 +182,8 @@ func TestPrompterAsksForEverything(t *testing.T) {
 	if opened != "mta-subway" || a.system.source != "mta-subway" {
 		t.Errorf("opened %q, system %q", opened, a.system.source)
 	}
-	want := initAnswers{system: a.system, stops: []transit.Stop{{ID: "R16", Name: "Times Sq-42 St"}}, lines: []string{"1", "2"}, board: "times-sq-42-st"}
-	if diff := cmp.Diff(want, a, cmp.AllowUnexported(initAnswers{}), cmp.Comparer(func(a, b chosenSystem) bool { return a.source == b.source })); diff != "" {
+	want := boardAnswers{system: a.system, stops: []transit.Stop{{ID: "R16", Name: "Times Sq-42 St"}}, lines: []string{"1", "2"}, board: "times-sq-42-st"}
+	if diff := cmp.Diff(want, a, cmp.AllowUnexported(boardAnswers{}), cmp.Comparer(func(a, b chosenSystem) bool { return a.source == b.source })); diff != "" {
 		t.Errorf("answers (-want +got):\n%s", diff)
 	}
 	for _, s := range []string{"No systems found", "No stops found", "Lines here now: 1, 2.", "Use 1-32 letters"} {
