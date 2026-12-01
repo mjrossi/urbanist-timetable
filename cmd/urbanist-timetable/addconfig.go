@@ -28,7 +28,7 @@ func addCommand() *cli.Command {
 			"   urbanist-timetable config add --system bart --stop MONT --name work\n" +
 			"   urbanist-timetable config add --system tfl --stop 940GZZLUKSX --layout rows",
 		Flags: append(boardFlags(),
-			&cli.BoolFlag{Name: "stdout", Usage: "print the configuration instead of writing it"},
+			&cli.BoolFlag{Name: "stdout", Usage: "print the whole file with the board added instead of writing it"},
 		),
 		Action: addConfig,
 	}
@@ -64,7 +64,7 @@ func addConfig(ctx context.Context, c *cli.Command) error {
 		if _, err := io.WriteString(c.Root().Writer, src); err != nil {
 			return err
 		}
-		if missing := a.system.missing(); len(missing) > 0 {
+		if missing := a.system.missing(); added != "" && len(missing) > 0 {
 			printKeyHint(c.Root().ErrWriter, a.system, missing, "")
 		}
 		return nil
@@ -79,7 +79,7 @@ func addConfig(ctx context.Context, c *cli.Command) error {
 	}
 	fmt.Fprintln(w, ".")
 	try := "urbanist-timetable departures " + a.board
-	if missing := a.system.missing(); len(missing) > 0 {
+	if missing := a.system.missing(); added != "" && len(missing) > 0 {
 		printKeyHint(w, a.system, missing, ", then try: "+try)
 	} else {
 		fmt.Fprintln(w, "Try: "+try)
@@ -166,6 +166,10 @@ func replaceFile(path string, b []byte) error {
 		return err
 	}
 	if err := tmp.Chmod(fi.Mode().Perm()); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
 		tmp.Close()
 		return err
 	}

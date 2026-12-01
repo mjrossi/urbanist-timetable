@@ -26,6 +26,11 @@ version may break configuration.
 - The README answers common questions, and `docs/clock.md` has a
   troubleshooting section.
 
+### Changed
+
+- `config init --stop` without `--system` now asks for `--system` instead
+  of starting the questions and ignoring `--stop`.
+
 ## [0.8.0] - 2026-11-27
 
 ### Added
