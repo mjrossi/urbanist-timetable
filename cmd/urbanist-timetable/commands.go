@@ -124,10 +124,11 @@ func logStartup(ctx context.Context, log *slog.Logger, cfg *config.Config, clock
 		if len(fallbacks) > 0 {
 			attrs = append(attrs, slog.Any("fallbacks", fallbacks))
 		}
-		log.InfoContext(ctx, "board configured", append(attrs,
+		attrs = append(attrs,
 			slog.Any("active_hours", b.ActiveHours),
 			slog.Duration("poll_interval", b.PollInterval.D()),
-			slog.Duration("lifetime", b.Clock.Lifetime.D()))...)
+			slog.Duration("lifetime", b.Clock.Lifetime.D()))
+		log.InfoContext(ctx, "board configured", attrs...)
 	}
 }
 

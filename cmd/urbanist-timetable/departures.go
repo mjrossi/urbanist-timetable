@@ -40,7 +40,7 @@ func departuresCommand() *cli.Command {
 			"board. Otherwise <source> is a system ID from `agencies search` or a\n" +
 			"[providers.NAME] block in the config.\n" +
 			"With --static or --realtime there is no source. Flags replace a board's\n" +
-			"settings. Times marked * are timetabled, without a live prediction. The\n" +
+			"settings, its stops' fallbacks' included. Times marked * are timetabled, without a live prediction. The\n" +
 			"--json shape may change before 1.0.\n\n" +
 			"   urbanist-timetable departures\n" +
 			"   urbanist-timetable departures mta-subway 127N\n" +
@@ -211,10 +211,13 @@ func boardsQuery(c *cli.Command, args []string) (query, error) {
 		var blocks []string
 		for i, s := range b.Stops {
 			bq.stops[i].Filter = flagFilter(c, bq.stops[i].Filter)
+			fbBlock := ""
 			if fb := bq.stops[i].Fallback; fb != nil {
 				fb.Filter = flagFilter(c, fb.Filter)
+				fbBlock = s.Fallback.Provider
 			}
 			blocks = append(blocks, s.Provider)
+			bq.fallbackBlocks = append(bq.fallbackBlocks, fbBlock)
 		}
 		bq.source = strings.Join(dedupe(blocks), ", ")
 		q.boards = append(q.boards, bq)
@@ -272,9 +275,12 @@ type boardQuery struct {
 	name string
 	// source names the provider blocks, systems or types queried.
 	source string
-	stops  []scheduler.Source
-	window time.Duration
-	perRow int
+	// fallbackBlocks names each stop's fallback provider block, or is empty
+	// for a stop without one.
+	fallbackBlocks []string
+	stops          []scheduler.Source
+	window         time.Duration
+	perRow         int
 }
 
 // show fetches every board and renders the result. It fails only when
@@ -399,6 +405,9 @@ func (q query) fetch(ctx context.Context, now time.Time, bq boardQuery) (termout
 		if perr := results[i].primaryErr; perr != nil {
 			warn(q.warnings, fmt.Errorf("stop %s: %w; showing %s", s.StopID, perr, results[i].used.Name))
 			b.Fallbacks = append(b.Fallbacks, results[i].used.Name)
+			if i < len(bq.fallbackBlocks) && bq.fallbackBlocks[i] != "" {
+				b.Source = strings.Join(dedupe(append(strings.Split(b.Source, ", "), bq.fallbackBlocks[i])), ", ")
+			}
 			s = results[i].used
 		}
 		var partial *transit.PartialError

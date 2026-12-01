@@ -162,7 +162,7 @@ func TestPartialBoardSaysSo(t *testing.T) {
 }
 
 func TestFallbackNote(t *testing.T) {
-	const note = "Live data unavailable; showing sched:BC.\n"
+	const note = "Stop source unavailable; showing sched:BC.\n"
 	b := board(dep(bus, "Cais do Sodré", 3, false))
 	var text, js bytes.Buffer
 	if err := termout.Text(&text, b, termout.Options{}); err != nil {
@@ -171,7 +171,7 @@ func TestFallbackNote(t *testing.T) {
 	if err := termout.JSON(&js, b); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(text.String(), "Live data unavailable") || strings.Contains(js.String(), "fallbacks") {
+	if strings.Contains(text.String(), "Stop source unavailable") || strings.Contains(js.String(), "fallbacks") {
 		t.Errorf("board without fallbacks: %q %q", text.String(), js.String())
 	}
 	b.Fallbacks = []string{"sched:BC"}

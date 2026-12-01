@@ -23,7 +23,7 @@ type Board struct {
 	// command line.
 	Name string
 	// Source is the provider block, system or type that was queried, or a
-	// comma-separated list of them.
+	// comma-separated list of them, including fallbacks that answered.
 	Source string
 	// Title names the stops, or gives their IDs.
 	Title  string
@@ -130,7 +130,7 @@ func Text(w io.Writer, b Board, o Options) error {
 	}
 	sb.WriteString(partialNote(b))
 	if len(b.Fallbacks) > 0 {
-		sb.WriteString("Live data unavailable; showing " + strings.Join(b.Fallbacks, ", ") + ".\n")
+		sb.WriteString("Stop source unavailable; showing " + strings.Join(b.Fallbacks, ", ") + ".\n")
 	}
 	_, err := io.WriteString(w, sb.String())
 	return err

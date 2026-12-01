@@ -371,7 +371,8 @@ Sources name lines and directions differently, so the fallback's
 `lines`, `headsigns` and `directions` are its own: set them with
 `stops search` and `departures` against the fallback. `min_lead` and
 `keep_canceled` come from the stop. `departures <board>` falls back too
-and says so under the board.
+and says so under the board; its `--lines`, `--headsigns` and
+`--directions` replace the fallback's filters as well as the stop's.
 
 ## How it behaves
 

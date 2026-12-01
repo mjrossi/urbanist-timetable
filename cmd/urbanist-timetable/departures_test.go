@@ -409,7 +409,7 @@ func TestDeparturesBoardFallsBack(t *testing.T) {
 			"[[boards]]\nname = \"bus\"\n[[boards.stops]]\nprovider = \"cm\"\nstop = \"" + stop + "\"\n" +
 			"[boards.stops.fallback]\nprovider = \"demo\"\nstop = \"s1\"\n"
 	}
-	const note = "Live data unavailable; showing demo:s1."
+	const note = "Stop source unavailable; showing demo:s1."
 
 	out, stderr, err := runCLIOut(t, config("999999"), "departures", "bus")
 	if err != nil {
@@ -422,6 +422,11 @@ func TestDeparturesBoardFallsBack(t *testing.T) {
 		t.Errorf("stderr %q, want a warning naming the stop and its fallback", stderr)
 	}
 
+	out, _, err = runCLIOut(t, config("999999"), "departures", "--json", "bus")
+	if err != nil || !strings.Contains(out, `"source": "cm, demo"`) {
+		t.Errorf("JSON source must name the fallback that answered: %q, %v", out, err)
+	}
+
 	out, _, err = runCLIOut(t, config("999999"), "departures", "--lines", "x", "bus")
 	if err != nil || !strings.Contains(out, "No departures") {
 		t.Errorf("--lines must filter the fallback too: %q, %v", out, err)
@@ -431,7 +436,7 @@ func TestDeparturesBoardFallsBack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(out, "Reboleira") || strings.Contains(out, "Live data unavailable") {
+	if strings.Contains(out, "Reboleira") || strings.Contains(out, "Stop source unavailable") {
 		t.Errorf("working primary: %q, want no fallback", out)
 	}
 }
@@ -481,5 +486,38 @@ func TestTitleComesFromTheSourcesShown(t *testing.T) {
 	}
 	if primaryAsked != 0 || brokenAsked != 0 || fallbackAsked != 1 {
 		t.Errorf("asked primary %d, failed stop %d, fallback %d; want 0, 0, 1", primaryAsked, brokenAsked, fallbackAsked)
+	}
+}
+
+// partialProv answers with one departure and a PartialError.
+type partialProv struct{}
+
+func (partialProv) Departures(_ context.Context, q transit.Query) ([]transit.Departure, error) {
+	d := transit.Departure{Line: transit.Line{ID: "1"}, StopID: q.StopID, Scheduled: q.Now.Add(time.Minute), Status: transit.StatusScheduled}
+	return []transit.Departure{d}, &transit.PartialError{Err: errors.New("trip updates: 503")}
+}
+
+func TestPartialFallbackIsShown(t *testing.T) {
+	now := time.Date(2026, 11, 25, 8, 0, 0, 0, time.UTC)
+	var asked int
+	var warnings bytes.Buffer
+	q := query{boards: []boardQuery{{
+		name: "metro", source: "metro", fallbackBlocks: []string{"sched"}, window: time.Hour,
+		stops: []scheduler.Source{{
+			Name: "metro:BC", Provider: named{err: errors.New("upstream down"), asked: &asked}, StopID: "BC",
+			Fallback: &scheduler.Source{Name: "sched:BC", Provider: partialProv{}, StopID: "BC"},
+		}},
+	}}, warnings: &warnings, log: slog.New(slog.DiscardHandler)}
+	out, err := q.show(t.Context(), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"Some data could not be loaded.", "Stop source unavailable; showing sched:BC."} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output %q, want %q", out, want)
+		}
+	}
+	if !strings.Contains(warnings.String(), "trip updates: 503") {
+		t.Errorf("warnings %q, want the fallback's partial error", warnings.String())
 	}
 }

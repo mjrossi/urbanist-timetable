@@ -37,6 +37,7 @@ func newFallbackHarness() *fallbackHarness {
 		Window:       time.Hour,
 		MaxStale:     5 * time.Minute,
 		PerRow:       3,
+		Quiet:        func(time.Time) bool { return h.quiet },
 		Location:     time.UTC,
 	}
 	h.runner = scheduler.NewRunner(b, h.out, slog.New(h.logs), func() time.Time { return h.now })
@@ -193,5 +194,19 @@ func TestFallbackBacksOff(t *testing.T) {
 	h.runner.Tick(t.Context())
 	if h.fallback.calls != 2 || len(h.out.pushes) != 1 {
 		t.Fatalf("fallback calls = %d pushes = %d, want 2 and 1", h.fallback.calls, len(h.out.pushes))
+	}
+}
+
+func TestNoFallbackFetchInQuietHours(t *testing.T) {
+	h := newFallbackHarness()
+	h.prov.err = errors.New("upstream down")
+	h.runner.Tick(t.Context()) // fallback shown
+	h.quiet = true
+	for i := range 20 {
+		h.now = start.Add(time.Duration(i+1) * time.Minute)
+		h.runner.Tick(t.Context())
+	}
+	if h.prov.calls != 1 || h.fallback.calls != 1 {
+		t.Errorf("calls = primary %d fallback %d in quiet hours, want 1 and 1", h.prov.calls, h.fallback.calls)
 	}
 }
