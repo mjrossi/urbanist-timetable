@@ -204,21 +204,37 @@ func TC002(rows []transit.Row, now time.Time, opts Options) *awtrix.Layout {
 // the first departure past it, or EmptyText when next is zero.
 func Empty(next time.Time, opts Options) *awtrix.Layout {
 	opts = opts.WithDefaults()
-	text := opts.EmptyText
-	if !next.IsZero() {
-		// "5:42" rather than "05:42": the zero costs a glyph and says
-		// nothing.
-		text = opts.NextText + " " + strings.TrimPrefix(next.Format("15:04"), "0")
+	region := func(id string, box awtrix.Box, text, font string) awtrix.Region {
+		return awtrix.Region{
+			ID:       id,
+			Box:      box,
+			Text:     awtrix.PlainText(text),
+			Font:     font,
+			Color:    DimColor,
+			Scroll:   opts.scroll(),
+			TextCase: awtrix.TextCaseAsTyped,
+		}
 	}
-	return &awtrix.Layout{Version: 1, Regions: []awtrix.Region{{
-		ID:       "empty",
-		Box:      awtrix.Box{0, 0, awtrix.TC002Width, awtrix.TC002Height},
-		Text:     awtrix.PlainText(text),
-		Font:     opts.nameFont(text),
-		Color:    DimColor,
-		Scroll:   opts.scroll(),
-		TextCase: awtrix.TextCaseAsTyped,
-	}}}
+	full := awtrix.Box{0, 0, awtrix.TC002Width, awtrix.TC002Height}
+	if next.IsZero() {
+		return &awtrix.Layout{Version: 1, Regions: []awtrix.Region{region("empty", full, opts.EmptyText, opts.nameFont(opts.EmptyText))}}
+	}
+	// "5:42" rather than "05:42": the zero costs a glyph and says nothing.
+	at := strings.TrimPrefix(next.Format("15:04"), "0")
+	label := opts.NextText
+	font := opts.nameFont(label)
+	if font == opts.Font {
+		return &awtrix.Layout{Version: 1, Regions: []awtrix.Region{region("empty", full, label+" "+at, font)}}
+	}
+	// A label in the name font gets its own region, so the time stays in the
+	// board's font like every other time.
+	tw := FontWidth(opts.Font, at)
+	lw := min(FontWidth(font, label), awtrix.TC002Width-tw-charWidth)
+	name := region("empty", awtrix.Box{0, 0, lw, awtrix.TC002Height}, label, font)
+	name.Align = awtrix.AlignStart
+	t := region("empty-time", awtrix.Box{lw + charWidth, 0, tw, awtrix.TC002Height}, at, opts.Font)
+	t.Align, t.Scroll = awtrix.AlignStart, nil
+	return &awtrix.Layout{Version: 1, Regions: []awtrix.Region{name, t}}
 }
 
 // Visible returns the rows a layout shows, in display order. rows should

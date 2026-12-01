@@ -136,5 +136,6 @@ and `quiet_hours` into account, and warns when it exceeds `monthly_quota`;
 are added up against the smallest `monthly_quota` any of them sets. Stop
 searches, previews and retries count too, but are not in the estimate.
 So does looking a day ahead when a board has nothing in its window, to
-show "Next 5:42": about one request per stop each time the board empties,
-such as once a night.
+show "Next 5:42": a request per stop each time the whole board empties,
+such as once a night, and another every 15 minutes, at most 96 a day,
+while a stop finds nothing ahead.

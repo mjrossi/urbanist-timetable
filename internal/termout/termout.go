@@ -58,7 +58,7 @@ func Text(w io.Writer, b Board, o Options) error {
 	if len(rows) == 0 {
 		next := ""
 		if !b.Next.IsZero() {
-			next = "; next at " + b.Next.Format("15:04")
+			next = "; next at " + b.Next.In(b.At.Location()).Format("15:04")
 		}
 		_, err := fmt.Fprintf(w, "%s  %s\nNo departures in the next %d minutes%s\n%s", title, clock, int(b.Window.Minutes()), next, partialNote(b))
 		return err

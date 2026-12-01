@@ -74,7 +74,8 @@ Names with a mark above a Latin-1 letter ("São Sebastião") use the
 with no blank row between them, so they read as blobs. Other names, the
 times and the badges stay in `small`. `name_font` overrides the choice for
 destination names, `empty_text` and `next_text`, and a board with its own `font` keeps
-it. `matrix-light6` is proportional, so its names are measured glyph by
+it. A `next_text` in another font gets a region of its own, so the time
+after it stays in the board's font. `matrix-light6` is proportional, so its names are measured glyph by
 glyph (`FontWidth`), for European letters and punctuation; other characters
 count as 4 px.
 

@@ -214,7 +214,8 @@ func writePreview(w io.Writer, b config.Board, out *clockout.Output, snap schedu
 		return err
 	}
 	if !jsonOnly {
-		printRows(w, b, snap.Rows(snap.At), snap.At)
+		next, _ := snap.Next(snap.At)
+		printRows(w, b, snap.Rows(snap.At), snap.At, next)
 	}
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
@@ -443,11 +444,17 @@ func filterBoards(boards []config.Board, name string) []config.Board {
 	return nil
 }
 
-func printRows(w io.Writer, b config.Board, rows []transit.Row, now time.Time) {
+// printRows prints the rows a preview shows; next is the departure the
+// clock shows when there are none, or zero.
+func printRows(w io.Writer, b config.Board, rows []transit.Row, now, next time.Time) {
 	opts := b.Clock.Render()
 	fmt.Fprintf(w, "# %s (%s layout) at %s\n", b.Name, opts.Layout, now.Format("15:04:05 MST"))
-	if len(rows) == 0 {
+	switch {
+	case len(rows) > 0:
+	case next.IsZero():
 		fmt.Fprintln(w, "#   (no departures)")
+	default:
+		fmt.Fprintf(w, "#   (no departures; next at %s)\n", next.Format("15:04"))
 	}
 	scrolls := false
 	for _, v := range render.Views(rows, now, opts) {

@@ -147,11 +147,17 @@ func TestTC002Golden(t *testing.T) {
 		"empty_next": {
 			next: time.Date(2026, 11, 23, 5, 42, 0, 0, time.UTC),
 		},
+		"empty_next_accented": {
+			next: time.Date(2026, 11, 23, 5, 42, 0, 0, time.UTC),
+			opts: render.Options{NextText: "Próxima"},
+		},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			l := render.TC002(tt.rows, now, tt.opts)
-			if !tt.next.IsZero() {
+			var l *awtrix.Layout
+			if tt.next.IsZero() {
+				l = render.TC002(tt.rows, now, tt.opts)
+			} else {
 				l = render.Empty(tt.next, tt.opts)
 			}
 			got, err := json.MarshalIndent(l, "", "  ")
@@ -714,11 +720,16 @@ func TestEmptyNext(t *testing.T) {
 		"morning":     {next: at(5, 42), want: "Next 5:42"},
 		"afternoon":   {next: at(14, 10), want: "Next 14:10"},
 		"after 00:00": {next: at(0, 15), want: "Next 0:15"},
-		"translated":  {next: at(5, 42), opts: render.Options{NextText: "Próxima"}, want: "Próxima 5:42"},
+		"translated":  {next: at(5, 42), opts: render.Options{NextText: "Prochain"}, want: "Prochain 5:42"},
+		"accented":    {next: at(5, 42), opts: render.Options{NextText: "Próxima"}, want: "Próxima 5:42"},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			if got := render.Empty(tt.next, tt.opts).Regions[0].Text.Plain; got != tt.want {
+			var texts []string
+			for _, r := range render.Empty(tt.next, tt.opts).Regions {
+				texts = append(texts, r.Text.Plain)
+			}
+			if got := strings.Join(texts, " "); got != tt.want {
 				t.Errorf("text = %q, want %q", got, tt.want)
 			}
 		})

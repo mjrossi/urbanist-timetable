@@ -90,7 +90,7 @@ func (s Snapshot) Rows(now time.Time) []transit.Row {
 }
 
 // Next returns the soonest departure after now that a usable source found
-// past the window, for a board with no rows to show.
+// past the window, for a board with no rows to show, in now's location.
 func (s Snapshot) Next(now time.Time) (time.Time, bool) {
 	var next time.Time
 	for _, src := range s.Sources {
@@ -98,7 +98,7 @@ func (s Snapshot) Next(now time.Time) (time.Time, bool) {
 			next = src.Next
 		}
 	}
-	return next, !next.IsZero()
+	return next.In(now.Location()), !next.IsZero()
 }
 
 // Source is one stop on a board.
@@ -318,12 +318,7 @@ func (r *Runner) Snapshot(ctx context.Context, now time.Time) (snap Snapshot, ok
 		}
 	}
 	wg.Wait()
-	for i := range r.board.Sources {
-		if src, st, _ := r.standing(i, now); st != nil && r.needsLookAhead(src, st, now) {
-			wg.Go(func() { r.lookAhead(ctx, src, st, now) })
-		}
-	}
-	wg.Wait()
+	r.lookAheads(ctx, now)
 	for i, src := range r.board.Sources {
 		st := &r.state[i]
 		res := r.result(src, st, now)
@@ -352,21 +347,61 @@ func (r *Runner) standing(i int, now time.Time) (src Source, st *sourceState, fa
 	return src, nil, false
 }
 
-// needsLookAhead reports whether st has nothing left in the window and no
-// departure past it that is still ahead. It forgets the last look-ahead
-// once the window has departures again, so a trip canceled since does not
-// linger.
-func (r *Runner) needsLookAhead(src Source, st *sourceState, now time.Time) bool {
+// lookAheads finds the next departure for stops with nothing in the
+// window, but only while the whole board is empty: a board with rows never
+// shows it, and each look-ahead is a request.
+func (r *Runner) lookAheads(ctx context.Context, now time.Time) {
+	var empty []int
+	boardEmpty := true
+	for i := range r.board.Sources {
+		src, st, _ := r.standing(i, now)
+		if st == nil {
+			continue
+		}
+		if r.settle(src, st, now) {
+			empty = append(empty, i)
+		} else {
+			boardEmpty = false
+		}
+	}
+	if !boardEmpty {
+		return
+	}
+	var wg sync.WaitGroup
+	for _, i := range empty {
+		src, st, _ := r.standing(i, now)
+		if !st.next.After(now) && !now.Before(st.nextLook) {
+			wg.Go(func() { r.lookAhead(ctx, src, st, now) })
+		}
+	}
+	wg.Wait()
+}
+
+// settle reports whether st has nothing left in the window. It forgets the
+// last look-ahead once the window has departures again, or once a fetch
+// has covered the departure it found without returning it, so a trip
+// canceled since does not linger.
+func (r *Runner) settle(src Source, st *sourceState, now time.Time) (empty bool) {
 	if len(src.Filter.Apply(now, st.deps)) > 0 {
 		st.next, st.nextLook = time.Time{}, time.Time{}
 		return false
 	}
-	return !st.next.After(now) && !now.Before(st.nextLook)
+	if st.next.After(now) && r.covered(st, st.next) {
+		st.next = time.Time{}
+	}
+	return true
+}
+
+// covered reports whether st's last fetch reached t.
+func (r *Runner) covered(st *sourceState, t time.Time) bool {
+	return !t.After(st.fetchedAt.Add(r.board.Window))
 }
 
 func (r *Runner) lookAhead(ctx context.Context, src Source, st *sourceState, now time.Time) {
 	d, ok, err := transit.Next(ctx, src.Provider, src.StopID, now, src.Filter)
-	if ok {
+	// A departure the board's own, more current fetch reached and did not
+	// return is not trusted: looking again at once would find it again.
+	if ok && !r.covered(st, d.Time()) {
 		st.next = d.Time()
 		return
 	}

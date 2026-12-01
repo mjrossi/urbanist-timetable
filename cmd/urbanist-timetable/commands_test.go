@@ -259,7 +259,7 @@ func TestPrintRowsMarksHiddenRows(t *testing.T) {
 	// The soonest row is not the one the departure layout keeps.
 	rows := []transit.Row{row("South Ferry", 2*time.Minute), row("Van Cortlandt Park", 5*time.Minute)}
 	var out bytes.Buffer
-	printRows(&out, config.Board{Name: "b", Clock: config.BoardClock{Layout: render.LayoutDeparture}}, rows, now)
+	printRows(&out, config.Board{Name: "b", Clock: config.BoardClock{Layout: render.LayoutDeparture}}, rows, now, time.Time{})
 	for _, l := range strings.Split(out.String(), "\n") {
 		hidden := strings.Contains(l, "(not shown)")
 		if strings.Contains(l, "South Ferry") && hidden || strings.Contains(l, "Van Cortlandt") && !hidden {
@@ -486,5 +486,26 @@ func TestOldCommandsAreGone(t *testing.T) {
 		if c := root.Command("clock"); c == nil || c.Command(name) == nil {
 			t.Errorf("clock lacks %q", name)
 		}
+	}
+}
+
+func TestPrintRowsShowsNextWhenEmpty(t *testing.T) {
+	now := time.Date(2026, 11, 22, 23, 0, 0, 0, time.UTC)
+	tests := []struct {
+		name string
+		next time.Time
+		want string
+	}{
+		{name: "nothing ahead", want: "#   (no departures)\n"},
+		{name: "next found", next: now.Add(6*time.Hour + 42*time.Minute), want: "#   (no departures; next at 05:42)\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var out bytes.Buffer
+			printRows(&out, config.Board{Name: "b"}, nil, now, tt.next)
+			if !strings.Contains(out.String(), tt.want) {
+				t.Errorf("output = %q, want it to contain %q", out.String(), tt.want)
+			}
+		})
 	}
 }

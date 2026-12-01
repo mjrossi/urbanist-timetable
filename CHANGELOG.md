@@ -30,8 +30,9 @@ version may break configuration.
   `No departures in the next 90 minutes; next at 05:42` from
   `departures`, whose `--json` adds `next`. `next_text` in
   `[boards.clock]` translates "Next". Sources with predictions only, such
-  as `tfl`, keep `empty_text`. On `transitland` this costs about one
-  request per stop each time a board empties.
+  as `tfl`, keep `empty_text`. On `transitland` this costs a request per
+  stop when the whole board empties, such as once a night, and another
+  every 15 minutes while it finds nothing.
 
 ### Changed
 
