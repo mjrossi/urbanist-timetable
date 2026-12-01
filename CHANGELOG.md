@@ -7,6 +7,17 @@ version may break configuration.
 
 ## [Unreleased]
 
+### Added
+
+- A fallback for each stop: `[boards.stops.fallback]` names a second
+  source, such as the agency's schedule through `gtfsrt`, that stands in
+  while the stop's own source has no data newer than `max_stale`, or none
+  yet. Its times show as scheduled unless the fallback is live itself,
+  and the first good fetch from the stop's own source switches back. The
+  fallback's `lines`, `headsigns` and `directions` are its own;
+  `min_lead` and `keep_canceled` come from the stop. `departures <board>`
+  falls back too and says so under the board.
+
 ## [0.8.0] - 2026-11-27
 
 ### Added

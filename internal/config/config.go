@@ -153,6 +153,35 @@ type Stop struct {
 	// KeepCanceled shows canceled trips, struck through, instead of
 	// dropping them.
 	KeepCanceled bool `toml:"keep_canceled"`
+	// Fallback stands in for the stop while it has no usable data.
+	Fallback *StopFallback `toml:"fallback"`
+}
+
+// StopFallback is a second source for a stop, such as its schedule from
+// another provider. Its filters are its own because sources name lines and
+// directions differently.
+type StopFallback struct {
+	Provider   string   `toml:"provider"`
+	Stop       string   `toml:"stop"`
+	Lines      []string `toml:"lines"`
+	Headsigns  []string `toml:"headsigns"`
+	Directions []string `toml:"directions"`
+}
+
+// FallbackFilter returns the filter for the stop's fallback: its own
+// lines, headsigns and directions, with the stop's min_lead and
+// keep_canceled. It is the zero filter when there is no fallback.
+func (s Stop) FallbackFilter() transit.Filter {
+	if s.Fallback == nil {
+		return transit.Filter{}
+	}
+	return transit.Filter{
+		Lines:        s.Fallback.Lines,
+		Headsigns:    s.Fallback.Headsigns,
+		Directions:   s.Fallback.Directions,
+		MinLead:      s.MinLead.D(),
+		KeepCanceled: s.KeepCanceled,
+	}
 }
 
 // Filter returns the transit filter for the stop.
@@ -484,6 +513,15 @@ func (b *Board) validate(providers map[string]map[string]any) error {
 		}
 		if s.MinLead < 0 {
 			errs = append(errs, fmt.Errorf("stops[%d]: min_lead must not be negative", j))
+		}
+		if fb := s.Fallback; fb != nil {
+			if fb.Provider == "" || fb.Stop == "" {
+				errs = append(errs, fmt.Errorf("stops[%d].fallback: provider and stop are required", j))
+			} else if _, ok := providers[fb.Provider]; !ok {
+				errs = append(errs, fmt.Errorf("stops[%d].fallback: no [providers.%s] section", j, fb.Provider))
+			} else if fb.Provider == s.Provider && fb.Stop == s.Stop {
+				errs = append(errs, fmt.Errorf("stops[%d].fallback: is the stop itself", j))
+			}
 		}
 	}
 	return errors.Join(errs...)

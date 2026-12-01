@@ -121,6 +121,11 @@ headway = "5m"
 			boards: []string{board("a", "active_hours = \"07:01-07:07\"\npoll_interval = \"10m\"", "tl:s1")}, refresh: time.Minute,
 			want: 31,
 		},
+		"fallback stop counts like a primary": {
+			boards:  []string{board("a", "", "other:s1") + "[boards.stops.fallback]\nprovider = \"tl\"\nstop = \"s1\"\n"},
+			refresh: 5 * time.Minute,
+			want:    288 * 31,
+		},
 		"other providers ignored": {
 			boards: []string{board("a", "", "other:s1")}, refresh: 5 * time.Minute,
 			want: 0,
