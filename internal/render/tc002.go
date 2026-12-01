@@ -230,9 +230,11 @@ func Empty(next time.Time, opts Options) *awtrix.Layout {
 	// board's font like every other time.
 	tw := FontWidth(opts.Font, at)
 	lw := min(FontWidth(font, label), awtrix.TC002Width-tw-charWidth)
-	name := region("empty", awtrix.Box{0, 0, lw, awtrix.TC002Height}, label, font)
+	// The pair is centered, rather than leaving the slack on the right.
+	x := (awtrix.TC002Width - lw - charWidth - tw) / 2
+	name := region("empty", awtrix.Box{x, 0, lw, awtrix.TC002Height}, label, font)
 	name.Align = awtrix.AlignStart
-	t := region("empty-time", awtrix.Box{lw + charWidth, 0, tw, awtrix.TC002Height}, at, opts.Font)
+	t := region("empty-time", awtrix.Box{x + lw + charWidth, 0, tw, awtrix.TC002Height}, at, opts.Font)
 	t.Align, t.Scroll = awtrix.AlignStart, nil
 	return &awtrix.Layout{Version: 1, Regions: []awtrix.Region{name, t}}
 }

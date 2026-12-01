@@ -138,4 +138,6 @@ searches, previews and retries count too, but are not in the estimate.
 So does looking a day ahead when a board has nothing in its window, to
 show "Next 5:42": a request per stop each time the whole board empties,
 such as once a night, and another every 15 minutes, at most 96 a day,
-while a stop finds nothing ahead.
+while a stop finds nothing ahead or only a trip the board's own fetch no
+longer lists, such as a canceled one. `departures` looks ahead too, a
+request per stop on each run that finds nothing in its window.

@@ -32,7 +32,9 @@ version may break configuration.
   `[boards.clock]` translates "Next". Sources with predictions only, such
   as `tfl`, keep `empty_text`. On `transitland` this costs a request per
   stop when the whole board empties, such as once a night, and another
-  every 15 minutes while it finds nothing.
+  every 15 minutes while it finds nothing or only a trip the board's own
+  fetch no longer lists, such as a canceled one; `departures` costs one
+  per stop on each run that finds nothing in its window.
 
 ### Changed
 
