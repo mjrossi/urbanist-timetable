@@ -321,12 +321,10 @@ func (r *Runner) Snapshot(ctx context.Context, now time.Time) (snap Snapshot, ok
 	r.lookAheads(ctx, now)
 	for i, src := range r.board.Sources {
 		st := &r.state[i]
-		res := r.result(src, st, now)
-		if used, ust, fallback := r.standing(i, now); fallback {
-			res = r.result(used, ust, now)
-			res.Fallback = true
-		}
-		r.noteFallback(ctx, src, st, res.Fallback, r.usable(st, now))
+		used, ust, fallback := r.standing(i, now)
+		res := r.result(used, ust, now)
+		res.Fallback = fallback
+		r.noteFallback(ctx, src, st, fallback, r.usable(st, now))
 		ok = ok || res.Usable
 		snap.Sources = append(snap.Sources, res)
 	}
@@ -334,32 +332,32 @@ func (r *Runner) Snapshot(ctx context.Context, now time.Time) (snap Snapshot, ok
 }
 
 // standing returns the source whose data shows for stop i, and its state:
-// the stop itself while usable, otherwise its fallback if that is usable.
-// st is nil when neither is.
+// the fallback when only it is usable, otherwise the stop itself.
 func (r *Runner) standing(i int, now time.Time) (src Source, st *sourceState, fallback bool) {
 	src, st = r.board.Sources[i], &r.state[i]
-	if r.usable(st, now) {
-		return src, st, false
-	}
-	if fb := st.fallback; fb != nil && r.usable(fb, now) {
+	if fb := st.fallback; fb != nil && !r.usable(st, now) && r.usable(fb, now) {
 		return *src.Fallback, fb, true
 	}
-	return src, nil, false
+	return src, st, false
 }
 
 // lookAheads finds the next departure for stops with nothing in the
 // window, but only while the whole board is empty: a board with rows never
 // shows it, and each look-ahead is a request.
 func (r *Runner) lookAheads(ctx context.Context, now time.Time) {
-	var empty []int
+	type stop struct {
+		src Source
+		st  *sourceState
+	}
+	var empty []stop
 	boardEmpty := true
 	for i := range r.board.Sources {
 		src, st, _ := r.standing(i, now)
-		if st == nil {
+		if !r.usable(st, now) {
 			continue
 		}
 		if r.settle(src, st, now) {
-			empty = append(empty, i)
+			empty = append(empty, stop{src, st})
 		} else {
 			boardEmpty = false
 		}
@@ -368,10 +366,9 @@ func (r *Runner) lookAheads(ctx context.Context, now time.Time) {
 		return
 	}
 	var wg sync.WaitGroup
-	for _, i := range empty {
-		src, st, _ := r.standing(i, now)
-		if !st.next.After(now) && !now.Before(st.nextLook) {
-			wg.Go(func() { r.lookAhead(ctx, src, st, now) })
+	for _, s := range empty {
+		if !s.st.next.After(now) && !now.Before(s.st.nextLook) {
+			wg.Go(func() { r.lookAhead(ctx, s.src, s.st, now) })
 		}
 	}
 	wg.Wait()
