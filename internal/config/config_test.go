@@ -87,14 +87,14 @@ func TestDefaults(t *testing.T) {
 // really changes the rendered payload.
 func TestBoardClockSettingsReachRenderOptions(t *testing.T) {
 	src := strings.Replace(minimal, "%s", "clock.local", 1) +
-		"[boards.clock]\nname_font = \"large\"\nempty_text = \"Sem partidas\"\n"
+		"[boards.clock]\nname_font = \"large\"\nempty_text = \"Sem partidas\"\nnext_text = \"Próxima\"\n"
 	cfg, err := config.Parse([]byte(src), noEnv)
 	if err != nil {
 		t.Fatal(err)
 	}
 	r := cfg.Boards[0].Clock.Render()
-	if r.NameFont != "large" || r.EmptyText != "Sem partidas" {
-		t.Errorf("render options = %+v, want name_font \"large\" and empty_text \"Sem partidas\"", r)
+	if r.NameFont != "large" || r.EmptyText != "Sem partidas" || r.NextText != "Próxima" {
+		t.Errorf("render options = %+v, want name_font \"large\", empty_text \"Sem partidas\" and next_text \"Próxima\"", r)
 	}
 }
 

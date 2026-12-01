@@ -135,3 +135,6 @@ and `quiet_hours` into account, and warns when it exceeds `monthly_quota`;
 `clock run` logs it at startup. Blocks with the same key share its quota, so they
 are added up against the smallest `monthly_quota` any of them sets. Stop
 searches, previews and retries count too, but are not in the estimate.
+So does looking a day ahead when a board has nothing in its window, to
+show "Next 5:42": about one request per stop each time the board empties,
+such as once a night.

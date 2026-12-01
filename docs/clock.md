@@ -277,8 +277,11 @@ What a provider calls each direction is in
   (default 3); times never scroll.
 - With the stop's `keep_canceled = true`, a canceled trip is struck
   through, and never pushes the next trip you can catch out of its row.
-- With no departures in the board's `window`, the board shows its
-  `empty_text` ("No departures").
+- With no departures in the board's `window`, the board shows when the
+  next one leaves within a day, such as "Next 5:42", or its `empty_text`
+  ("No departures") if none is known. Sources with predictions only, such
+  as `tfl` and `metrolisboa`, know nothing past them, so their boards
+  show `empty_text`.
 
 ### Names that do not fit
 
@@ -308,8 +311,9 @@ All optional, in `[boards.clock]`:
 | `lifetime` | 3 × `poll_interval` | How long the clock keeps the app without a fresh push |
 | `duration` | the clock's setting | Time on screen per rotation, such as `"10s"` |
 | `font` | `small` | Font for the whole board |
-| `name_font` | chosen per name | Font for destinations and `empty_text` |
-| `empty_text` | `No departures` | Shown when nothing departs in the window |
+| `name_font` | chosen per name | Font for destinations, `empty_text` and `next_text` |
+| `empty_text` | `No departures` | Shown when nothing departs in the window or within a day |
+| `next_text` | `Next` | Comes before the next departure's time when nothing departs in the window, such as `"Próxima"` |
 | `labels` | none | Shorter display names for destinations |
 
 The design rules behind the layouts are in [rendering.md](./rendering.md).

@@ -89,6 +89,23 @@ func TestPublishPushesRenderedApp(t *testing.T) {
 	}
 }
 
+func TestEmptyBoardShowsNextDeparture(t *testing.T) {
+	out := clockout.New(nil, map[string]clockout.Board{"metro": {Lifetime: 3 * time.Minute}})
+	snap := snapshot()
+	next := time.Date(2026, 11, 23, 5, 42, 0, 0, time.UTC)
+	snap.Sources[0].Departures, snap.Sources[0].Next = nil, next
+	app, err := out.App(snap)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if diff := cmp.Diff(render.Empty(next, render.Options{}), app.Layout); diff != "" {
+		t.Errorf("layout (-want +got):\n%s", diff)
+	}
+	if app.LifetimeMs != 180000 {
+		t.Errorf("lifetimeMs = %d, want 180000", app.LifetimeMs)
+	}
+}
+
 func TestWithdrawExpiresApp(t *testing.T) {
 	p := &fakePusher{}
 	if err := clockout.New(p, nil).Withdraw(t.Context(), "metro"); err != nil {

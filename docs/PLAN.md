@@ -109,9 +109,6 @@ providers). Each widens who the project works for.
   the anonymous rate limit. To decide: trains whose scheduled time has
   passed linger with no estimate; dropping them hides a late train until
   TfL estimates it.
-- **First departure in the empty state.** Instead of "No departures",
-  show when service starts ("First 5:42"). Needs a departure beyond the
-  board's window, so the scheduler would have to look further ahead.
 - **Section cards.** With boards from several agencies, "which board is
   this?" becomes a question the clock should answer. A short card (2–3 s)
   ahead of each agency's boards in the rotation would: the agency's icon

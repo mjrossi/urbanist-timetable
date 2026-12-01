@@ -72,12 +72,16 @@ type Options struct {
 	NameFont string
 	// EmptyText is shown when there are no departures, drawn in NameFont.
 	EmptyText string
+	// NextText comes before the time of the next departure past the
+	// window, when one is known, in place of EmptyText.
+	NextText string
 }
 
 // Defaults for Options.
 const (
 	DefaultFont      = "small"
 	DefaultEmptyText = "No departures"
+	DefaultNextText  = "Next"
 	// AccentFont replaces the small font for names with accents above
 	// Latin-1 letters. The small font fits those accents by shortening the
 	// letter, without a blank row between them, so "ã" reads as a blob.
@@ -135,6 +139,7 @@ func (o Options) WithDefaults() Options {
 	o.Overflow = cmp.Or(o.Overflow, OverflowScroll)
 	o.Font = cmp.Or(o.Font, DefaultFont)
 	o.EmptyText = cmp.Or(o.EmptyText, DefaultEmptyText)
+	o.NextText = cmp.Or(o.NextText, DefaultNextText)
 	if o.MaxRows <= 0 || o.MaxRows > maxRows {
 		o.MaxRows = maxRows
 	}
@@ -182,15 +187,7 @@ const unlit = "#000000"
 func TC002(rows []transit.Row, now time.Time, opts Options) *awtrix.Layout {
 	opts = opts.WithDefaults()
 	if len(rows) == 0 {
-		return &awtrix.Layout{Version: 1, Regions: []awtrix.Region{{
-			ID:       "empty",
-			Box:      awtrix.Box{0, 0, awtrix.TC002Width, awtrix.TC002Height},
-			Text:     awtrix.PlainText(opts.EmptyText),
-			Font:     opts.nameFont(opts.EmptyText),
-			Color:    DimColor,
-			Scroll:   opts.scroll(),
-			TextCase: awtrix.TextCaseAsTyped,
-		}}}
+		return Empty(time.Time{}, opts)
 	}
 	shown := opts.prepare(Visible(rows, opts))
 	switch opts.Layout {
@@ -201,6 +198,27 @@ func TC002(rows []transit.Row, now time.Time, opts Options) *awtrix.Layout {
 	default:
 		return departureLayout(shown[0], now, opts)
 	}
+}
+
+// Empty renders a board with no departures in its window: the time of next,
+// the first departure past it, or EmptyText when next is zero.
+func Empty(next time.Time, opts Options) *awtrix.Layout {
+	opts = opts.WithDefaults()
+	text := opts.EmptyText
+	if !next.IsZero() {
+		// "5:42" rather than "05:42": the zero costs a glyph and says
+		// nothing.
+		text = opts.NextText + " " + strings.TrimPrefix(next.Format("15:04"), "0")
+	}
+	return &awtrix.Layout{Version: 1, Regions: []awtrix.Region{{
+		ID:       "empty",
+		Box:      awtrix.Box{0, 0, awtrix.TC002Width, awtrix.TC002Height},
+		Text:     awtrix.PlainText(text),
+		Font:     opts.nameFont(text),
+		Color:    DimColor,
+		Scroll:   opts.scroll(),
+		TextCase: awtrix.TextCaseAsTyped,
+	}}}
 }
 
 // Visible returns the rows a layout shows, in display order. rows should

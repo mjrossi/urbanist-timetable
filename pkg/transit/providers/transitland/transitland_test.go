@@ -221,6 +221,47 @@ func TestRefreshInterval(t *testing.T) {
 	}
 }
 
+func TestLookAheadHasItsOwnCache(t *testing.T) {
+	s := newServer(t)
+	p := newProvider(t, s, transitland.Config{Feed: feed, RefreshInterval: "5m"})
+	steps := []struct {
+		window time.Duration
+		calls  int32
+	}{
+		{time.Hour, 1},
+		{transit.Lookahead, 2},
+		// The board's window still comes from its own answer, which a
+		// cut-off look-ahead could not stand in for.
+		{time.Hour, 2},
+		{transit.Lookahead, 2},
+	}
+	for _, st := range steps {
+		if _, err := p.Departures(t.Context(), query("HC", st.window)); err != nil {
+			var partial *transit.PartialError
+			if !errors.As(err, &partial) {
+				t.Fatal(err)
+			}
+		}
+		if got := s.calls.Load(); got != st.calls {
+			t.Fatalf("window %s: %d requests, want %d", st.window, got, st.calls)
+		}
+	}
+}
+
+// A look-ahead cut off by the request's limit still begins with the next
+// departure.
+func TestNextFromACutOffList(t *testing.T) {
+	later := now.Add(3 * time.Hour)
+	p := static(t, children(platform("a", later, 1000, false)))
+	d, ok, err := transit.Next(t.Context(), p, "f-x:1", now, transit.Filter{})
+	if err != nil || !ok {
+		t.Fatalf("Next = %v, %v", ok, err)
+	}
+	if !d.Time().Equal(later) {
+		t.Errorf("next at %s, want %s", d.Time(), later)
+	}
+}
+
 func TestBoardsShareRequests(t *testing.T) {
 	s := newServer(t)
 	p := newProvider(t, s, transitland.Config{Feed: feed})
@@ -521,13 +562,15 @@ func platform(id string, start time.Time, n int, added bool) string {
 	return strings.Join(rows, ",")
 }
 
-func TestFullLists(t *testing.T) {
-	children := func(lists ...string) string {
-		for i, l := range lists {
-			lists[i] = `{"departures":[` + l + `]}`
-		}
-		return `{"stops":[{"children":[` + strings.Join(lists, ",") + `]}]}`
+// children answers for a stop whose platforms list lists.
+func children(lists ...string) string {
+	for i, l := range lists {
+		lists[i] = `{"departures":[` + l + `]}`
 	}
+	return `{"stops":[{"children":[` + strings.Join(lists, ",") + `]}]}`
+}
+
+func TestFullLists(t *testing.T) {
 	// A full list from now ends at 999 minutes, one from an hour on at 1059.
 	early, late := platform("a", now, 1000, false), platform("b", now.Add(time.Hour), 1000, false)
 	const window = 1010 * time.Minute

@@ -15,6 +15,11 @@ import (
 // maxBackoff caps how long a failing source waits between attempts.
 const maxBackoff = 10 * time.Minute
 
+// lookAheadRetry is how long a stop waits to look ahead again after finding
+// nothing, since a day without service rarely changes within minutes, and a
+// look-ahead can cost a metered request.
+const lookAheadRetry = 15 * time.Minute
+
 // Output receives each board's snapshots.
 type Output interface {
 	// Publish shows a board's latest snapshot. It is called on every tick
@@ -56,6 +61,9 @@ type SourceResult struct {
 	// Fallback reports that the stop had no usable data, so this result is
 	// its fallback's: Name, StopID and the rest are the fallback's.
 	Fallback bool
+	// Next is the first departure past the board's window that passes
+	// Filter, found when nothing in the window does; zero if unknown.
+	Next time.Time
 }
 
 // Rows filters every usable source at now and groups the result into rows.
@@ -79,6 +87,18 @@ func (s Snapshot) Rows(now time.Time) []transit.Row {
 		deps = append(deps, kept...)
 	}
 	return transit.Group(deps, 0, s.PerRow)
+}
+
+// Next returns the soonest departure after now that a usable source found
+// past the window, for a board with no rows to show.
+func (s Snapshot) Next(now time.Time) (time.Time, bool) {
+	var next time.Time
+	for _, src := range s.Sources {
+		if src.Usable && src.Next.After(now) && (next.IsZero() || src.Next.Before(next)) {
+			next = src.Next
+		}
+	}
+	return next, !next.IsZero()
 }
 
 // Source is one stop on a board.
@@ -122,6 +142,10 @@ type sourceState struct {
 	// onFallback is set while the fallback stands in, so switching is
 	// logged once each way.
 	onFallback bool
+	// next is the first departure past the window, from the last
+	// look-ahead, and nextLook the earliest time to look again after
+	// one found nothing.
+	next, nextLook time.Time
 }
 
 // phase is a board's last logged state, so a lasting one is logged when it
@@ -294,11 +318,17 @@ func (r *Runner) Snapshot(ctx context.Context, now time.Time) (snap Snapshot, ok
 		}
 	}
 	wg.Wait()
+	for i := range r.board.Sources {
+		if src, st, _ := r.standing(i, now); st != nil && r.needsLookAhead(src, st, now) {
+			wg.Go(func() { r.lookAhead(ctx, src, st, now) })
+		}
+	}
+	wg.Wait()
 	for i, src := range r.board.Sources {
 		st := &r.state[i]
 		res := r.result(src, st, now)
-		if fb := st.fallback; fb != nil && !res.Usable && r.usable(fb, now) {
-			res = r.result(*src.Fallback, fb, now)
+		if used, ust, fallback := r.standing(i, now); fallback {
+			res = r.result(used, ust, now)
 			res.Fallback = true
 		}
 		r.noteFallback(ctx, src, st, res.Fallback, r.usable(st, now))
@@ -306,6 +336,44 @@ func (r *Runner) Snapshot(ctx context.Context, now time.Time) (snap Snapshot, ok
 		snap.Sources = append(snap.Sources, res)
 	}
 	return snap, ok
+}
+
+// standing returns the source whose data shows for stop i, and its state:
+// the stop itself while usable, otherwise its fallback if that is usable.
+// st is nil when neither is.
+func (r *Runner) standing(i int, now time.Time) (src Source, st *sourceState, fallback bool) {
+	src, st = r.board.Sources[i], &r.state[i]
+	if r.usable(st, now) {
+		return src, st, false
+	}
+	if fb := st.fallback; fb != nil && r.usable(fb, now) {
+		return *src.Fallback, fb, true
+	}
+	return src, nil, false
+}
+
+// needsLookAhead reports whether st has nothing left in the window and no
+// departure past it that is still ahead. It forgets the last look-ahead
+// once the window has departures again, so a trip canceled since does not
+// linger.
+func (r *Runner) needsLookAhead(src Source, st *sourceState, now time.Time) bool {
+	if len(src.Filter.Apply(now, st.deps)) > 0 {
+		st.next, st.nextLook = time.Time{}, time.Time{}
+		return false
+	}
+	return !st.next.After(now) && !now.Before(st.nextLook)
+}
+
+func (r *Runner) lookAhead(ctx context.Context, src Source, st *sourceState, now time.Time) {
+	d, ok, err := transit.Next(ctx, src.Provider, src.StopID, now, src.Filter)
+	if ok {
+		st.next = d.Time()
+		return
+	}
+	st.next, st.nextLook = time.Time{}, now.Add(lookAheadRetry)
+	if err != nil && ctx.Err() == nil {
+		r.log.DebugContext(ctx, "look ahead", slog.String("source", src.Name), slog.Any("err", err))
+	}
 }
 
 func (r *Runner) usable(st *sourceState, now time.Time) bool {
@@ -324,6 +392,9 @@ func (r *Runner) result(src Source, st *sourceState, now time.Time) SourceResult
 	}
 	if res.Usable {
 		res.Departures = st.deps
+		if st.next.After(now) {
+			res.Next = st.next
+		}
 	}
 	return res
 }

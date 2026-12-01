@@ -56,11 +56,18 @@ func (o *Output) App(snap scheduler.Snapshot) (awtrix.App, error) {
 	if !ok {
 		return awtrix.App{}, fmt.Errorf("clock: no settings for board %q", snap.Board)
 	}
+	var layout *awtrix.Layout
+	if rows := snap.Rows(snap.At); len(rows) > 0 {
+		layout = render.TC002(rows, snap.At, b.Render)
+	} else {
+		next, _ := snap.Next(snap.At)
+		layout = render.Empty(next, b.Render)
+	}
 	return awtrix.App{
 		DurationMs:     int(b.Duration / time.Millisecond),
 		LifetimeMs:     int(b.Lifetime / time.Millisecond),
 		LifetimeExpiry: awtrix.ExpiryRemove,
-		Layout:         render.TC002(snap.Rows(snap.At), snap.At, b.Render),
+		Layout:         layout,
 	}, nil
 }
 

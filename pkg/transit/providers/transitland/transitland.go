@@ -103,6 +103,10 @@ type Provider struct {
 	// stops holds one cache per stop key, so boards polling the same stop
 	// share each request.
 	stops map[string]stopCache
+	// ahead holds the caches for look-aheads (transit.Lookahead or wider),
+	// whose lists are cut off at busy stops, so they neither serve nor
+	// replace the boards' caches.
+	ahead map[string]stopCache
 	// offsets holds each stop key's service-day offset.
 	offsets map[string]serviceOffset
 	// names holds each stop key's name, as departures answers give it.
@@ -159,6 +163,7 @@ func New(cfg Config, client *http.Client) (*Provider, error) {
 		refresh: refresh,
 		quota:   cfg.MonthlyQuota,
 		stops:   map[string]stopCache{},
+		ahead:   map[string]stopCache{},
 		names:   map[string]string{},
 		offsets: map[string]serviceOffset{},
 	}, nil
@@ -215,7 +220,11 @@ func (p *Provider) cacheFor(q transit.Query) stopCache {
 	key := p.stopKey(q.StopID)
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if c, ok := p.stops[key]; ok && c.window >= q.Window {
+	caches := p.stops
+	if q.Window >= transit.Lookahead {
+		caches = p.ahead
+	}
+	if c, ok := caches[key]; ok && c.window >= q.Window {
 		return c
 	}
 	// Fetching one refresh interval past the window keeps the end of the
@@ -227,7 +236,7 @@ func (p *Provider) cacheFor(q transit.Query) stopCache {
 		}),
 		window: q.Window,
 	}
-	p.stops[key] = c
+	caches[key] = c
 	return c
 }
 

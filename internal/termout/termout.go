@@ -36,6 +36,9 @@ type Board struct {
 	// Fallbacks name the fallback sources shown for stops whose own source
 	// failed, such as "sched:BC".
 	Fallbacks []string
+	// Next is the first departure past Window, for a board with none in
+	// it; zero if unknown.
+	Next time.Time
 }
 
 // Options shape the text output.
@@ -53,7 +56,11 @@ func Text(w io.Writer, b Board, o Options) error {
 	clock := b.At.Format("15:04")
 	rows := transit.Group(b.Departures, o.Limit, o.PerRow)
 	if len(rows) == 0 {
-		_, err := fmt.Fprintf(w, "%s  %s\nNo departures in the next %d minutes\n%s", title, clock, int(b.Window.Minutes()), partialNote(b))
+		next := ""
+		if !b.Next.IsZero() {
+			next = "; next at " + b.Next.Format("15:04")
+		}
+		_, err := fmt.Fprintf(w, "%s  %s\nNo departures in the next %d minutes%s\n%s", title, clock, int(b.Window.Minutes()), next, partialNote(b))
 		return err
 	}
 
@@ -202,6 +209,7 @@ type jsonBoard struct {
 	Partial    bool            `json:"partial"`
 	Fallbacks  []string        `json:"fallbacks,omitempty"`
 	Departures []jsonDeparture `json:"departures"`
+	Next       time.Time       `json:"next,omitzero"`
 }
 
 type jsonLine struct {
@@ -358,7 +366,7 @@ func encode(w io.Writer, v any) error {
 func jsonFor(b Board) jsonBoard {
 	deps := slices.Clone(b.Departures)
 	transit.SortByTime(deps)
-	out := jsonBoard{Board: b.Name, Source: b.Source, At: b.At, Partial: b.Partial, Fallbacks: b.Fallbacks, Departures: []jsonDeparture{}}
+	out := jsonBoard{Board: b.Name, Source: b.Source, At: b.At, Partial: b.Partial, Fallbacks: b.Fallbacks, Departures: []jsonDeparture{}, Next: b.Next}
 	for _, d := range deps {
 		out.Departures = append(out.Departures, jsonDeparture{
 			Stop:      d.StopID,
