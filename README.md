@@ -115,6 +115,9 @@ schedule, without a live prediction.
 
 Tab completion of commands, systems and sources is available for bash, zsh
 and fish; `urbanist-timetable completion --help` shows how to turn it on.
+It also offers the systems and stop IDs that `agencies search` and
+`stops search` found, so `departures mta-subway <TAB>` lists the stops you
+looked up there; they are kept in the cache directory.
 `urbanist-timetable config example` prints a configuration that explains
 every setting.
 
@@ -180,7 +183,7 @@ urbanist-timetable config init                  # write a configuration with one
 urbanist-timetable config add                   # add another board to it
 urbanist-timetable config validate              # check the configuration
 urbanist-timetable config example               # print an example that explains every setting
-urbanist-timetable cache clear                  # delete cached GTFS schedules and the feed list
+urbanist-timetable cache clear                  # delete cached GTFS schedules, the feed list and remembered searches
 urbanist-timetable clock run                    # poll and push until stopped (the image's default)
 urbanist-timetable clock preview [--board NAME] # fetch once, print rows and payload
 urbanist-timetable clock preview --push         # ...and push it to the clock once

@@ -71,6 +71,8 @@ Part of the Urbanist family with *The Urbanist Lexicon* (mjrossi.com) and
   `config init` output and directory blocks.
 - `internal/directory/` — systems beyond the catalog, from the Mobility
   Database and Transitland: `agencies search` and directory system IDs.
+- `internal/recent/` — the systems and stops searches found, kept in the
+  cache directory for shell completion.
 - `internal/scheduler/` — polling, active and quiet hours, backoff,
   last-good cache.
 - `internal/clockout/` — the scheduler output for the clock: renders boards

@@ -20,6 +20,7 @@ import (
 	"github.com/mjrossi/urbanist-timetable/internal/config"
 	"github.com/mjrossi/urbanist-timetable/internal/directory"
 	"github.com/mjrossi/urbanist-timetable/internal/fold"
+	"github.com/mjrossi/urbanist-timetable/internal/recent"
 	"github.com/mjrossi/urbanist-timetable/internal/render"
 	"github.com/mjrossi/urbanist-timetable/internal/scheduler"
 	"github.com/mjrossi/urbanist-timetable/internal/termout"
@@ -147,7 +148,7 @@ func previewCommand() *cli.Command {
 	return &cli.Command{
 		Name:          "preview",
 		Usage:         "fetch once and print each board's rows and payload, optionally pushing it",
-		ShellComplete: completeBoardFlag,
+		ShellComplete: completeFlagValues(map[string]func(*cli.Command) []candidate{"board": completeBoards}),
 		Flags: []cli.Flag{
 			&cli.StringFlag{Name: "board", Usage: "only this board"},
 			&cli.BoolFlag{Name: "push", Usage: "also push the payload to the clock"},
@@ -311,6 +312,14 @@ func stopsCommand() *cli.Command {
 				if err != nil {
 					return err
 				}
+				remember(c, func(dir string) error {
+					if directory.IsID(name) {
+						if err := recent.AddSystems(dir, []recent.Entry{{ID: name}}); err != nil {
+							return err
+						}
+					}
+					return recent.AddStops(dir, name, stopEntries(stops))
+				})
 				return writeStops(ctx, c, name, p, stops)
 			},
 		}},
@@ -494,8 +503,9 @@ func cacheCommand() *cli.Command {
 				}
 				n, freed, err := providers.ClearScheduleCache(dir, clock())
 				listFreed, listErr := directory.ClearCache(dir)
-				freed += listFreed
-				err = errors.Join(err, listErr)
+				recentFreed, recentErr := recent.Clear(dir)
+				freed += listFreed + recentFreed
+				err = errors.Join(err, listErr, recentErr)
 				w := c.Root().Writer
 				switch {
 				case n == 1:

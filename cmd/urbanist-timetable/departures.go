@@ -17,6 +17,7 @@ import (
 	"github.com/urfave/cli/v3"
 
 	"github.com/mjrossi/urbanist-timetable/internal/config"
+	"github.com/mjrossi/urbanist-timetable/internal/recent"
 	"github.com/mjrossi/urbanist-timetable/internal/scheduler"
 	"github.com/mjrossi/urbanist-timetable/internal/termout"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit"
@@ -48,7 +49,7 @@ func departuresCommand() *cli.Command {
 			"   urbanist-timetable departures mta-subway 127N --lines 1,2,3 --watch\n" +
 			"   urbanist-timetable departures --static URL.zip --realtime URL.pb STOP_ID\n" +
 			"   urbanist-timetable departures --static URL.zip STOP_ID",
-		ShellComplete: completeFirst(completeSources(true)),
+		ShellComplete: completeDepartures,
 		Flags: []cli.Flag{
 			&cli.StringSliceFlag{Name: "lines", Usage: "only these lines (IDs or short names)"},
 			&cli.StringSliceFlag{Name: "headsigns", Usage: "only destinations containing one of these"},
@@ -81,8 +82,9 @@ func departures(ctx context.Context, c *cli.Command) error {
 	}
 
 	var (
-		q   query
-		err error
+		q      query
+		source string
+		err    error
 	)
 	args := c.Args().Slice()
 	switch {
@@ -90,6 +92,7 @@ func departures(ctx context.Context, c *cli.Command) error {
 		q, err = feedQuery(c, args)
 	case len(args) >= 2:
 		q, err = sourceQuery(ctx, c, args[0], args[1:])
+		source = args[0]
 	default:
 		q, err = boardsQuery(c, args)
 	}
@@ -101,7 +104,20 @@ func departures(ctx context.Context, c *cli.Command) error {
 	q.warnings = c.Root().ErrWriter
 	q.log = newLogger(c)
 
+	// Stops named with a source rise to the top of its completions; their
+	// names stay those a search found.
+	rememberStops := func() {
+		if source == "" {
+			return
+		}
+		es := make([]recent.Entry, len(args)-1)
+		for i, id := range args[1:] {
+			es[i] = recent.Entry{ID: id}
+		}
+		remember(c, func(dir string) error { return recent.AddStops(dir, source, es) })
+	}
 	if watching {
+		rememberStops()
 		t := time.NewTicker(c.Duration("interval"))
 		defer t.Stop()
 		return watch(ctx, w, clock(), t.C, q.show)
@@ -110,6 +126,7 @@ func departures(ctx context.Context, c *cli.Command) error {
 	if err != nil {
 		return err
 	}
+	rememberStops()
 	_, err = io.WriteString(w, out)
 	return err
 }

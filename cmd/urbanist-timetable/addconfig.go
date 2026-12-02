@@ -27,6 +27,7 @@ func addCommand() *cli.Command {
 			"   urbanist-timetable config add\n" +
 			"   urbanist-timetable config add --system bart --stop MONT --name work\n" +
 			"   urbanist-timetable config add --system tfl --stop 940GZZLUKSX --layout rows",
+		ShellComplete: completeFlagValues(boardFlagValues),
 		Flags: append(boardFlags(),
 			&cli.BoolFlag{Name: "stdout", Usage: "print the whole file with the board added instead of writing it"},
 		),

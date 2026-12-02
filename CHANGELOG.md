@@ -7,6 +7,17 @@ version may break configuration.
 
 ## [Unreleased]
 
+### Added
+
+- Tab completion offers what searches found: the systems from `agencies
+  search`, including Mobility Database and Transitland IDs, and the stop
+  IDs from `stops search`, with their names. `departures SOURCE <TAB>`
+  and `config add --system SOURCE --stop <TAB>` list the stops found in
+  that source, the ones last used first. They are kept in `recent.json`
+  in the cache directory, which `cache clear` deletes; with
+  `--cache-dir off` nothing is kept. Stop IDs that contain `:` are not
+  offered, because the shells' completion scripts split lines there.
+
 ## [0.9.0] - 2026-12-01
 
 ### Added
