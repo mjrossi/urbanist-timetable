@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -35,6 +36,9 @@ type agency struct {
 	failStatic    atomic.Bool
 	failRealtime  atomic.Bool
 	wantHeader    string
+	// wantKey, when set, is the realtime feed's key query parameter. Any
+	// other is refused the way the CTA does: XML with a 200 status.
+	wantKey string
 	// staticGate, when set, holds schedule downloads until it is closed.
 	staticGate chan struct{}
 	// etag, when set, is sent with the schedule, and a request that already
@@ -115,6 +119,10 @@ func newAgencyWithout(t *testing.T, dir string, drop func(file, line string) boo
 		}
 		if a.wantHeader != "" && r.Header.Get("X-Api-Key") != a.wantHeader {
 			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		if a.wantKey != "" && r.URL.Query().Get("key") != a.wantKey {
+			_, _ = io.WriteString(w, `<?xml version="1.0" encoding="utf-16"?><TripUpdates><errCd>101</errCd><errNm>Invalid API key.</errNm></TripUpdates>`)
 			return
 		}
 		_, _ = w.Write(rt)
@@ -487,6 +495,23 @@ func TestHeaders(t *testing.T) {
 	}
 }
 
+func TestAPIKeyParam(t *testing.T) {
+	a := newAgency(t, "mta")
+	a.wantKey = "secret-key"
+	q := transit.Query{StopID: "235", Now: mtaRecorded, Window: time.Hour}
+	keyed := func(key string) func(*gtfsrt.Config) {
+		return func(c *gtfsrt.Config) { c.APIKey, c.APIKeyParam = key, "key" }
+	}
+
+	_, err := a.provider(t, keyed("wrong-key")).Departures(t.Context(), q)
+	if err == nil || !strings.Contains(err.Error(), "Invalid API key.") || strings.Contains(err.Error(), "wrong-key") {
+		t.Errorf("wrong key: err = %v; want the agency's message without the key", err)
+	}
+	if _, err := a.provider(t, keyed("secret-key")).Departures(t.Context(), q); err != nil {
+		t.Errorf("right key: %v", err)
+	}
+}
+
 func TestSearchStops(t *testing.T) {
 	p := newAgency(t, "mta").provider(t)
 	stops, err := p.SearchStops(t.Context(), "atlantic barclays")
@@ -530,6 +555,9 @@ func TestNewValidates(t *testing.T) {
 		{},
 		{RealtimeURLs: []string{"ftp://x"}},
 		{RealtimeURLs: []string{"https://x"}, StaticURL: "nope"},
+		{RealtimeURLs: []string{"https://x"}, APIKey: "k"},
+		{RealtimeURLs: []string{"https://x"}, APIKeyParam: "key"},
+		{StaticURL: "https://x/gtfs.zip", APIKey: "k", APIKeyParam: "key"},
 	}
 	for _, c := range bad {
 		if _, err := gtfsrt.New(c, nil); err == nil {

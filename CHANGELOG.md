@@ -20,6 +20,16 @@ version may break configuration.
   names a `system` are offered for that system's ID too. Stop IDs that contain `:`, spaces or control
   characters are not offered, because the shells' completion scripts
   split lines and words there.
+- `gtfsrt` takes `api_key` and `api_key_param` for feeds that take their
+  key in the URL: the key is added to every realtime URL as that query
+  parameter, and stays out of error messages.
+
+### Changed
+
+- A realtime feed that answers with an error page instead of GTFS-RT,
+  with a 200 status, now says so: the error names what came back (XML,
+  JSON or HTML) and quotes the agency's message where there is one, such
+  as "Invalid API key.", instead of a decoding error.
 
 ## [0.9.0] - 2026-12-01
 

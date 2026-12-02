@@ -18,6 +18,7 @@ import (
 	"log/slog"
 	"maps"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -69,6 +70,11 @@ type Config struct {
 	Timetable *bool `toml:"timetable"`
 	// Headers are sent with every request, for feeds that need an API key.
 	Headers map[string]string `toml:"headers"`
+	// APIKey is added to every realtime URL as the APIKeyParam query
+	// parameter, for feeds that take their key in the URL. It lets a catalog
+	// system name the parameter while the key comes from the environment.
+	APIKey      string `toml:"api_key"`
+	APIKeyParam string `toml:"api_key_param"`
 }
 
 // Provider reads one agency's feeds. It is safe for concurrent use: boards
@@ -119,6 +125,15 @@ func New(cfg Config, client *http.Client, opts ...Option) (*Provider, error) {
 			return nil, err
 		}
 	}
+	if (cfg.APIKey == "") != (cfg.APIKeyParam == "") {
+		return nil, errors.New("api_key and api_key_param are set together")
+	}
+	if cfg.APIKey != "" {
+		if len(cfg.RealtimeURLs) == 0 {
+			return nil, errors.New("api_key is sent to realtime_urls, and there are none")
+		}
+		cfg.RealtimeURLs = withKey(cfg.RealtimeURLs, cfg.APIKeyParam, cfg.APIKey)
+	}
 	if client == nil {
 		client = &http.Client{}
 	}
@@ -140,6 +155,19 @@ func New(cfg Config, client *http.Client, opts ...Option) (*Provider, error) {
 		})
 	}
 	return p, nil
+}
+
+// withKey returns urls, already validated, with param=key in each query.
+func withKey(urls []string, param, key string) []string {
+	out := make([]string, len(urls))
+	for i, u := range urls {
+		p, _ := url.Parse(u)
+		q := p.Query()
+		q.Set(param, key)
+		p.RawQuery = q.Encode()
+		out[i] = p.String()
+	}
+	return out
 }
 
 // Departures implements transit.Provider. q.StopID may be a platform or a

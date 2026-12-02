@@ -8,6 +8,8 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strings"
+	"unicode"
 
 	"github.com/mjrossi/urbanist-timetable/pkg/transit/internal/upstream"
 )
@@ -19,9 +21,57 @@ func (p *Provider) fetchFeed(ctx context.Context, u string) (feed, error) {
 	}
 	f, err := decodeFeed(b)
 	if err != nil {
+		if got := notFeed(b); got != "" {
+			return feed{}, fmt.Errorf("%s: %s: %s", Name, redact(u), got)
+		}
 		return feed{}, fmt.Errorf("%s: %s: %w", Name, redact(u), err)
 	}
 	return f, nil
+}
+
+// notFeed describes a body that failed to decode because it is text, such
+// as an error page sent with a 200 status, or returns "" for anything else.
+// The CTA answers a missing or invalid key with XML naming the problem in
+// errNm, which is quoted so the message says what to fix.
+func notFeed(b []byte) string {
+	s := strings.TrimSpace(strings.TrimPrefix(string(b[:min(len(b), 4096)]), "\uFEFF"))
+	var kind string
+	switch {
+	case s == "":
+		return ""
+	case s[0] == '{' || s[0] == '[':
+		kind = "JSON"
+	case s[0] != '<':
+		return ""
+	case strings.Contains(strings.ToLower(s), "<html"):
+		kind = "an HTML page"
+	default:
+		kind = "XML"
+	}
+	msg := "got " + kind + ", not a GTFS-RT feed"
+	if _, rest, ok := strings.Cut(s, "<errNm>"); ok {
+		if text, _, ok := strings.Cut(rest, "</errNm>"); ok {
+			if text = printable(text, 200); text != "" {
+				msg += ": " + text
+			}
+		}
+	}
+	return msg
+}
+
+// printable trims upstream text for a message: control characters dropped,
+// at most limit runes.
+func printable(s string, limit int) string {
+	s = strings.TrimSpace(strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, s))
+	if r := []rune(s); len(r) > limit {
+		s = string(r[:limit]) + "…"
+	}
+	return s
 }
 
 func (p *Provider) fetch(ctx context.Context, u string, limit int64) ([]byte, error) {

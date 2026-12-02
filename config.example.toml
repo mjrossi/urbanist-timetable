@@ -44,6 +44,8 @@ url = "http://awtrixng-a1b2c3.local"
 # static_url = "http://web.mta.info/developers/data/nyct/subway/google_transit.zip"
 # realtime_urls = ["https://api-endpoint.mta.info/Dataservice/mtagtfsfeeds/nyct%2Fgtfs"]
 # headers = { "X-Api-Key" = "${NYC_KEY}" }   # only for feeds that need a key
+# api_key = "${MY_KEY}"    # or, for feeds that take the key in the URL,
+# api_key_param = "key"    # added to each realtime URL as ?key=...
 # timetable = false   # realtime trips only, for feeds whose trips do not match the schedule's
 #
 # Carris Metropolitana: regional buses in the Lisbon metropolitan area.
