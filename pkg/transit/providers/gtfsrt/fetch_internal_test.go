@@ -21,6 +21,7 @@ func TestNotFeed(t *testing.T) {
 		"HTML with a BOM": {"\uFEFF\n<!DOCTYPE html><HTML><body>Maintenance</body></HTML>", "got an HTML page, not a GTFS-RT feed"},
 		"JSON":            {`{"error":"unauthorized"}`, "got JSON, not a GTFS-RT feed"},
 		"long errNm":      {"<e><errNm>\x01" + strings.Repeat("x", 250) + "</errNm></e>", "got XML, not a GTFS-RT feed: " + strings.Repeat("x", 200) + "…"},
+		"entities":        {"<e><errNm>Key &amp; IP&#1; mismatch</errNm></e>", "got XML, not a GTFS-RT feed: Key & IP mismatch"},
 		"protobuf":        {"\x0a\x03\x0a\x01", ""},
 		"empty":           {"", ""},
 	}

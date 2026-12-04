@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"net/http"
 	"net/url"
@@ -51,7 +52,7 @@ func notFeed(b []byte) string {
 	msg := "got " + kind + ", not a GTFS-RT feed"
 	if _, rest, ok := strings.Cut(s, "<errNm>"); ok {
 		if text, _, ok := strings.Cut(rest, "</errNm>"); ok {
-			if text = printable(text, 200); text != "" {
+			if text = printable(html.UnescapeString(text), 200); text != "" {
 				msg += ": " + text
 			}
 		}
