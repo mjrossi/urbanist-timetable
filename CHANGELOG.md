@@ -15,8 +15,10 @@ version may break configuration.
   and `config add --system SOURCE --stop <TAB>` list the stops found in
   that source, the ones last used first. They are kept in `recent.json`
   in the cache directory, which `cache clear` deletes; with
-  `--cache-dir off` nothing is kept. Stop IDs that contain `:` are not
-  offered, because the shells' completion scripts split lines there.
+  `--cache-dir off` nothing is kept. `departures SOURCE STOP…` adds the
+  stops that answered. Stop IDs that contain `:`, spaces or control
+  characters are not offered, because the shells' completion scripts
+  split lines and words there.
 
 ## [0.9.0] - 2026-12-01
 

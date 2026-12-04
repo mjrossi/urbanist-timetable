@@ -266,6 +266,23 @@ func TestSearchesFeedCompletion(t *testing.T) {
 	}
 }
 
+func TestWriteCandidatesSkipsUnsafeIDs(t *testing.T) {
+	var b strings.Builder
+	writeCandidates(&b, []candidate{
+		{id: "a:b"},
+		{id: "a b"},
+		{id: "a\tb"},
+		{id: "a\x1b[31m"},
+		{id: "a\u202eb"},
+		{id: ""},
+		{id: "ok", desc: "fine\x07"},
+		{id: "ok"},
+	})
+	if got, want := b.String(), "ok:fine\n"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
 func TestConfigExample(t *testing.T) {
 	out, _, err := runCLIOut(t, "", "config", "example")
 	if err != nil || !strings.Contains(out, "[[boards]]") {

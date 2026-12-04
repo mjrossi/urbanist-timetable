@@ -104,20 +104,22 @@ func departures(ctx context.Context, c *cli.Command) error {
 	q.warnings = c.Root().ErrWriter
 	q.log = newLogger(c)
 
-	// Stops named with a source rise to the top of its completions; their
-	// names stay those a search found.
-	rememberStops := func() {
-		if source == "" {
-			return
+	// Stops that answered rise to the top of their source's completions,
+	// once a run, so a mistyped stop is not offered again; their names
+	// stay those a search found.
+	if source != "" {
+		var once sync.Once
+		q.answered = func(ids []string) {
+			once.Do(func() {
+				es := make([]recent.Entry, len(ids))
+				for i, id := range ids {
+					es[i] = recent.Entry{ID: id}
+				}
+				remember(c, func(dir string) error { return recent.AddStops(dir, source, es) })
+			})
 		}
-		es := make([]recent.Entry, len(args)-1)
-		for i, id := range args[1:] {
-			es[i] = recent.Entry{ID: id}
-		}
-		remember(c, func(dir string) error { return recent.AddStops(dir, source, es) })
 	}
 	if watching {
-		rememberStops()
 		t := time.NewTicker(c.Duration("interval"))
 		defer t.Stop()
 		return watch(ctx, w, clock(), t.C, q.show)
@@ -126,7 +128,6 @@ func departures(ctx context.Context, c *cli.Command) error {
 	if err != nil {
 		return err
 	}
-	rememberStops()
 	_, err = io.WriteString(w, out)
 	return err
 }
@@ -286,6 +287,9 @@ type query struct {
 	opts     termout.Options
 	warnings io.Writer
 	log      *slog.Logger
+	// answered, when set, is called with the IDs of a board's stops that
+	// answered, from the goroutine fetching that board.
+	answered func(stopIDs []string)
 }
 
 // boardQuery is one block of output.
@@ -380,6 +384,7 @@ func (q query) fetch(ctx context.Context, now time.Time, bq boardQuery) (termout
 		hidden   int
 		narrowed bool
 		seen     []transit.Departure
+		answered []string
 	)
 	results := make([]stopResult, len(bq.stops))
 	// shown is the source that answered for each stop, for the title; a
@@ -414,6 +419,7 @@ func (q query) fetch(ctx context.Context, now time.Time, bq boardQuery) (termout
 			continue
 		}
 		shown[i] = s
+		answered = append(answered, bq.stops[i].StopID)
 		kept := s.Filter.Apply(now, deps)
 		hidden += len(deps) - len(kept)
 		narrowed = narrowed || s.Filter.Narrows()
@@ -431,6 +437,9 @@ func (q query) fetch(ctx context.Context, now time.Time, bq boardQuery) (termout
 			return b, &unknownStopsError{source: strings.Join(bq.sources, ", "), stops: stops, err: err}
 		}
 		return b, err
+	}
+	if q.answered != nil {
+		q.answered(answered)
 	}
 	for _, err := range failed {
 		b.Partial = true

@@ -154,12 +154,16 @@ func TestDeparturesJSONAndDuplicateStops(t *testing.T) {
 func TestDeparturesWithOneStopFailing(t *testing.T) {
 	at(t, carrisRecorded)
 	src := carrisServer(t)
-	out, stderr, err := runCLIOut(t, src, "departures", "cm", "060001", "999999")
+	cache := t.TempDir()
+	out, stderr, err := runCLIOut(t, src, "--cache-dir", cache, "departures", "cm", "060001", "999999")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !strings.HasPrefix(stderr, "warning: ") || !strings.Contains(out, "060001") {
 		t.Errorf("stdout %q stderr %q; want the good stop and a warning", out, stderr)
+	}
+	if out, _, _ := runCLIOut(t, src, "--cache-dir", cache, "departures", "cm", "--generate-shell-completion"); out != "060001\n" {
+		t.Errorf("completions %q; want only the stop that answered", out)
 	}
 	_, _, err = runCLIOut(t, src, "departures", "cm", "999998", "999999")
 	if !errors.Is(err, transit.ErrUnknownStop) || hint(err) != "find stop IDs with `urbanist-timetable stops search cm 999998 999999`" {

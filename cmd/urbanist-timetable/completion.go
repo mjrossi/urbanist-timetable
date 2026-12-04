@@ -6,6 +6,7 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/urfave/cli/v3"
 
@@ -30,11 +31,13 @@ const maxDesc = 40
 // writeCandidates prints one candidate a line, as id:description. The
 // completion scripts urfave/cli generates for bash, zsh and fish split
 // each line at its first colon, so an ID holding one, as some GTFS stop
-// IDs do, would be cut there and is left out.
+// IDs do, would be cut there and is left out. So is an ID holding
+// whitespace, which bash's compgen -W splits into words, or control
+// characters, since IDs come from upstream and reach the terminal.
 func writeCandidates(w io.Writer, cs []candidate) {
 	seen := map[string]bool{}
 	for _, c := range cs {
-		if c.id == "" || seen[c.id] || strings.ContainsAny(c.id, ":\n") {
+		if !completable(c.id) || seen[c.id] {
 			continue
 		}
 		seen[c.id] = true
@@ -44,6 +47,10 @@ func writeCandidates(w io.Writer, cs []candidate) {
 			fmt.Fprintln(w, c.id)
 		}
 	}
+}
+
+func completable(id string) bool {
+	return id != "" && !strings.ContainsRune(id, ':') && !strings.ContainsFunc(id, unicode.IsSpace) && termout.Clean(id) == id
 }
 
 // completeFirst completes a command's first argument from list, and a
