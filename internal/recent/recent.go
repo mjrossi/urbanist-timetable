@@ -27,9 +27,7 @@ type Entry struct {
 
 // Recent is what the file holds, each list most recent first.
 type Recent struct {
-	SystemList []Entry `json:"systems,omitempty"`
-	// Sources lists stop lists most recently used first, so the least
-	// recently used one is dropped at the cap.
+	Systems []Entry       `json:"systems,omitempty"`
 	Sources []SourceStops `json:"sources,omitempty"`
 }
 
@@ -53,9 +51,6 @@ func Load(dir string) Recent {
 	return r
 }
 
-// Systems lists the remembered systems, most recent first.
-func (r Recent) Systems() []Entry { return r.SystemList }
-
 // Stops lists the stops remembered for source, most recent first.
 func (r Recent) Stops(source string) []Entry {
 	for _, s := range r.Sources {
@@ -74,12 +69,13 @@ func AddSystems(dir string, es []Entry) error {
 		return nil
 	}
 	r := Load(dir)
-	r.SystemList = prepend(r.SystemList, es, maxSystems)
+	r.Systems = prepend(r.Systems, es, maxSystems)
 	return save(dir, r)
 }
 
 // AddStops puts es at the front of source's stops in dir's file, and
-// source at the front of the sources.
+// source at the front of the sources, so the least recently used source
+// is dropped at the cap.
 func AddStops(dir, source string, es []Entry) error {
 	if dir == "" || len(es) == 0 {
 		return nil

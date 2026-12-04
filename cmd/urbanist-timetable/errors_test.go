@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -268,18 +269,50 @@ func TestSearchesFeedCompletion(t *testing.T) {
 
 func TestWriteCandidatesSkipsUnsafeIDs(t *testing.T) {
 	var b strings.Builder
-	writeCandidates(&b, []candidate{
-		{id: "a:b"},
-		{id: "a b"},
-		{id: "a\tb"},
-		{id: "a\x1b[31m"},
-		{id: "a\u202eb"},
-		{id: ""},
-		{id: "ok", desc: "fine\x07"},
-		{id: "ok"},
+	writeCandidates(&b, []recent.Entry{
+		{ID: "a:b"},
+		{ID: "a b"},
+		{ID: "a\tb"},
+		{ID: "a\x1b[31m"},
+		{ID: "a\u202eb"},
+		{ID: ""},
+		{ID: "ok", Name: "fine\x07"},
+		{ID: "ok"},
 	})
 	if got, want := b.String(), "ok:fine\n"; got != want {
 		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+func TestSourceKey(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	src := "[providers.cm]\nsystem = \"carris-metropolitana\"\n[providers.local]\ntype = \"demo\"\n"
+	if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{
+		"cm":                   "carris-metropolitana",
+		"local":                "local",
+		"carris-metropolitana": "carris-metropolitana",
+		"mdb-53":               "mdb-53",
+	} {
+		if got := sourceKey(path, name); got != want {
+			t.Errorf("sourceKey(%q) = %q, want %q", name, got, want)
+		}
+	}
+	if got := sourceKey(filepath.Join(t.TempDir(), "missing.toml"), "cm"); got != "cm" {
+		t.Errorf("without a file: %q, want cm", got)
+	}
+}
+
+func TestCacheClearNamesRememberedSearches(t *testing.T) {
+	cache := t.TempDir()
+	if err := recent.AddSystems(cache, []recent.Entry{{ID: "bart"}}); err != nil {
+		t.Fatal(err)
+	}
+	out, _, err := runCLIOut(t, "", "--cache-dir", cache, "cache", "clear")
+	if want := "no cached schedules in " + cache + "; removed remembered searches\n"; err != nil || out != want {
+		t.Errorf("out %q, err %v; want %q", out, err, want)
 	}
 }
 

@@ -148,7 +148,7 @@ func previewCommand() *cli.Command {
 	return &cli.Command{
 		Name:          "preview",
 		Usage:         "fetch once and print each board's rows and payload, optionally pushing it",
-		ShellComplete: completeFlagValues(map[string]func(*cli.Command) []candidate{"board": completeBoards}),
+		ShellComplete: completeFlagValues(map[string]func(*cli.Command) []recent.Entry{"board": completeBoards}),
 		Flags: []cli.Flag{
 			&cli.StringFlag{Name: "board", Usage: "only this board"},
 			&cli.BoolFlag{Name: "push", Usage: "also push the payload to the clock"},
@@ -312,14 +312,7 @@ func stopsCommand() *cli.Command {
 				if err != nil {
 					return err
 				}
-				remember(c, func(dir string) error {
-					if directory.IsID(name) {
-						if err := recent.AddSystems(dir, []recent.Entry{{ID: name}}); err != nil {
-							return err
-						}
-					}
-					return recent.AddStops(dir, name, stopEntries(stops))
-				})
+				rememberStops(c, name, stopEntries(stops))
 				return writeStops(ctx, c, name, p, stops)
 			},
 		}},
@@ -387,13 +380,12 @@ func envSettings(sys catalog.System) map[string]any {
 // catalog systems, and with boards the file's boards. Provider types are
 // left out: every one either needs settings or is behind a system.
 func sourceNames(path string, boards bool) []string {
-	boardNames, blocks := config.Names(path)
-	var names []string
-	if boards {
-		names = boardNames
+	es := sources(path, boards)
+	names := make([]string, len(es))
+	for i, e := range es {
+		names[i] = e.ID
 	}
-	names = append(names, blocks...)
-	return append(names, systemIDs()...)
+	return names
 }
 
 // writeStops prints search results, and at a terminal the command that
@@ -489,13 +481,25 @@ func printRows(w io.Writer, b config.Board, rows []transit.Row, now, next time.T
 	}
 }
 
+// removedFiles names what `cache clear` removed besides schedules.
+func removedFiles(listFreed, recentFreed int64) string {
+	switch {
+	case listFreed > 0 && recentFreed > 0:
+		return "the feed list and remembered searches"
+	case listFreed > 0:
+		return "the feed list"
+	default:
+		return "remembered searches"
+	}
+}
+
 func cacheCommand() *cli.Command {
 	return &cli.Command{
 		Name:  "cache",
-		Usage: "manage the GTFS schedules kept between runs",
+		Usage: "manage what is kept between runs: GTFS schedules, the feed list and remembered searches",
 		Commands: []*cli.Command{{
 			Name:  "clear",
-			Usage: "delete the cached GTFS schedules; the next run downloads them again",
+			Usage: "delete the cached GTFS schedules, the feed list and remembered searches; the next run downloads schedules again",
 			Action: func(_ context.Context, c *cli.Command) error {
 				dir := cacheDir(c)
 				if dir == "" {
@@ -512,6 +516,8 @@ func cacheCommand() *cli.Command {
 					fmt.Fprintf(w, "removed 1 schedule (%.1f MB) from %s\n", float64(freed)/(1<<20), dir)
 				case n > 1:
 					fmt.Fprintf(w, "removed %d schedules (%.1f MB) from %s\n", n, float64(freed)/(1<<20), dir)
+				case err == nil && listFreed+recentFreed > 0:
+					fmt.Fprintf(w, "no cached schedules in %s; removed %s\n", dir, removedFiles(listFreed, recentFreed))
 				case err == nil:
 					fmt.Fprintf(w, "no cached schedules in %s\n", dir)
 				}

@@ -51,7 +51,7 @@ func searchAgencies(ctx context.Context, c *cli.Command) error {
 	if err != nil && len(res.Systems) == 0 {
 		return err
 	}
-	remember(c, func(dir string) error { return recent.AddSystems(dir, systemEntries(res.Systems)) })
+	remember(c, recent.AddSystems(cacheDir(c), systemEntries(res.Systems)))
 	if c.Bool("json") {
 		return writeSystemsJSON(c.Root().Writer, res.Systems)
 	}

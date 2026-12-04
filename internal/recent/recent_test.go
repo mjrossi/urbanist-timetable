@@ -68,7 +68,7 @@ func TestRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := Load(dir)
-	if diff := cmp.Diff([]Entry{{"bart", "BART"}}, r.Systems()); diff != "" {
+	if diff := cmp.Diff([]Entry{{"bart", "BART"}}, r.Systems); diff != "" {
 		t.Errorf("systems (-want +got):\n%s", diff)
 	}
 	if diff := cmp.Diff([]Entry{{"MONT", "Montgomery St"}}, r.Stops("bart")); diff != "" {
@@ -129,7 +129,7 @@ func TestCorrupt(t *testing.T) {
 	if err := AddSystems(dir, []Entry{{"a", "A"}}); err != nil {
 		t.Fatal(err)
 	}
-	if diff := cmp.Diff([]Entry{{"a", "A"}}, Load(dir).Systems()); diff != "" {
+	if diff := cmp.Diff([]Entry{{"a", "A"}}, Load(dir).Systems); diff != "" {
 		t.Errorf("(-want +got):\n%s", diff)
 	}
 }

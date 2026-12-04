@@ -16,7 +16,8 @@ version may break configuration.
   that source, the ones last used first. They are kept in `recent.json`
   in the cache directory, which `cache clear` deletes; with
   `--cache-dir off` nothing is kept. `departures SOURCE STOP…` adds the
-  stops that answered. Stop IDs that contain `:`, spaces or control
+  stops that answered. Stops found through a `[providers]` block that
+  names a `system` are offered for that system's ID too. Stop IDs that contain `:`, spaces or control
   characters are not offered, because the shells' completion scripts
   split lines and words there.
 

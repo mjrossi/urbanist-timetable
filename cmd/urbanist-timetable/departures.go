@@ -17,7 +17,6 @@ import (
 	"github.com/urfave/cli/v3"
 
 	"github.com/mjrossi/urbanist-timetable/internal/config"
-	"github.com/mjrossi/urbanist-timetable/internal/recent"
 	"github.com/mjrossi/urbanist-timetable/internal/scheduler"
 	"github.com/mjrossi/urbanist-timetable/internal/termout"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit"
@@ -111,11 +110,7 @@ func departures(ctx context.Context, c *cli.Command) error {
 		var once sync.Once
 		q.answered = func(ids []string) {
 			once.Do(func() {
-				es := make([]recent.Entry, len(ids))
-				for i, id := range ids {
-					es[i] = recent.Entry{ID: id}
-				}
-				remember(c, func(dir string) error { return recent.AddStops(dir, source, es) })
+				rememberStops(c, source, bare(ids))
 			})
 		}
 	}

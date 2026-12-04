@@ -281,7 +281,7 @@ func askAnswers(ctx context.Context, c *cli.Command, existing config.Outline) (b
 		},
 		find: func(ctx context.Context, words string) (directory.Results, error) {
 			res, err := dir.Search(ctx, words)
-			remember(c, func(d string) error { return recent.AddSystems(d, systemEntries(res.Systems)) })
+			remember(c, recent.AddSystems(cacheDir(c), systemEntries(res.Systems)))
 			return res, err
 		},
 		resolve: func(ctx context.Context, id string) (chosenSystem, error) {
@@ -293,7 +293,7 @@ func askAnswers(ctx context.Context, c *cli.Command, existing config.Outline) (b
 	}
 	a, err := p.ask(ctx)
 	if err == nil {
-		remember(c, func(d string) error { return recent.AddStops(d, a.system.source, stopEntries(a.stops)) })
+		rememberStops(c, a.system.source, stopEntries(a.stops))
 	}
 	return a, err
 }
