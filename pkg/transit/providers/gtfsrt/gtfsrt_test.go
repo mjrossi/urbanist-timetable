@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -35,6 +36,9 @@ type agency struct {
 	failStatic    atomic.Bool
 	failRealtime  atomic.Bool
 	wantHeader    string
+	// wantKey, when set, is the realtime feed's key query parameter. Any
+	// other is refused the way the CTA does: XML with a 200 status.
+	wantKey string
 	// staticGate, when set, holds schedule downloads until it is closed.
 	staticGate chan struct{}
 	// etag, when set, is sent with the schedule, and a request that already
@@ -115,6 +119,10 @@ func newAgencyWithout(t *testing.T, dir string, drop func(file, line string) boo
 		}
 		if a.wantHeader != "" && r.Header.Get("X-Api-Key") != a.wantHeader {
 			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		if a.wantKey != "" && r.URL.Query().Get("key") != a.wantKey {
+			_, _ = io.WriteString(w, `<?xml version="1.0" encoding="utf-16"?><TripUpdates><errCd>101</errCd><errNm>Invalid API key.</errNm></TripUpdates>`)
 			return
 		}
 		_, _ = w.Write(rt)
@@ -487,6 +495,44 @@ func TestHeaders(t *testing.T) {
 	}
 }
 
+func TestAPIKeyParam(t *testing.T) {
+	a := newAgency(t, "mta")
+	a.wantKey = "secret-key"
+	q := transit.Query{StopID: "235", Now: mtaRecorded, Window: time.Hour}
+	keyed := func(key string) func(*gtfsrt.Config) {
+		return func(c *gtfsrt.Config) { c.APIKey, c.APIKeyParam = key, "key" }
+	}
+
+	_, err := a.provider(t, keyed("wrong-key")).Departures(t.Context(), q)
+	if err == nil || !strings.Contains(err.Error(), "Invalid API key.") || strings.Contains(err.Error(), "wrong-key") {
+		t.Errorf("wrong key: err = %v; want the agency's message without the key", err)
+	}
+	if _, err := a.provider(t, keyed("secret-key")).Departures(t.Context(), q); err != nil {
+		t.Errorf("right key: %v", err)
+	}
+}
+
+func TestAPIKeyKeepsQuery(t *testing.T) {
+	var got atomic.Value
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got.Store(r.URL.RawQuery)
+		http.NotFound(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	urls := []string{srv.URL + "/feed?format=pb;v=2&b=1&flag"}
+	p, err := gtfsrt.New(gtfsrt.Config{RealtimeURLs: urls, APIKey: "k&y", APIKeyParam: "key"}, srv.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = p.Departures(t.Context(), transit.Query{StopID: "a", Now: bartRecorded, Window: time.Hour})
+	if want := "format=pb;v=2&b=1&flag&key=k%26y"; got.Load() != want {
+		t.Errorf("query = %v; want %q", got.Load(), want)
+	}
+	if urls[0] != srv.URL+"/feed?format=pb;v=2&b=1&flag" {
+		t.Errorf("caller's URL changed to %q", urls[0])
+	}
+}
+
 func TestSearchStops(t *testing.T) {
 	p := newAgency(t, "mta").provider(t)
 	stops, err := p.SearchStops(t.Context(), "atlantic barclays")
@@ -530,6 +576,9 @@ func TestNewValidates(t *testing.T) {
 		{},
 		{RealtimeURLs: []string{"ftp://x"}},
 		{RealtimeURLs: []string{"https://x"}, StaticURL: "nope"},
+		{RealtimeURLs: []string{"https://x"}, APIKey: "k"},
+		{RealtimeURLs: []string{"https://x"}, APIKeyParam: "key"},
+		{StaticURL: "https://x/gtfs.zip", APIKey: "k", APIKeyParam: "key"},
 	}
 	for _, c := range bad {
 		if _, err := gtfsrt.New(c, nil); err == nil {

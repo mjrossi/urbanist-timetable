@@ -18,6 +18,7 @@ import (
 	"log/slog"
 	"maps"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -69,6 +70,11 @@ type Config struct {
 	Timetable *bool `toml:"timetable"`
 	// Headers are sent with every request, for feeds that need an API key.
 	Headers map[string]string `toml:"headers"`
+	// APIKey is added to every realtime URL as the APIKeyParam query
+	// parameter, for feeds that take their key in the URL. It lets a catalog
+	// system name the parameter while the key comes from the environment.
+	APIKey      string `toml:"api_key"`
+	APIKeyParam string `toml:"api_key_param"`
 }
 
 // Provider reads one agency's feeds. It is safe for concurrent use: boards
@@ -109,14 +115,32 @@ func New(cfg Config, client *http.Client, opts ...Option) (*Provider, error) {
 	if len(cfg.RealtimeURLs) == 0 && cfg.Timetable != nil && !*cfg.Timetable {
 		return nil, errors.New("timetable = false needs realtime_urls, or nothing is left to show")
 	}
-	for i, u := range cfg.RealtimeURLs {
-		if _, err := upstream.HTTPURL(fmt.Sprintf("realtime_urls[%d]", i), u); err != nil {
-			return nil, err
-		}
-	}
 	if cfg.StaticURL != "" {
 		if _, err := upstream.HTTPURL("static_url", cfg.StaticURL); err != nil {
 			return nil, err
+		}
+	}
+	if (cfg.APIKey == "") != (cfg.APIKeyParam == "") {
+		return nil, errors.New("set api_key and api_key_param together, or neither")
+	}
+	if cfg.APIKey != "" && len(cfg.RealtimeURLs) == 0 {
+		return nil, errors.New("api_key is sent to realtime_urls, and there are none")
+	}
+	// A copy, so the caller's slice keeps the URLs without the key.
+	cfg.RealtimeURLs = slices.Clone(cfg.RealtimeURLs)
+	for i, raw := range cfg.RealtimeURLs {
+		u, err := upstream.HTTPURL(fmt.Sprintf("realtime_urls[%d]", i), raw)
+		if err != nil {
+			return nil, err
+		}
+		if cfg.APIKey != "" {
+			// Appended rather than re-encoded: url.Values would drop pairs
+			// holding ';' and reorder the rest, changing the request.
+			if u.RawQuery != "" {
+				u.RawQuery += "&"
+			}
+			u.RawQuery += url.QueryEscape(cfg.APIKeyParam) + "=" + url.QueryEscape(cfg.APIKey)
+			cfg.RealtimeURLs[i] = u.String()
 		}
 	}
 	if client == nil {

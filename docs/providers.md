@@ -74,6 +74,7 @@ urbanist-timetable departures --static https://example.org/gtfs.zip \
 | `realtime_urls` | GTFS-Realtime TripUpdates feeds. Agencies that split their network, like the New York subway, list several. |
 | `timetable` | `false` shows only trips a feed predicts. Default `true`. |
 | `headers` | Sent with every request, for feeds that need a key: `headers = { "X-Api-Key" = "${MY_KEY}" }`. |
+| `api_key`, `api_key_param` | For feeds that take their key in the URL: `api_key = "${MY_KEY}"` and `api_key_param = "key"` add `?key=…` to every realtime URL. Set both or neither. |
 
 Either URL may be left out:
 
@@ -130,6 +131,9 @@ set `timetable = false`, as the `mta-subway` system does.
   struggle with: routes, stops, trips and the calendar are held in memory.
 - A key in `headers` goes only to the host it was first sent to; a
   redirect elsewhere drops it.
+- When a feed answers with an error page instead of GTFS-RT, still with a
+  200 status, the error says what came back (XML, JSON or HTML) and quotes
+  the agency's message where it has one, such as "Invalid API key."
 
 ## metrolisboa
 
