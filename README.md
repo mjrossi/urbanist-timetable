@@ -141,7 +141,7 @@ the layouts, when boards are shown, and how the service behaves. If
 nothing appears, see [troubleshooting](./docs/clock.md#troubleshooting).
 
 Before 1.0, a minor version may change the configuration, so pin a tag
-such as `:0.9` rather than `:latest`. To upgrade, read the
+such as `:0.10` rather than `:latest`. To upgrade, read the
 [changelog](./CHANGELOG.md) and then change the tag.
 
 ## Questions

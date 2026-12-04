@@ -7,6 +7,8 @@ version may break configuration.
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-04
+
 ### Added
 
 - Tab completion offers what searches found: the systems from `agencies
@@ -471,7 +473,8 @@ First release: live departures on an AWTRIX NG clock (Ulanzi TC002).
   Metropolitana, Lisbon Metro, NYC Subway and SF BART.
 - Commands: `run`, `preview`, `config validate`, `systems`, `stops search`.
 
-[Unreleased]: https://github.com/mjrossi/urbanist-timetable/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/mjrossi/urbanist-timetable/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/mjrossi/urbanist-timetable/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/mjrossi/urbanist-timetable/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/mjrossi/urbanist-timetable/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/mjrossi/urbanist-timetable/compare/v0.6.0...v0.7.0
