@@ -3,12 +3,19 @@ package main
 import (
 	"bytes"
 	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
+
+	"github.com/mjrossi/urbanist-timetable/internal/recent"
 )
 
 func TestPrintErrorPutsJoinedErrorsOnTheirOwnLines(t *testing.T) {
@@ -177,24 +184,41 @@ func TestDeparturesSaysWhatTheFiltersHid(t *testing.T) {
 
 func TestCompletion(t *testing.T) {
 	src := demoConfig + "[providers.cm]\nsystem = \"carris-metropolitana\"\n"
+	cache := t.TempDir()
+	if err := recent.AddSystems(cache, []recent.Entry{{ID: "mdb-2929", Name: "Some Agency"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := recent.AddStops(cache, "bart", []recent.Entry{{ID: "MONT", Name: "Montgomery St"}, {ID: "EMBR", Name: "Embarcadero"}, {ID: "de:1:2"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := recent.AddStops(cache, "metro", []recent.Entry{{ID: "x1"}}); err != nil {
+		t.Fatal(err)
+	}
 	tests := map[string]struct {
 		args    []string
 		want    []string
 		notWant []string
 	}{
-		"departures": {[]string{"departures"}, []string{"metro", "demo", "cm", "bart"}, []string{"gtfsrt", "carrismetropolitana"}},
-		"search":     {[]string{"stops", "search"}, []string{"demo", "bart"}, []string{"metro"}},
-		"show":       {[]string{"systems", "show"}, []string{"bart"}, []string{"demo"}},
-		"stop":       {[]string{"departures", "demo"}, nil, []string{"demo", "help"}},
-		"board flag": {[]string{"clock", "preview", "--board"}, []string{"metro"}, []string{"demo"}},
+		"departures":        {[]string{"departures"}, []string{"metro", "demo", "cm", "bart:BART", "mdb-2929:Some Agency"}, []string{"gtfsrt", "carrismetropolitana"}},
+		"search":            {[]string{"stops", "search"}, []string{"demo", "bart:BART", "mdb-2929:Some Agency"}, []string{"metro"}},
+		"show":              {[]string{"systems", "show"}, []string{"bart:BART", "mdb-2929:Some Agency"}, []string{"demo"}},
+		"stop":              {[]string{"departures", "bart"}, []string{"MONT:Montgomery St", "EMBR:Embarcadero"}, []string{"bart:BART", "help"}},
+		"stop typed":        {[]string{"departures", "bart", "MONT"}, []string{"EMBR:Embarcadero"}, []string{"MONT:Montgomery St"}},
+		"stop with a colon": {[]string{"departures", "bart"}, nil, []string{"de", "de:1:2"}},
+		"no stops known":    {[]string{"departures", "demo"}, nil, []string{"demo", "help"}},
+		"after a board":     {[]string{"departures", "metro"}, nil, []string{"x1"}},
+		"board flag":        {[]string{"clock", "preview", "--board"}, []string{"metro"}, []string{"demo"}},
+		"system flag":       {[]string{"config", "add", "--system"}, []string{"bart:BART", "mdb-2929:Some Agency"}, []string{"metro"}},
+		"stop flag":         {[]string{"config", "add", "--system", "bart", "--stop"}, []string{"MONT:Montgomery St"}, nil},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			out, _, err := runCLIOut(t, src, append(tt.args, "--generate-shell-completion")...)
+			args := append([]string{"--cache-dir", cache}, tt.args...)
+			out, _, err := runCLIOut(t, src, append(args, "--generate-shell-completion")...)
 			if err != nil {
 				t.Fatal(err)
 			}
-			lines := strings.Split(out, "\n")
+			lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
 			if len(dedupe(lines)) != len(lines) {
 				t.Errorf("completions repeat a name: %q", lines)
 			}
@@ -209,6 +233,86 @@ func TestCompletion(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestSearchesFeedCompletion(t *testing.T) {
+	fakeDirectories(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `[{"id":"010001","long_name":"Cais do Sodré"},{"id":"010002","long_name":"Rossio"}]`)
+	}))
+	defer srv.Close()
+	src := demoConfig + fmt.Sprintf("[providers.carrismetropolitana]\nbase_url = %q\n", srv.URL)
+	cache := t.TempDir()
+	run := func(args ...string) string {
+		t.Helper()
+		out, _, err := runCLIOut(t, src, append([]string{"--cache-dir", cache}, args...)...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+
+	run("agencies", "search", "caltrain")
+	run("stops", "search", "carrismetropolitana", "cais")
+	if out := run("departures", "--generate-shell-completion"); !strings.Contains(out, "\nmdb-") {
+		t.Errorf("sources %q lack the searched agency's system", out)
+	}
+	if out, want := run("departures", "carrismetropolitana", "--generate-shell-completion"), "010001:Cais do Sodré\n"; out != want {
+		t.Errorf("stops %q, want %q", out, want)
+	}
+	run("cache", "clear")
+	if out := run("departures", "carrismetropolitana", "--generate-shell-completion"); out != "" {
+		t.Errorf("after cache clear: %q", out)
+	}
+}
+
+func TestWriteCandidatesSkipsUnsafeIDs(t *testing.T) {
+	var b strings.Builder
+	writeCandidates(&b, []recent.Entry{
+		{ID: "a:b"},
+		{ID: "a b"},
+		{ID: "a\tb"},
+		{ID: "a\x1b[31m"},
+		{ID: "a\u202eb"},
+		{ID: ""},
+		{ID: "ok", Name: "fine\x07"},
+		{ID: "ok"},
+	})
+	if got, want := b.String(), "ok:fine\n"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+func TestSourceKey(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	src := "[providers.cm]\nsystem = \"carris-metropolitana\"\n[providers.local]\ntype = \"demo\"\n"
+	if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{
+		"cm":                   "carris-metropolitana",
+		"local":                "local",
+		"carris-metropolitana": "carris-metropolitana",
+		"mdb-53":               "mdb-53",
+	} {
+		if got := sourceKey(path, name); got != want {
+			t.Errorf("sourceKey(%q) = %q, want %q", name, got, want)
+		}
+	}
+	if got := sourceKey(filepath.Join(t.TempDir(), "missing.toml"), "cm"); got != "cm" {
+		t.Errorf("without a file: %q, want cm", got)
+	}
+}
+
+func TestCacheClearNamesRememberedSearches(t *testing.T) {
+	cache := t.TempDir()
+	if err := recent.AddSystems(cache, []recent.Entry{{ID: "bart"}}); err != nil {
+		t.Fatal(err)
+	}
+	out, _, err := runCLIOut(t, "", "--cache-dir", cache, "cache", "clear")
+	if want := "no cached schedules in " + cache + "; removed remembered searches\n"; err != nil || out != want {
+		t.Errorf("out %q, err %v; want %q", out, err, want)
 	}
 }
 

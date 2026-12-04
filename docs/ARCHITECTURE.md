@@ -61,6 +61,7 @@ Mobility Database's feed list, and Transitland lookups of directory IDs.
 | `internal/termout` | departures and stop lists → aligned terminal text or JSON | `transit` |
 | `internal/fold` | lowercase, unaccented text for stop search and board names | none |
 | `internal/tomlout` | TOML values for generated files | none |
+| `internal/recent` | the systems and stops searches found, kept in the cache directory for shell completion | none |
 | `internal/directory` | systems beyond the catalog: searching the Mobility Database's feed list (cached a week) and Transitland's operators, and turning a result's ID into a provider block (Transitland lookups cached a week) | `fold`, `tomlout`, `catalog` |
 | `internal/clockout` | the clock `Output`: snapshot → TC002 app → push or expire; cleanup of removed boards | `scheduler`, `render`, `awtrix` |
 | `internal/config` | TOML decoding, `${NAME}` expansion, validation, reading one provider block (`LoadProvider`), expanding a block from elsewhere (`ExpandSettings`), monthly request estimates | `transit`, `catalog`, `render`, `awtrix` |

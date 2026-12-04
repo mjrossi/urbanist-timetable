@@ -13,6 +13,7 @@ import (
 	"github.com/urfave/cli/v3"
 
 	"github.com/mjrossi/urbanist-timetable/internal/directory"
+	"github.com/mjrossi/urbanist-timetable/internal/recent"
 	"github.com/mjrossi/urbanist-timetable/internal/termout"
 )
 
@@ -50,6 +51,7 @@ func searchAgencies(ctx context.Context, c *cli.Command) error {
 	if err != nil && len(res.Systems) == 0 {
 		return err
 	}
+	remember(c, recent.AddSystems(cacheDir(c), systemEntries(res.Systems)))
 	if c.Bool("json") {
 		return writeSystemsJSON(c.Root().Writer, res.Systems)
 	}

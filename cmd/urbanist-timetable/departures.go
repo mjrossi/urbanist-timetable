@@ -48,7 +48,7 @@ func departuresCommand() *cli.Command {
 			"   urbanist-timetable departures mta-subway 127N --lines 1,2,3 --watch\n" +
 			"   urbanist-timetable departures --static URL.zip --realtime URL.pb STOP_ID\n" +
 			"   urbanist-timetable departures --static URL.zip STOP_ID",
-		ShellComplete: completeFirst(completeSources(true)),
+		ShellComplete: completeDepartures,
 		Flags: []cli.Flag{
 			&cli.StringSliceFlag{Name: "lines", Usage: "only these lines (IDs or short names)"},
 			&cli.StringSliceFlag{Name: "headsigns", Usage: "only destinations containing one of these"},
@@ -81,8 +81,9 @@ func departures(ctx context.Context, c *cli.Command) error {
 	}
 
 	var (
-		q   query
-		err error
+		q      query
+		source string
+		err    error
 	)
 	args := c.Args().Slice()
 	switch {
@@ -90,6 +91,7 @@ func departures(ctx context.Context, c *cli.Command) error {
 		q, err = feedQuery(c, args)
 	case len(args) >= 2:
 		q, err = sourceQuery(ctx, c, args[0], args[1:])
+		source = args[0]
 	default:
 		q, err = boardsQuery(c, args)
 	}
@@ -101,6 +103,17 @@ func departures(ctx context.Context, c *cli.Command) error {
 	q.warnings = c.Root().ErrWriter
 	q.log = newLogger(c)
 
+	// Stops that answered rise to the top of their source's completions,
+	// once a run, so a mistyped stop is not offered again; their names
+	// stay those a search found.
+	if source != "" {
+		var once sync.Once
+		q.answered = func(ids []string) {
+			once.Do(func() {
+				rememberStops(c, source, bare(ids))
+			})
+		}
+	}
 	if watching {
 		t := time.NewTicker(c.Duration("interval"))
 		defer t.Stop()
@@ -269,6 +282,9 @@ type query struct {
 	opts     termout.Options
 	warnings io.Writer
 	log      *slog.Logger
+	// answered, when set, is called with the IDs of a board's stops that
+	// answered, from the goroutine fetching that board.
+	answered func(stopIDs []string)
 }
 
 // boardQuery is one block of output.
@@ -363,6 +379,7 @@ func (q query) fetch(ctx context.Context, now time.Time, bq boardQuery) (termout
 		hidden   int
 		narrowed bool
 		seen     []transit.Departure
+		answered []string
 	)
 	results := make([]stopResult, len(bq.stops))
 	// shown is the source that answered for each stop, for the title; a
@@ -397,6 +414,7 @@ func (q query) fetch(ctx context.Context, now time.Time, bq boardQuery) (termout
 			continue
 		}
 		shown[i] = s
+		answered = append(answered, bq.stops[i].StopID)
 		kept := s.Filter.Apply(now, deps)
 		hidden += len(deps) - len(kept)
 		narrowed = narrowed || s.Filter.Narrows()
@@ -414,6 +432,9 @@ func (q query) fetch(ctx context.Context, now time.Time, bq boardQuery) (termout
 			return b, &unknownStopsError{source: strings.Join(bq.sources, ", "), stops: stops, err: err}
 		}
 		return b, err
+	}
+	if q.answered != nil {
+		q.answered(answered)
 	}
 	for _, err := range failed {
 		b.Partial = true

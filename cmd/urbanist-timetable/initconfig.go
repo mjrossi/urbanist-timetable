@@ -18,6 +18,7 @@ import (
 	"github.com/mjrossi/urbanist-timetable/internal/config"
 	"github.com/mjrossi/urbanist-timetable/internal/directory"
 	"github.com/mjrossi/urbanist-timetable/internal/fold"
+	"github.com/mjrossi/urbanist-timetable/internal/recent"
 	"github.com/mjrossi/urbanist-timetable/internal/render"
 	"github.com/mjrossi/urbanist-timetable/internal/termout"
 	"github.com/mjrossi/urbanist-timetable/internal/tomlout"
@@ -44,6 +45,7 @@ func initCommand() *cli.Command {
 			"   urbanist-timetable config init\n" +
 			"   urbanist-timetable config init --system mta-subway --stop 127N --lines 1,2,3\n" +
 			"   urbanist-timetable config init --system bart --stop EMBR --stdout",
+		ShellComplete: completeFlagValues(boardFlagValues),
 		Flags: append(boardFlags(),
 			&cli.BoolFlag{Name: "force", Usage: "replace a configuration file that exists"},
 			&cli.BoolFlag{Name: "stdout", Usage: "print the configuration instead of writing it"},
@@ -277,7 +279,11 @@ func askAnswers(ctx context.Context, c *cli.Command, existing config.Outline) (b
 		open: func(sys chosenSystem) (transit.Provider, error) {
 			return openChosen(ctx, path, existing, sys, dir, providerOptions(c)...)
 		},
-		find: dir.Search,
+		find: func(ctx context.Context, words string) (directory.Results, error) {
+			res, err := dir.Search(ctx, words)
+			remember(c, recent.AddSystems(cacheDir(c), systemEntries(res.Systems)))
+			return res, err
+		},
 		resolve: func(ctx context.Context, id string) (chosenSystem, error) {
 			return resolveChoice(ctx, dir, id)
 		},
@@ -285,7 +291,11 @@ func askAnswers(ctx context.Context, c *cli.Command, existing config.Outline) (b
 		given:      given,
 		askLayouts: existing.Clock && !c.IsSet("layout"),
 	}
-	return p.ask(ctx)
+	a, err := p.ask(ctx)
+	if err == nil {
+		rememberStops(c, a.system.source, stopEntries(a.stops))
+	}
+	return a, err
 }
 
 // openChosen opens sys for the stop search. A block in the file for sys is

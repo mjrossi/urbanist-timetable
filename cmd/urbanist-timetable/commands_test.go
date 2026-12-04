@@ -55,7 +55,7 @@ func runCLI(t *testing.T, src string, args ...string) (string, error) {
 	cmd := newRootCommand()
 	var out bytes.Buffer
 	cmd.Writer = &out
-	err := cmd.Run(t.Context(), append([]string{"urbanist-timetable", "--config", path}, args...))
+	err := cmd.Run(t.Context(), append([]string{"urbanist-timetable", "--config", path, "--cache-dir", t.TempDir()}, args...))
 	return out.String(), err
 }
 
