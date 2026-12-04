@@ -512,6 +512,27 @@ func TestAPIKeyParam(t *testing.T) {
 	}
 }
 
+func TestAPIKeyKeepsQuery(t *testing.T) {
+	var got atomic.Value
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got.Store(r.URL.RawQuery)
+		http.NotFound(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	urls := []string{srv.URL + "/feed?format=pb;v=2&b=1&flag"}
+	p, err := gtfsrt.New(gtfsrt.Config{RealtimeURLs: urls, APIKey: "k&y", APIKeyParam: "key"}, srv.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = p.Departures(t.Context(), transit.Query{StopID: "a", Now: bartRecorded, Window: time.Hour})
+	if want := "format=pb;v=2&b=1&flag&key=k%26y"; got.Load() != want {
+		t.Errorf("query = %v; want %q", got.Load(), want)
+	}
+	if urls[0] != srv.URL+"/feed?format=pb;v=2&b=1&flag" {
+		t.Errorf("caller's URL changed to %q", urls[0])
+	}
+}
+
 func TestSearchStops(t *testing.T) {
 	p := newAgency(t, "mta").provider(t)
 	stops, err := p.SearchStops(t.Context(), "atlantic barclays")

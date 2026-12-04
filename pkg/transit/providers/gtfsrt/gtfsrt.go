@@ -115,24 +115,33 @@ func New(cfg Config, client *http.Client, opts ...Option) (*Provider, error) {
 	if len(cfg.RealtimeURLs) == 0 && cfg.Timetable != nil && !*cfg.Timetable {
 		return nil, errors.New("timetable = false needs realtime_urls, or nothing is left to show")
 	}
-	for i, u := range cfg.RealtimeURLs {
-		if _, err := upstream.HTTPURL(fmt.Sprintf("realtime_urls[%d]", i), u); err != nil {
-			return nil, err
-		}
-	}
 	if cfg.StaticURL != "" {
 		if _, err := upstream.HTTPURL("static_url", cfg.StaticURL); err != nil {
 			return nil, err
 		}
 	}
 	if (cfg.APIKey == "") != (cfg.APIKeyParam == "") {
-		return nil, errors.New("api_key and api_key_param are set together")
+		return nil, errors.New("set api_key and api_key_param together, or neither")
 	}
-	if cfg.APIKey != "" {
-		if len(cfg.RealtimeURLs) == 0 {
-			return nil, errors.New("api_key is sent to realtime_urls, and there are none")
+	if cfg.APIKey != "" && len(cfg.RealtimeURLs) == 0 {
+		return nil, errors.New("api_key is sent to realtime_urls, and there are none")
+	}
+	// A copy, so the caller's slice keeps the URLs without the key.
+	cfg.RealtimeURLs = slices.Clone(cfg.RealtimeURLs)
+	for i, raw := range cfg.RealtimeURLs {
+		u, err := upstream.HTTPURL(fmt.Sprintf("realtime_urls[%d]", i), raw)
+		if err != nil {
+			return nil, err
 		}
-		cfg.RealtimeURLs = withKey(cfg.RealtimeURLs, cfg.APIKeyParam, cfg.APIKey)
+		if cfg.APIKey != "" {
+			// Appended rather than re-encoded: url.Values would drop pairs
+			// holding ';' and reorder the rest, changing the request.
+			if u.RawQuery != "" {
+				u.RawQuery += "&"
+			}
+			u.RawQuery += url.QueryEscape(cfg.APIKeyParam) + "=" + url.QueryEscape(cfg.APIKey)
+			cfg.RealtimeURLs[i] = u.String()
+		}
 	}
 	if client == nil {
 		client = &http.Client{}
@@ -155,19 +164,6 @@ func New(cfg Config, client *http.Client, opts ...Option) (*Provider, error) {
 		})
 	}
 	return p, nil
-}
-
-// withKey returns urls, already validated, with param=key in each query.
-func withKey(urls []string, param, key string) []string {
-	out := make([]string, len(urls))
-	for i, u := range urls {
-		p, _ := url.Parse(u)
-		q := p.Query()
-		q.Set(param, key)
-		p.RawQuery = q.Encode()
-		out[i] = p.String()
-	}
-	return out
 }
 
 // Departures implements transit.Provider. q.StopID may be a platform or a

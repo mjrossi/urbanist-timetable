@@ -79,6 +79,9 @@ interpreted.
     catalog reads;
   - the `tfl` app key travels in the URL's query, as the API requires;
     request errors name only the path, never the query;
+  - a `gtfsrt` `api_key` travels in its realtime URLs' query, for feeds
+    that take no header; errors name those URLs without the query
+    (`redact`);
   - the `transitland` key, `gtfsrt` `headers` and `metrolisboa` credentials
     go only to the host first asked: on a redirect to another host, or from
     https to http, they and `Referer` are dropped
