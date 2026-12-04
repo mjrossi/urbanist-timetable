@@ -757,6 +757,14 @@ func boardSection(a boardAnswers) string {
 	fmt.Fprintf(&b, "# `urbanist-timetable departures` shows every board; `departures %s`, this one.\n", a.board)
 	b.WriteString("[[boards]]\n")
 	fmt.Fprintf(&b, "name = %s\n", tomlout.String(a.board))
+	lines := ""
+	if len(a.lines) > 0 {
+		quoted := make([]string, len(a.lines))
+		for i, l := range a.lines {
+			quoted[i] = tomlout.String(l)
+		}
+		lines = fmt.Sprintf("lines = [%s]\n", strings.Join(quoted, ", "))
+	}
 	for _, s := range a.stops {
 		b.WriteString("\n[[boards.stops]]\n")
 		fmt.Fprintf(&b, "provider = %s\n", tomlout.String(a.system.name))
@@ -765,13 +773,7 @@ func boardSection(a boardAnswers) string {
 			fmt.Fprintf(&b, "  # %s", name)
 		}
 		b.WriteString("\n")
-		if len(a.lines) > 0 {
-			quoted := make([]string, len(a.lines))
-			for i, l := range a.lines {
-				quoted[i] = tomlout.String(l)
-			}
-			fmt.Fprintf(&b, "lines = [%s]\n", strings.Join(quoted, ", "))
-		}
+		b.WriteString(lines)
 	}
 	if a.layout != "" {
 		fmt.Fprintf(&b, "\n[boards.clock]\nlayout = %s\n", tomlout.String(string(a.layout)))
