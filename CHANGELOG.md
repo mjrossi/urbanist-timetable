@@ -20,6 +20,8 @@ version may break configuration.
   names a `system` are offered for that system's ID too. Stop IDs that contain `:`, spaces or control
   characters are not offered, because the shells' completion scripts
   split lines and words there.
+- Chicago's CTA (`cta`): 'L' trains and buses, with a free GTFS-Realtime
+  key in `CTA_API_KEY`.
 - `gtfsrt` takes `api_key` and `api_key_param` for feeds that take their
   key in the URL: the key is added to every realtime URL as that query
   parameter, and stays out of error messages.

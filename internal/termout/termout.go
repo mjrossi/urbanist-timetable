@@ -64,62 +64,25 @@ func Text(w io.Writer, b Board, o Options) error {
 		return err
 	}
 
-	type cells struct {
-		line, headsign string
-		mins           []string
-	}
-	var (
-		table                  []cells
-		lineW, headW, minW     int
-		scheduleOnly, canceled bool
-	)
-	// A line and headsign served in two directions, such as a loop, would
-	// print as two identical rows without the direction.
-	type route struct{ line, headsign string }
-	ways := map[route]int{}
-	for _, r := range rows {
-		ways[route{r.Line.ID, r.Headsign}]++
-	}
-	for _, r := range rows {
-		c := cells{line: Clean(cmp.Or(r.Line.ShortName, r.Line.ID)), headsign: Clean(r.Headsign)}
-		if r.Direction != "" && ways[route{r.Line.ID, r.Headsign}] > 1 {
-			c.headsign = strings.TrimSpace(c.headsign + " (" + Clean(r.Direction) + ")")
-		}
-		for _, d := range r.Departures {
-			m := strconv.Itoa(d.MinutesUntil(b.At))
-			switch {
-			case d.Status == transit.StatusCanceled:
-				m += "x"
-				canceled = true
-			case !d.Realtime():
-				m += "*"
-				scheduleOnly = true
-			}
-			c.mins = append(c.mins, m)
-			minW = max(minW, len(m))
-		}
-		lineW = max(lineW, width(c.line))
-		headW = max(headW, width(c.headsign))
-		table = append(table, c)
-	}
+	t := newTextTable(rows, b.At)
 
 	var sb strings.Builder
-	lines := make([]string, len(table))
+	lines := make([]string, len(t.cells))
 	rowW := 0
-	for i, c := range table {
+	for i, c := range t.cells {
 		var row strings.Builder
 		if o.Color {
 			// A badge: the name padded inside its line color.
-			row.WriteString(colored(" "+pad(c.line, lineW)+" ", rows[i].Line.Color) + " ")
+			row.WriteString(colored(" "+pad(c.line, t.lineW)+" ", rows[i].Line.Color) + " ")
 		} else {
-			row.WriteString(pad(c.line, lineW+2))
+			row.WriteString(pad(c.line, t.lineW+2))
 		}
-		row.WriteString(pad(c.headsign, headW+2))
+		row.WriteString(pad(c.headsign, t.headW+2))
 		for j, m := range c.mins {
 			if j > 0 {
 				row.WriteByte(' ')
 			}
-			row.WriteString(strings.Repeat(" ", minW-len(m)) + m)
+			row.WriteString(strings.Repeat(" ", t.minW-len(m)) + m)
 		}
 		lines[i] = strings.TrimRight(row.String(), " ")
 		rowW = max(rowW, visibleWidth(lines[i]))
@@ -129,10 +92,10 @@ func Text(w io.Writer, b Board, o Options) error {
 	for _, l := range lines {
 		sb.WriteString(l + "\n")
 	}
-	if scheduleOnly {
+	if t.scheduleOnly {
 		sb.WriteString("* = schedule only\n")
 	}
-	if canceled {
+	if t.canceled {
 		sb.WriteString("x = canceled\n")
 	}
 	sb.WriteString(partialNote(b))
@@ -141,6 +104,53 @@ func Text(w io.Writer, b Board, o Options) error {
 	}
 	_, err := io.WriteString(w, sb.String())
 	return err
+}
+
+// textTable is the text of a board's rows, with the column widths and the
+// legend entries they need.
+type textTable struct {
+	cells                  []textCells
+	lineW, headW, minW     int
+	scheduleOnly, canceled bool
+}
+
+type textCells struct {
+	line, headsign string
+	mins           []string
+}
+
+func newTextTable(rows []transit.Row, at time.Time) textTable {
+	var t textTable
+	// A line and headsign served in two directions, such as a loop, would
+	// print as two identical rows without the direction.
+	type route struct{ line, headsign string }
+	ways := map[route]int{}
+	for _, r := range rows {
+		ways[route{r.Line.ID, r.Headsign}]++
+	}
+	for _, r := range rows {
+		c := textCells{line: Clean(cmp.Or(r.Line.ShortName, r.Line.ID)), headsign: Clean(r.Headsign)}
+		if r.Direction != "" && ways[route{r.Line.ID, r.Headsign}] > 1 {
+			c.headsign = strings.TrimSpace(c.headsign + " (" + Clean(r.Direction) + ")")
+		}
+		for _, d := range r.Departures {
+			m := strconv.Itoa(d.MinutesUntil(at))
+			switch {
+			case d.Status == transit.StatusCanceled:
+				m += "x"
+				t.canceled = true
+			case !d.Realtime():
+				m += "*"
+				t.scheduleOnly = true
+			}
+			c.mins = append(c.mins, m)
+			t.minW = max(t.minW, len(m))
+		}
+		t.lineW = max(t.lineW, width(c.line))
+		t.headW = max(t.headW, width(c.headsign))
+		t.cells = append(t.cells, c)
+	}
+	return t
 }
 
 // colored draws name on color with a readable foreground, or returns it

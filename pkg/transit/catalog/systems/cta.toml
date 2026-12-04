@@ -1,0 +1,24 @@
+agency = "CTA"
+city = "Chicago"
+country = "US"
+modes = ["metro", "bus"]
+provider = "gtfsrt"
+status = "community"
+verified = "2026-12-04"
+sample_stop = "40380"
+info_url = "https://www.transitchicago.com/developers/gtfs/"
+data_license = "CTA Developer License Agreement & Terms of Use"
+required_options = ["api_key"]
+notes = """
+'L' trains and buses in one feed. Needs a free GTFS-Realtime key from the
+CTA Developer Center. A station ID such as "40380" (Clark/Lake) covers all
+its platforms; platform IDs (30000s) narrow it. Bus destinations are long;
+shorten them with [boards.clock.labels]. The timetable is a 50 MB
+download."""
+mobility_db = ["mdb-389"]
+transitland_feeds = ["f-dp3-cta"]
+
+[options]
+static_url = "https://www.transitchicago.com/downloads/sch_data/google_transit.zip"
+realtime_urls = ["https://transitdata.transitchicago.com/GtfsRealtime/TripUpdates.pb"]
+api_key_param = "key"

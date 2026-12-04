@@ -231,6 +231,7 @@ IDs and any settings their feeds need:
 | `mta-subway` | MTA | New York | metro |
 | `bart` | BART | San Francisco Bay Area | metro |
 | `mbta` | MBTA | Boston | metro, tram, bus, rail, ferry |
+| `cta` | CTA | Chicago | metro, bus (needs a free API key) |
 | `hsl` | HSL | Helsinki | metro, tram, bus, rail, ferry |
 
 In `config.toml`:

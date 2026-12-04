@@ -18,6 +18,10 @@
 # `tfl` system works at a lower rate limit.
 # TFL_APP_KEY = ""
 
+# CTA GTFS-Realtime key from the CTA Developer Center
+# (https://www.transitchicago.com/developers/gtfs/), for the `cta` system.
+# CTA_API_KEY = ""
+
 # Transitland API key from https://www.transit.land/, as named in
 # config.example.toml.
 # TRANSITLAND_API_KEY = ""
