@@ -309,24 +309,7 @@ func (q query) show(ctx context.Context, now time.Time) (string, error) {
 		boards []termout.Board
 		failed []error
 	)
-	// Each board warns into its own buffer, so warnings print in board
-	// order although the boards are fetched at the same time.
-	type fetched struct {
-		board    termout.Board
-		err      error
-		warnings bytes.Buffer
-	}
-	results := make([]fetched, len(q.boards))
-	var wg sync.WaitGroup
-	for i := range q.boards {
-		wg.Go(func() {
-			r := &results[i]
-			one := q
-			one.warnings = &r.warnings
-			r.board, r.err = one.fetch(ctx, now, q.boards[i])
-		})
-	}
-	wg.Wait()
+	results := q.fetchAll(ctx, now)
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
@@ -367,6 +350,30 @@ func (q query) show(ctx context.Context, now time.Time) (string, error) {
 		err = termout.JSON(&out, boards[0])
 	}
 	return out.String(), err
+}
+
+// fetchedBoard is one board's result, with the warnings it printed.
+type fetchedBoard struct {
+	board    termout.Board
+	err      error
+	warnings bytes.Buffer
+}
+
+// fetchAll fetches every board at the same time. Each board warns into its
+// own buffer, so warnings print in board order.
+func (q query) fetchAll(ctx context.Context, now time.Time) []fetchedBoard {
+	results := make([]fetchedBoard, len(q.boards))
+	var wg sync.WaitGroup
+	for i := range q.boards {
+		wg.Go(func() {
+			r := &results[i]
+			one := q
+			one.warnings = &r.warnings
+			r.board, r.err = one.fetch(ctx, now, q.boards[i])
+		})
+	}
+	wg.Wait()
+	return results
 }
 
 // fetch fetches one board's stops. It fails only when every stop fails.
@@ -425,11 +432,7 @@ func (q query) fetch(ctx context.Context, now time.Time, bq boardQuery) (termout
 	if len(failed) == len(bq.stops) {
 		err := errors.Join(failed...)
 		if unknown == len(bq.stops) && bq.name == "" {
-			stops := make([]string, len(bq.stops))
-			for i, s := range bq.stops {
-				stops[i] = s.StopID
-			}
-			return b, &unknownStopsError{source: strings.Join(bq.sources, ", "), stops: stops, err: err}
+			return b, bq.unknownStops(err)
 		}
 		return b, err
 	}
@@ -445,13 +448,29 @@ func (q query) fetch(ctx context.Context, now time.Time, bq boardQuery) (termout
 		b.Next = q.next(ctx, now, bq, shown)
 	}
 	if len(b.Departures) == 0 && hidden > 0 && narrowed && !q.json {
-		prefix := "note: "
-		if bq.name != "" {
-			prefix += "board " + bq.name + ": "
-		}
-		fmt.Fprintf(q.warnings, "%sthe filters hid %d departures; lines here: %s\n", prefix, hidden, strings.Join(lineNames(seen), ", "))
+		bq.noteHidden(q.warnings, hidden, seen)
 	}
 	return b, nil
+}
+
+// unknownStops is the error for stops on the command line that the source
+// does not know.
+func (bq boardQuery) unknownStops(err error) error {
+	stops := make([]string, len(bq.stops))
+	for i, s := range bq.stops {
+		stops[i] = s.StopID
+	}
+	return &unknownStopsError{source: strings.Join(bq.sources, ", "), stops: stops, err: err}
+}
+
+// noteHidden says that the filters hid every departure, and which lines
+// the stops serve, so the filters can be fixed.
+func (bq boardQuery) noteHidden(w io.Writer, hidden int, seen []transit.Departure) {
+	prefix := "note: "
+	if bq.name != "" {
+		prefix += "board " + bq.name + ": "
+	}
+	fmt.Fprintf(w, "%sthe filters hid %d departures; lines here: %s\n", prefix, hidden, strings.Join(lineNames(seen), ", "))
 }
 
 // next returns the soonest departure past the window at the stops that
