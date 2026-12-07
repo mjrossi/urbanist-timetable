@@ -17,6 +17,8 @@ version may break configuration.
   error from an upstream server, with a hint, for providers to wrap.
 - `clock run` logs the status, URL and hint of an upstream error as
   fields under `problems`.
+- Chicago's Metra (`metra`): commuter rail on all eleven lines, with a free
+  GTFS-Realtime key in `METRA_API_KEY`.
 
 ### Changed
 
