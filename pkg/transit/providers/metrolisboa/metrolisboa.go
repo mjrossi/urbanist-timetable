@@ -414,12 +414,14 @@ func (p *Provider) get(ctx context.Context, path string, v any) error {
 
 // statusError is an HTTP status other than 200.
 type statusError struct {
-	path   string
-	code   int
-	status string
+	path string
+	code int
+	transit.StatusError
 }
 
-func (e *statusError) Error() string { return fmt.Sprintf("%s: GET %s: %s", Name, e.path, e.status) }
+func (e *statusError) Error() string { return fmt.Sprintf("%s: GET %s: %s", Name, e.path, e.Status) }
+
+func (e *statusError) Unwrap() error { return &e.StatusError }
 
 // request returns the body of an API path.
 func (p *Provider) request(ctx context.Context, path string) ([]byte, error) {
@@ -441,7 +443,7 @@ func (p *Provider) request(ctx context.Context, path string) ([]byte, error) {
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		upstream.Drain(resp.Body)
-		return nil, &statusError{path: path, code: resp.StatusCode, status: resp.Status}
+		return nil, &statusError{path: path, code: resp.StatusCode, StatusError: transit.StatusError{Host: req.URL.Hostname(), Status: resp.Status}}
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBody))
 	if err != nil {

@@ -5,6 +5,7 @@ package termout
 import (
 	"cmp"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"slices"
@@ -33,6 +34,8 @@ type Board struct {
 	Departures []transit.Departure
 	// Partial is set when part of the data could not be loaded.
 	Partial bool
+	// Problems are the errors behind Partial, for the footer to name.
+	Problems []error
 	// Fallbacks name the fallback sources shown for stops whose own source
 	// failed, such as "sched:BC".
 	Fallbacks []string
@@ -176,7 +179,19 @@ func partialNote(b Board) string {
 	if !b.Partial {
 		return ""
 	}
-	return "Some data could not be loaded.\n"
+	var reasons []string
+	for _, err := range b.Problems {
+		if se, ok := errors.AsType[*transit.StatusError](err); ok {
+			r := Clean(se.Host + " answered " + se.Status)
+			if !slices.Contains(reasons, r) {
+				reasons = append(reasons, r)
+			}
+		}
+	}
+	if len(reasons) == 0 {
+		return "Some data could not be loaded.\n"
+	}
+	return "Some data could not be loaded: " + strings.Join(reasons, "; ") + ".\n"
 }
 
 // Clean removes control and format characters, because text from feeds and

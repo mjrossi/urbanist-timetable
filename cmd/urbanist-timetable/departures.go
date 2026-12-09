@@ -412,6 +412,7 @@ func (q query) fetch(ctx context.Context, now time.Time, bq boardQuery) (termout
 		switch {
 		case errors.As(err, &partial):
 			b.Partial = true
+			b.Problems = append(b.Problems, err)
 			warn(q.warnings, fmt.Errorf("stop %s: %w", s.StopID, err))
 		case err != nil:
 			if errors.Is(err, transit.ErrUnknownStop) {
@@ -441,6 +442,7 @@ func (q query) fetch(ctx context.Context, now time.Time, bq boardQuery) (termout
 	}
 	for _, err := range failed {
 		b.Partial = true
+		b.Problems = append(b.Problems, err)
 		warn(q.warnings, err)
 	}
 	b.Title = title(ctx, now, bq.name, shown)

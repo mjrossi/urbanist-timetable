@@ -404,8 +404,8 @@ func TestFeedFailures(t *testing.T) {
 	if !isPartial(err) || len(deps) == 0 {
 		t.Fatalf("got %d departures, err %v; want departures with a partial error", len(deps), err)
 	}
-	if !strings.Contains(err.Error(), "503") {
-		t.Errorf("err = %v, want the failed feed's status", err)
+	if se, ok := errors.AsType[*transit.StatusError](err); !ok || se.Status != "503 Service Unavailable" || se.Host != "127.0.0.1" {
+		t.Errorf("err = %v, want a StatusError with the failed feed's host and status", err)
 	}
 
 	// The feed that served this stop fails; the remaining one does not

@@ -3,7 +3,9 @@ package termout_test
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"flag"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -170,6 +172,46 @@ func TestPartialBoardSaysSo(t *testing.T) {
 	}
 	if !bytes.Contains(out.Bytes(), []byte("Some data could not be loaded")) {
 		t.Errorf("empty partial board: %q", out.String())
+	}
+}
+
+func TestPartialNoteNamesStatus(t *testing.T) {
+	forbidden := &transit.StatusError{Host: "feeds.example.org", Status: "403 Forbidden"}
+	for name, tc := range map[string]struct {
+		problems []error
+		want     string
+	}{
+		"none":        {nil, "Some data could not be loaded.\n"},
+		"other error": {[]error{errors.New("timeout")}, "Some data could not be loaded.\n"},
+		"status": {
+			[]error{&transit.PartialError{Err: fmt.Errorf("gtfsrt: GET x: %w", forbidden)}},
+			"Some data could not be loaded: feeds.example.org answered 403 Forbidden.\n",
+		},
+		"repeated and mixed": {
+			[]error{
+				fmt.Errorf("stop A: %w", forbidden),
+				fmt.Errorf("stop B: %w", forbidden),
+				errors.New("timeout"),
+				&transit.StatusError{Host: "other.example.org", Status: "503 Service Unavailable"},
+			},
+			"Some data could not be loaded: feeds.example.org answered 403 Forbidden; other.example.org answered 503 Service Unavailable.\n",
+		},
+		"control characters": {
+			[]error{&transit.StatusError{Host: "x", Status: "500 \x1b[2Jboom"}},
+			"Some data could not be loaded: x answered 500 [2Jboom.\n",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := board()
+			b.Partial, b.Problems = true, tc.problems
+			var out bytes.Buffer
+			if err := termout.Text(&out, b, termout.Options{}); err != nil {
+				t.Fatal(err)
+			}
+			if !strings.HasSuffix(out.String(), tc.want) {
+				t.Errorf("output ends %q, want %q", out.String(), tc.want)
+			}
+		})
 	}
 }
 

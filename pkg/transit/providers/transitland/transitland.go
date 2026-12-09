@@ -402,14 +402,15 @@ func (p *Provider) get(ctx context.Context, path string, params url.Values, v an
 	if resp.StatusCode != http.StatusOK {
 		upstream.Drain(resp.Body)
 	}
+	se := &transit.StatusError{Host: req.URL.Hostname(), Status: resp.Status}
 	switch resp.StatusCode {
 	case http.StatusOK:
 	case http.StatusUnauthorized, http.StatusForbidden:
-		return fmt.Errorf("%s: %s: check api_key", Name, resp.Status)
+		return fmt.Errorf("%s: %w: check api_key", Name, se)
 	case http.StatusTooManyRequests:
-		return fmt.Errorf("%s: %s: rate limit or monthly quota reached; raise refresh_interval or narrow active_hours", Name, resp.Status)
+		return fmt.Errorf("%s: %w: rate limit or monthly quota reached; raise refresh_interval or narrow active_hours", Name, se)
 	default:
-		return fmt.Errorf("%s: GET %s: %s", Name, path, resp.Status)
+		return fmt.Errorf("%s: GET %s: %w", Name, path, se)
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, maxBody)).Decode(v); err != nil {
 		return fmt.Errorf("%s: decode %s: %w", Name, path, err)

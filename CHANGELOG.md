@@ -7,6 +7,14 @@ version may break configuration.
 
 ## [Unreleased]
 
+### Changed
+
+- When a server refuses a request, the `departures` footer names it and
+  the status, such as "Some data could not be loaded:
+  gtfspublic.metrarr.com answered 403 Forbidden.", instead of only "Some
+  data could not be loaded." Schedule-only times from a fallback no longer
+  look like a working feed.
+
 ## [0.10.0] - 2026-12-04
 
 ### Added

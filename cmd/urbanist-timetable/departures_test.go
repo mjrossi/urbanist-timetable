@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -528,7 +529,7 @@ type partialProv struct{}
 
 func (partialProv) Departures(_ context.Context, q transit.Query) ([]transit.Departure, error) {
 	d := transit.Departure{Line: transit.Line{ID: "1"}, StopID: q.StopID, Scheduled: q.Now.Add(time.Minute), Status: transit.StatusScheduled}
-	return []transit.Departure{d}, &transit.PartialError{Err: errors.New("trip updates: 503")}
+	return []transit.Departure{d}, &transit.PartialError{Err: fmt.Errorf("trip updates: %w", &transit.StatusError{Host: "feeds.example.org", Status: "503 Service Unavailable"})}
 }
 
 func TestPartialFallbackIsShown(t *testing.T) {
@@ -546,7 +547,7 @@ func TestPartialFallbackIsShown(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"Some data could not be loaded.", "Stop source unavailable; showing sched:BC."} {
+	for _, want := range []string{"Some data could not be loaded: feeds.example.org answered 503 Service Unavailable.", "Stop source unavailable; showing sched:BC."} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output %q, want %q", out, want)
 		}
