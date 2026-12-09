@@ -3,7 +3,9 @@ package termout_test
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"flag"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -170,6 +172,115 @@ func TestPartialBoardSaysSo(t *testing.T) {
 	}
 	if !bytes.Contains(out.Bytes(), []byte("Some data could not be loaded")) {
 		t.Errorf("empty partial board: %q", out.String())
+	}
+}
+
+var (
+	forbidden = &transit.Problem{Status: 403, Title: "Forbidden", Instance: "https://feeds.example.org/rt/trips", Hint: "check the key and headers the source needs"}
+	busy      = &transit.Problem{Status: 503, Title: "Service Unavailable", Instance: "https://other.example.org/rt", Retryable: true}
+	moved     = &transit.Problem{Status: 404, Title: "Not Found", Instance: "https://cdn.example.net/rt", Requested: "https://feeds.example.org/rt"}
+)
+
+func TestFooterExplainsProblems(t *testing.T) {
+	const (
+		partial     = "Some data could not be loaded.\n"
+		forbiddenOK = "feeds.example.org refused access (403 Forbidden). Check the key and headers the source needs.\n"
+	)
+	for name, tc := range map[string]struct {
+		partial   bool
+		fallbacks []string
+		problems  []error
+		want      string
+	}{
+		"none":        {partial: true, want: partial},
+		"other error": {partial: true, problems: []error{errors.New("timeout")}, want: partial},
+		"problem": {
+			partial:  true,
+			problems: []error{&transit.PartialError{Err: fmt.Errorf("gtfsrt: GET x: %w", forbidden)}},
+			want:     partial + forbiddenOK,
+		},
+		"repeated and mixed": {
+			partial: true,
+			problems: []error{
+				fmt.Errorf("stop A: %w", forbidden),
+				fmt.Errorf("stop B: %w", forbidden),
+				errors.New("timeout"),
+				&transit.PartialError{Err: errors.Join(errors.New("decode"), busy)},
+			},
+			want: partial + forbiddenOK + "other.example.org is unavailable (503 Service Unavailable).\n",
+		},
+		"same sentence at different paths": {
+			partial: true,
+			problems: []error{
+				fmt.Errorf("stop A: %w", forbidden),
+				fmt.Errorf("stop B: %w", &transit.Problem{Status: 403, Title: "Forbidden", Instance: "https://feeds.example.org/rt/alerts", Hint: forbidden.Hint}),
+			},
+			want: partial + forbiddenOK,
+		},
+		"fallback only": {
+			fallbacks: []string{"sched:BC"},
+			problems:  []error{fmt.Errorf("gtfsrt: GET x: %w", forbidden)},
+			want:      "Stop source unavailable; showing sched:BC.\n" + forbiddenOK,
+		},
+		"control characters": {
+			partial:  true,
+			problems: []error{&transit.Problem{Status: 500, Title: "Internal Server Error", Instance: "https://x.example/", Detail: "\x1b[2Jboom\u202e"}},
+			want:     partial + "x.example answered 500 Internal Server Error: [2Jboom.\n",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			for _, rows := range [][]transit.Departure{nil, {dep(bus, "Cais do Sodré", 3, false)}} {
+				b := board(rows...)
+				b.Partial, b.Fallbacks, b.Problems = tc.partial, tc.fallbacks, tc.problems
+				var out bytes.Buffer
+				if err := termout.Text(&out, b, termout.Options{}); err != nil {
+					t.Fatal(err)
+				}
+				if !strings.HasSuffix(out.String(), "\n"+tc.want) {
+					t.Errorf("%d rows: output ends %q, want %q", len(rows), out.String(), tc.want)
+				}
+			}
+		})
+	}
+}
+
+func TestJSONProblems(t *testing.T) {
+	b := board(dep(bus, "Cais do Sodré", 3, false))
+	b.Partial = true
+	b.Problems = []error{
+		fmt.Errorf("stop A: %w", forbidden),
+		fmt.Errorf("stop B: %w", &transit.PartialError{Err: errors.Join(forbidden, busy, errors.New("timeout"))}),
+		moved,
+	}
+	var out bytes.Buffer
+	if err := termout.JSON(&out, b); err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		Partial  bool             `json:"partial"`
+		Problems []map[string]any `json:"problems"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	want := []map[string]any{
+		{"title": "Forbidden", "status": 403.0, "instance": "https://feeds.example.org/rt/trips", "hint": "check the key and headers the source needs", "retryable": false},
+		{"title": "Service Unavailable", "status": 503.0, "instance": "https://other.example.org/rt", "retryable": true},
+		{"title": "Not Found", "status": 404.0, "instance": "https://cdn.example.net/rt", "requested": "https://feeds.example.org/rt", "retryable": false},
+	}
+	if !got.Partial {
+		t.Error("partial = false, want true")
+	}
+	if diff := cmp.Diff(want, got.Problems); diff != "" {
+		t.Errorf("problems (-want +got):\n%s", diff)
+	}
+
+	out.Reset()
+	if err := termout.JSON(&out, board()); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out.String(), "problems") {
+		t.Errorf("board without problems: %s", out.String())
 	}
 }
 

@@ -1,7 +1,9 @@
 package scheduler_test
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -318,6 +320,42 @@ func TestPartialResultsArePushedAndLoggedOnChange(t *testing.T) {
 	want := []string{"partial departures", "board shown", "source complete again"}
 	if !slices.Equal(h.logs.msgs, want) {
 		t.Errorf("logs = %q, want %q", h.logs.msgs, want)
+	}
+}
+
+func TestProblemsAreLoggedAsFields(t *testing.T) {
+	prov := &fakeProvider{}
+	b := scheduler.Board{
+		Name:         "metro",
+		Sources:      []scheduler.Source{{Name: "fake:s1", Provider: prov, StopID: "s1"}},
+		PollInterval: time.Minute,
+		Window:       time.Hour,
+		MaxStale:     5 * time.Minute,
+		Location:     time.UTC,
+	}
+	var out bytes.Buffer
+	log := slog.New(slog.NewJSONHandler(&out, &slog.HandlerOptions{Level: slog.LevelWarn}))
+	refused := &transit.Problem{Status: 403, Title: "Forbidden", Instance: "https://feeds.example.org/rt", Hint: "check api_key"}
+	for name, set := range map[string]func(){
+		"partial": func() { prov.partial = fmt.Errorf("trips: %w", refused) },
+		"failure": func() { prov.err = fmt.Errorf("trips: %w", refused) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			prov.partial, prov.err = nil, nil
+			set()
+			out.Reset()
+			scheduler.NewRunner(b, &fakeOutput{}, log, func() time.Time { return start }).Tick(t.Context())
+			var rec struct {
+				Problems map[string]map[string]any `json:"problems"`
+			}
+			if err := json.Unmarshal(bytes.SplitN(out.Bytes(), []byte("\n"), 2)[0], &rec); err != nil {
+				t.Fatalf("%v: %s", err, out.String())
+			}
+			want := map[string]map[string]any{"0": {"status": 403.0, "title": "Forbidden", "instance": "https://feeds.example.org/rt", "hint": "check api_key", "retryable": false}}
+			if diff := cmp.Diff(want, rec.Problems); diff != "" {
+				t.Errorf("problems (-want +got):\n%s\nlog: %s", diff, out.String())
+			}
+		})
 	}
 }
 

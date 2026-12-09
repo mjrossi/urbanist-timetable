@@ -89,6 +89,12 @@ interpreted.
     `agencies search`). A `gtfsrt` block sends its `headers` to each of its
     feeds, so a directory block whose key header would reach several hosts
     says so in its comment;
+  - a `transit.Problem` names the URL that answered and, after a redirect,
+    the URL first asked, without credentials, query or fragment
+    (`transit.NewProblem`). Both reach logs, warnings and `--json`. Their
+    paths are kept, and a redirect target's path is chosen by the server,
+    so a key carried in a path segment, of the configured URL or a
+    redirect's, would show there; keys belong in a header or the query;
   - the clock URL may embed basic-auth credentials; logs show only its host
     (`Client.Host`), the state file its host and path (`Client.ID`), and
     URL parse errors drop the raw URL.

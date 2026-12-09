@@ -459,6 +459,28 @@ func (p *Provider) nameFor(id string) *upstream.Cache[string] {
 
 var errNotFound = errors.New("not found")
 
+// problem describes a response other than success, and drains its body.
+func (p *Provider) problem(resp *http.Response) *transit.Problem {
+	prob := transit.NewProblem(resp)
+	switch {
+	case resp.StatusCode == http.StatusTooManyRequests && p.appKey != "":
+		// A wrong key is refused with 429 too, told apart only by the body.
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<10))
+		if strings.Contains(string(b), "Invalid app_key") {
+			prob.Detail, prob.Hint, prob.Retryable = "app_key is not valid", "check app_key", false
+		}
+	case resp.StatusCode == http.StatusTooManyRequests:
+		prob.Hint = "an app_key from https://api-portal.tfl.gov.uk/ raises the limit"
+	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
+		prob.Hint = ""
+		if p.appKey != "" {
+			prob.Hint = "check app_key"
+		}
+	}
+	upstream.Drain(resp.Body)
+	return prob
+}
+
 // get calls an API path and decodes its JSON into v. Errors name the path
 // but never the query, which holds the app key.
 func (p *Provider) get(ctx context.Context, path string, params url.Values, v any) error {
@@ -483,32 +505,12 @@ func (p *Provider) get(ctx context.Context, path string, params url.Values, v an
 		return fmt.Errorf("%s: GET %s: %w", Name, path, err)
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode == http.StatusTooManyRequests && p.appKey != "" {
-		// A wrong key is refused with 429 too, told apart only by the body.
-		b, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<10))
-		if strings.Contains(string(b), "Invalid app_key") {
-			return fmt.Errorf("%s: GET %s: %s: app_key is not valid", Name, path, resp.Status)
-		}
+	if resp.StatusCode == http.StatusNotFound {
+		upstream.Drain(resp.Body)
+		return fmt.Errorf("%s: GET %s: %w", Name, path, errNotFound)
 	}
 	if resp.StatusCode != http.StatusOK {
-		upstream.Drain(resp.Body)
-	}
-	switch resp.StatusCode {
-	case http.StatusOK:
-	case http.StatusNotFound:
-		return fmt.Errorf("%s: GET %s: %w", Name, path, errNotFound)
-	case http.StatusUnauthorized, http.StatusForbidden:
-		if p.appKey == "" {
-			return fmt.Errorf("%s: GET %s: %s", Name, path, resp.Status)
-		}
-		return fmt.Errorf("%s: GET %s: %s: check app_key", Name, path, resp.Status)
-	case http.StatusTooManyRequests:
-		if p.appKey == "" {
-			return fmt.Errorf("%s: GET %s: %s: rate limited; an app_key from https://api-portal.tfl.gov.uk/ raises the limit", Name, path, resp.Status)
-		}
-		return fmt.Errorf("%s: GET %s: %s: rate limited", Name, path, resp.Status)
-	default:
-		return fmt.Errorf("%s: GET %s: %s", Name, path, resp.Status)
+		return fmt.Errorf("%s: GET %s: %w", Name, path, p.problem(resp))
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBody))
 	if err != nil {

@@ -35,6 +35,8 @@ type fakeAPI struct {
 	current     string
 	failStation bool
 	failDests   bool
+	// refuse answers every data request 401, whatever the token.
+	refuse bool
 	// fail lists further paths that answer 503.
 	fail     map[string]bool
 	requests map[string]int
@@ -75,6 +77,7 @@ func newFakeAPI(t *testing.T) *fakeAPI {
 		path := r.PathValue("path")
 		f.requests[path]++
 		failStation, failDests, failPath := f.failStation, f.failDests, f.fail[path]
+		authorized = authorized && !f.refuse
 		f.mu.Unlock()
 		if !authorized {
 			w.WriteHeader(http.StatusUnauthorized)
@@ -396,8 +399,23 @@ func TestBadCredentials(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = p.Departures(t.Context(), transit.Query{StopID: "BC", Now: recorded, Window: time.Hour})
-	if err == nil || !strings.Contains(err.Error(), "client_secret") {
-		t.Fatalf("got %v, want a credentials hint", err)
+	if p, ok := errors.AsType[*transit.Problem](err); !ok || p.Status != http.StatusUnauthorized || p.Hint != "check client_id and client_secret" {
+		t.Fatalf("got %v, want a 401 problem with a credentials hint", err)
+	}
+}
+
+// A client the API refuses even with a fresh token gets the credentials
+// hint, after one retry.
+func TestRefusedClient(t *testing.T) {
+	f := newFakeAPI(t)
+	f.refuse = true
+	p := newProvider(t, f)
+	_, err := p.Departures(t.Context(), transit.Query{StopID: "BC", Now: recorded, Window: time.Hour})
+	if p, ok := errors.AsType[*transit.Problem](err); !ok || p.Status != http.StatusUnauthorized || p.Hint != "check client_id and client_secret" {
+		t.Fatalf("got %v, want a 401 problem with a credentials hint", err)
+	}
+	if f.tokens != 2 {
+		t.Errorf("%d tokens issued, want 2: the first and one retry", f.tokens)
 	}
 }
 

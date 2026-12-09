@@ -285,12 +285,14 @@ func TestErrors(t *testing.T) {
 		stop   string
 		want   string
 		is     error
+		// hint is the Problem's hint, for errors that carry one.
+		hint string
 	}{
-		"bad key":       {status: http.StatusUnauthorized, stop: "HC", want: "check api_key"},
-		"forbidden":     {status: http.StatusForbidden, stop: "HC", want: "check api_key"},
-		"quota":         {status: http.StatusTooManyRequests, stop: "HC", want: "quota"},
-		"server error":  {status: http.StatusBadGateway, stop: "HC", want: "502"},
-		"not found":     {status: http.StatusNotFound, stop: "HC", want: "transitland: GET stops/f-example-harbor:HC/departures: 404"},
+		"bad key":       {status: http.StatusUnauthorized, stop: "HC", want: "401 Unauthorized", hint: "check api_key"},
+		"forbidden":     {status: http.StatusForbidden, stop: "HC", want: "403 Forbidden", hint: "check api_key"},
+		"quota":         {status: http.StatusTooManyRequests, stop: "HC", want: "429 Too Many Requests: rate limit or monthly quota reached", hint: "raise refresh_interval or narrow active_hours"},
+		"server error":  {status: http.StatusBadGateway, stop: "HC", want: "502", hint: "this is usually temporary; try again later"},
+		"not found":     {status: http.StatusNotFound, stop: "HC", want: "transitland: GET stops/f-example-harbor:HC/departures: 404", hint: "check feed, the stop ID and base_url"},
 		"unknown stop":  {stop: "NOPE", is: transit.ErrUnknownStop},
 		"stop not sent": {stop: "", is: transit.ErrUnknownStop},
 	}
@@ -311,6 +313,9 @@ func TestErrors(t *testing.T) {
 			}
 			if tt.want != "" && !strings.Contains(err.Error(), tt.want) {
 				t.Errorf("err = %v, want it to mention %q", err, tt.want)
+			}
+			if p, ok := errors.AsType[*transit.Problem](err); tt.hint != "" && (!ok || p.Hint != tt.hint) {
+				t.Errorf("err = %v (problem %+v), want hint %q", err, p, tt.hint)
 			}
 			if strings.Contains(err.Error(), "test-key") {
 				t.Errorf("err = %v leaks the API key", err)

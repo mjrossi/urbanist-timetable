@@ -12,6 +12,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/mjrossi/urbanist-timetable/pkg/transit"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit/internal/upstream"
 )
 
@@ -118,7 +119,7 @@ func (p *Provider) fetchTo(ctx context.Context, u string, extra http.Header, lim
 	conditional := len(extra) > 0 && resp.StatusCode == http.StatusNotModified
 	if resp.StatusCode != http.StatusOK && !conditional {
 		upstream.Drain(resp.Body)
-		return 0, fmt.Errorf("%s: GET %s: %s", Name, shown, resp.Status)
+		return 0, fmt.Errorf("%s: GET %s: %w", Name, shown, transit.NewProblem(resp))
 	}
 	w, err := dest(resp.StatusCode, resp.Header)
 	if err != nil {

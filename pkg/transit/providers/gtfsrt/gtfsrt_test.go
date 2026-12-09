@@ -404,8 +404,8 @@ func TestFeedFailures(t *testing.T) {
 	if !isPartial(err) || len(deps) == 0 {
 		t.Fatalf("got %d departures, err %v; want departures with a partial error", len(deps), err)
 	}
-	if !strings.Contains(err.Error(), "503") {
-		t.Errorf("err = %v, want the failed feed's status", err)
+	if p, ok := errors.AsType[*transit.Problem](err); !ok || p.Status != http.StatusServiceUnavailable || p.Instance != bart.URL+"/realtime.pb" || !p.Retryable {
+		t.Errorf("err = %v, want a retryable Problem naming the failed feed and its status", err)
 	}
 
 	// The feed that served this stop fails; the remaining one does not
@@ -451,10 +451,36 @@ func TestErrorsRedactURLs(t *testing.T) {
 			if err == nil || strings.Contains(err.Error(), "SECRET") {
 				t.Errorf("err = %v; want an error without the key", err)
 			}
+			for _, p := range transit.Problems(err) {
+				if strings.Contains(p.Instance+p.Title+p.Detail+p.Hint+p.Sentence(), "SECRET") {
+					t.Errorf("problem %+v; want one without the key", *p)
+				}
+			}
 		})
 	}
 	if _, err := gtfsrt.New(gtfsrt.Config{RealtimeURLs: []string{"ftp://x?key=SECRET"}}, nil); err == nil || strings.Contains(err.Error(), "SECRET") {
 		t.Errorf("New err = %v; want an error without the key", err)
+	}
+}
+
+func TestProblemNamesBothEndsOfARedirect(t *testing.T) {
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	t.Cleanup(other.Close)
+	srv := httptest.NewServer(http.RedirectHandler(other.URL+"/moved?sig=SECRET", http.StatusFound))
+	t.Cleanup(srv.Close)
+	p, err := gtfsrt.New(gtfsrt.Config{RealtimeURLs: []string{srv.URL + "/rt?key=SECRET"}}, srv.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = p.Departures(t.Context(), transit.Query{StopID: "a", Now: bartRecorded, Window: time.Hour})
+	probs := transit.Problems(err)
+	if len(probs) != 1 {
+		t.Fatalf("err = %v; want one problem", err)
+	}
+	if got := probs[0]; got.Instance != other.URL+"/moved" || got.Requested != srv.URL+"/rt" {
+		t.Errorf("Instance %q, Requested %q; want %q, %q", got.Instance, got.Requested, other.URL+"/moved", srv.URL+"/rt")
 	}
 }
 

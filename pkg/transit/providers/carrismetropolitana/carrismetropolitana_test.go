@@ -249,6 +249,39 @@ func TestLinesFailureBacksOff(t *testing.T) {
 	}
 }
 
+func TestStatusProblem(t *testing.T) {
+	for name, tc := range map[string]struct {
+		status int
+		want   transit.Problem
+	}{
+		"refused": {status: http.StatusForbidden, want: transit.Problem{Status: 403, Title: "Forbidden"}},
+		"busy": {status: http.StatusServiceUnavailable, want: transit.Problem{
+			Status: 503, Title: "Service Unavailable", Hint: "this is usually temporary; try again later", Retryable: true,
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				http.Error(w, "no", tc.status)
+			}))
+			t.Cleanup(srv.Close)
+			p, err := carrismetropolitana.New(carrismetropolitana.Config{BaseURL: srv.URL + "/v2"}, srv.Client())
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = p.Departures(t.Context(), transit.Query{StopID: "060001", Now: recorded, Window: time.Hour})
+			prob, ok := errors.AsType[*transit.Problem](err)
+			if !ok {
+				t.Fatalf("err = %v, want a problem", err)
+			}
+			want := tc.want
+			want.Instance = srv.URL + "/v2/arrivals/by_stop/060001"
+			if diff := cmp.Diff(want, *prob); diff != "" {
+				t.Errorf("problem (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
 func TestSearchStops(t *testing.T) {
 	p := newProvider(t, newServer(t))
 	ids := func(search string) []string {

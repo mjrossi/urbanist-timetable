@@ -64,7 +64,10 @@ A provider must:
    from configuration (where `${NAME}` references the environment), never
    from hard-coded values.
 5. Keep secrets out of error messages: they reach the logs, so name URLs
-   without their query strings. See [`SECURITY.md`](./SECURITY.md).
+   without their query strings. See [`SECURITY.md`](./SECURITY.md). Wrap
+   `transit.NewProblem(resp)` for an HTTP status other than success,
+   setting its `Hint` when the provider knows the fix (such as "check
+   api_key"), so the terminal can explain it.
 6. Return what it can with a `*transit.PartialError` when part of its data
    fails, such as one of several feeds, rather than failing the whole
    query.

@@ -286,19 +286,35 @@ func TestErrors(t *testing.T) {
 		status    int
 		body      string
 		want      string
-		wantNot   string
+		// problem holds the Problem's status, detail, hint and retryable;
+		// nil when the error should carry none.
+		problem *transit.Problem
 	}{
 		{name: "malformed JSON", status: http.StatusOK, body: `[{`, want: "decode StopPoint/X/Arrivals"},
-		{name: "refused without a key", status: http.StatusForbidden, want: "403", wantNot: "app_key"},
-		{name: "refused with a key", key: "k", status: http.StatusForbidden, want: "check app_key"},
+		{name: "refused without a key", status: http.StatusForbidden, want: "403 Forbidden", problem: &transit.Problem{Status: 403}},
+		{name: "refused with a key", key: "k", status: http.StatusForbidden, want: "403 Forbidden", problem: &transit.Problem{Status: 403, Hint: "check app_key"}},
+		{name: "invalid key", key: "wrong", status: http.StatusTooManyRequests, body: "Invalid app_key is provided.", want: "app_key is not valid", problem: &transit.Problem{Status: 429, Detail: "app_key is not valid", Hint: "check app_key"}},
+		{name: "rate limited without a key", status: http.StatusTooManyRequests, want: "429", problem: &transit.Problem{Status: 429, Hint: "an app_key from https://api-portal.tfl.gov.uk/ raises the limit", Retryable: true}},
+		{name: "rate limited with a key", key: "k", status: http.StatusTooManyRequests, want: "429", problem: &transit.Problem{Status: 429, Hint: "wait before trying again", Retryable: true}},
+		{name: "server error", status: http.StatusBadGateway, want: "502 Bad Gateway", problem: &transit.Problem{Status: 502, Hint: "this is usually temporary; try again later", Retryable: true}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			f := newFakeAPI(t)
 			f.respond(tt.status, tt.body)
 			_, err := newProvider(t, f, tt.key).Departures(t.Context(), transit.Query{StopID: "X", Now: recorded, Window: time.Hour})
-			if err == nil || !strings.Contains(err.Error(), tt.want) || (tt.wantNot != "" && strings.Contains(err.Error(), tt.wantNot)) {
-				t.Errorf("error %v: want it to contain %q and not %q", err, tt.want, tt.wantNot)
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("error %v: want it to contain %q", err, tt.want)
+			}
+			var got *transit.Problem
+			if p, ok := errors.AsType[*transit.Problem](err); ok {
+				got = &transit.Problem{Status: p.Status, Detail: p.Detail, Hint: p.Hint, Retryable: p.Retryable}
+				if p.Instance != f.URL+"/StopPoint/X/Arrivals" {
+					t.Errorf("Instance %q, want the path without the key", p.Instance)
+				}
+			}
+			if diff := cmp.Diff(tt.problem, got); diff != "" {
+				t.Errorf("problem (-want +got):\n%s", diff)
 			}
 		})
 	}
@@ -417,25 +433,6 @@ func TestAppKey(t *testing.T) {
 	_, err = p.Departures(t.Context(), transit.Query{StopID: oxfordCircus, Now: recorded, Window: time.Hour})
 	if err == nil || strings.Contains(err.Error(), "s3cret") {
 		t.Errorf("error %v: want a failure that does not reveal the key", err)
-	}
-}
-
-func TestInvalidKey(t *testing.T) {
-	f := newFakeAPI(t)
-	// As the API answers a wrong key.
-	f.respond(http.StatusTooManyRequests, "Invalid app_key is provided.")
-	_, err := newProvider(t, f, "wrong").Departures(t.Context(), transit.Query{StopID: oxfordCircus, Now: recorded, Window: time.Hour})
-	if err == nil || !strings.Contains(err.Error(), "app_key is not valid") {
-		t.Errorf("error %v: want app_key reported as not valid", err)
-	}
-}
-
-func TestRateLimitSuggestsKey(t *testing.T) {
-	f := newFakeAPI(t)
-	f.respond(http.StatusTooManyRequests, "")
-	_, err := newProvider(t, f, "").Departures(t.Context(), transit.Query{StopID: oxfordCircus, Now: recorded, Window: time.Hour})
-	if err == nil || !strings.Contains(err.Error(), "app_key") {
-		t.Errorf("error %v: want a suggestion to set app_key", err)
 	}
 }
 

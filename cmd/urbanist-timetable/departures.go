@@ -320,7 +320,7 @@ func (q query) show(ctx context.Context, now time.Time) (string, error) {
 		case err != nil && len(q.boards) == 1:
 			return "", err
 		case err != nil:
-			err = fmt.Errorf("board %s: %w", bq.name, err)
+			err = inContext("board "+bq.name, err)
 			failed = append(failed, err)
 			continue
 		}
@@ -401,8 +401,9 @@ func (q query) fetch(ctx context.Context, now time.Time, bq boardQuery) (termout
 		deps, err := results[i].deps, results[i].err
 		shown[i] = scheduler.Source{StopID: s.StopID}
 		if perr := results[i].primaryErr; perr != nil {
-			warn(q.warnings, fmt.Errorf("stop %s: %w; showing %s", s.StopID, perr, results[i].used.Name))
+			warn(q.warnings, inContext(fmt.Sprintf("stop %s (showing %s)", s.StopID, results[i].used.Name), perr))
 			b.Fallbacks = append(b.Fallbacks, results[i].used.Name)
+			b.Problems = append(b.Problems, perr)
 			if block, ok := bq.fallbackBlocks[results[i].used.Name]; ok {
 				sources = append(sources, block)
 			}
@@ -412,12 +413,13 @@ func (q query) fetch(ctx context.Context, now time.Time, bq boardQuery) (termout
 		switch {
 		case errors.As(err, &partial):
 			b.Partial = true
-			warn(q.warnings, fmt.Errorf("stop %s: %w", s.StopID, err))
+			b.Problems = append(b.Problems, err)
+			warn(q.warnings, inContext("stop "+s.StopID, err))
 		case err != nil:
 			if errors.Is(err, transit.ErrUnknownStop) {
 				unknown++
 			}
-			failed = append(failed, fmt.Errorf("stop %s: %w", s.StopID, err))
+			failed = append(failed, inContext("stop "+s.StopID, err))
 			continue
 		}
 		shown[i] = s
@@ -441,6 +443,7 @@ func (q query) fetch(ctx context.Context, now time.Time, bq boardQuery) (termout
 	}
 	for _, err := range failed {
 		b.Partial = true
+		b.Problems = append(b.Problems, err)
 		warn(q.warnings, err)
 	}
 	b.Title = title(ctx, now, bq.name, shown)
