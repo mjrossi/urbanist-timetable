@@ -557,6 +557,30 @@ func TestPartialFallbackIsShown(t *testing.T) {
 	}
 }
 
+// The primary's refusal is named on screen even though the fallback
+// answered in full, since schedule-only times otherwise look like success.
+func TestFallbackNamesPrimaryStatus(t *testing.T) {
+	now := time.Date(2026, 11, 25, 8, 0, 0, 0, time.UTC)
+	var asked int
+	refused := fmt.Errorf("gtfsrt: GET x: %w", &transit.StatusError{Host: "feeds.example.org", Status: "403 Forbidden"})
+	q := query{boards: []boardQuery{{
+		name: "metro", sources: []string{"metro"}, window: time.Hour,
+		stops: []scheduler.Source{{
+			Name: "metro:BC", Provider: named{err: refused, asked: &asked}, StopID: "BC",
+			Fallback: &scheduler.Source{Name: "sched:BC", Provider: named{asked: &asked}, StopID: "BC"},
+		}},
+	}}, warnings: io.Discard, log: slog.New(slog.DiscardHandler)}
+	out, err := q.show(t.Context(), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"Some data could not be loaded: feeds.example.org answered 403 Forbidden.", "Stop source unavailable; showing sched:BC."} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output %q, want %q", out, want)
+		}
+	}
+}
+
 func TestFallbackBlockJoinsTheSource(t *testing.T) {
 	now := time.Date(2026, 11, 25, 8, 0, 0, 0, time.UTC)
 	var asked int

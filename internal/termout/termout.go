@@ -34,7 +34,8 @@ type Board struct {
 	Departures []transit.Departure
 	// Partial is set when part of the data could not be loaded.
 	Partial bool
-	// Problems are the errors behind Partial, for the footer to name.
+	// Problems are the errors behind Partial and Fallbacks, for the footer
+	// to name.
 	Problems []error
 	// Fallbacks name the fallback sources shown for stops whose own source
 	// failed, such as "sched:BC".
@@ -176,9 +177,6 @@ func colored(name, color string) string {
 // partialNote says on screen that data is missing, since warnings printed
 // elsewhere can scroll away or be cleared by a redraw.
 func partialNote(b Board) string {
-	if !b.Partial {
-		return ""
-	}
 	var reasons []string
 	for _, err := range b.Problems {
 		if se, ok := errors.AsType[*transit.StatusError](err); ok {
@@ -188,8 +186,12 @@ func partialNote(b Board) string {
 			}
 		}
 	}
-	if len(reasons) == 0 {
+	switch {
+	case len(reasons) > 0:
+	case b.Partial:
 		return "Some data could not be loaded.\n"
+	default:
+		return ""
 	}
 	return "Some data could not be loaded: " + strings.Join(reasons, "; ") + ".\n"
 }

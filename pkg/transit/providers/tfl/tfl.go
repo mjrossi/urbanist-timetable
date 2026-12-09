@@ -487,13 +487,13 @@ func (p *Provider) get(ctx context.Context, path string, params url.Values, v an
 		// A wrong key is refused with 429 too, told apart only by the body.
 		b, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<10))
 		if strings.Contains(string(b), "Invalid app_key") {
-			return fmt.Errorf("%s: GET %s: %w: app_key is not valid", Name, path, &transit.StatusError{Host: req.URL.Hostname(), Status: resp.Status})
+			return fmt.Errorf("%s: GET %s: %w: app_key is not valid", Name, path, &transit.StatusError{Host: resp.Request.URL.Hostname(), Status: resp.Status})
 		}
 	}
 	if resp.StatusCode != http.StatusOK {
 		upstream.Drain(resp.Body)
 	}
-	se := &transit.StatusError{Host: req.URL.Hostname(), Status: resp.Status}
+	se := &transit.StatusError{Host: resp.Request.URL.Hostname(), Status: resp.Status}
 	switch resp.StatusCode {
 	case http.StatusOK:
 	case http.StatusNotFound:

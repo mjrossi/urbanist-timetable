@@ -443,7 +443,7 @@ func (p *Provider) request(ctx context.Context, path string) ([]byte, error) {
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		upstream.Drain(resp.Body)
-		return nil, &statusError{path: path, code: resp.StatusCode, StatusError: transit.StatusError{Host: req.URL.Hostname(), Status: resp.Status}}
+		return nil, &statusError{path: path, code: resp.StatusCode, StatusError: transit.StatusError{Host: resp.Request.URL.Hostname(), Status: resp.Status}}
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBody))
 	if err != nil {

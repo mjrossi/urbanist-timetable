@@ -402,7 +402,7 @@ func (p *Provider) get(ctx context.Context, path string, params url.Values, v an
 	if resp.StatusCode != http.StatusOK {
 		upstream.Drain(resp.Body)
 	}
-	se := &transit.StatusError{Host: req.URL.Hostname(), Status: resp.Status}
+	se := &transit.StatusError{Host: resp.Request.URL.Hostname(), Status: resp.Status}
 	switch resp.StatusCode {
 	case http.StatusOK:
 	case http.StatusUnauthorized, http.StatusForbidden:

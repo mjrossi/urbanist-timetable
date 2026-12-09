@@ -403,6 +403,7 @@ func (q query) fetch(ctx context.Context, now time.Time, bq boardQuery) (termout
 		if perr := results[i].primaryErr; perr != nil {
 			warn(q.warnings, fmt.Errorf("stop %s: %w; showing %s", s.StopID, perr, results[i].used.Name))
 			b.Fallbacks = append(b.Fallbacks, results[i].used.Name)
+			b.Problems = append(b.Problems, perr)
 			if block, ok := bq.fallbackBlocks[results[i].used.Name]; ok {
 				sources = append(sources, block)
 			}
