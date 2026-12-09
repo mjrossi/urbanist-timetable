@@ -181,10 +181,23 @@ func footer(b Board) string {
 	if len(b.Fallbacks) > 0 {
 		sb.WriteString("Stop source unavailable; showing " + strings.Join(b.Fallbacks, ", ") + ".\n")
 	}
-	for _, p := range problems(b.Problems) {
-		sb.WriteString(Clean(p.Sentence()) + "\n")
+	for _, s := range Sentences(b.Problems...) {
+		sb.WriteString(s + "\n")
 	}
 	return sb.String()
+}
+
+// Sentences are the distinct sentences of the upstream problems in errs,
+// cleaned for a terminal. Problems that differ only in Instance, such as
+// one per stop's path, read the same, so they are told once.
+func Sentences(errs ...error) []string {
+	var out []string
+	for _, p := range problems(errs) {
+		if s := Clean(p.Sentence()); !slices.Contains(out, s) {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 // problems are the distinct upstream problems in errs.

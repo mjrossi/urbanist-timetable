@@ -208,6 +208,14 @@ func TestFooterExplainsProblems(t *testing.T) {
 			},
 			want: partial + forbiddenOK + "other.example.org is unavailable (503 Service Unavailable).\n",
 		},
+		"same sentence at different paths": {
+			partial: true,
+			problems: []error{
+				fmt.Errorf("stop A: %w", forbidden),
+				fmt.Errorf("stop B: %w", &transit.Problem{Status: 403, Title: "Forbidden", Instance: "https://feeds.example.org/rt/alerts", Hint: forbidden.Hint}),
+			},
+			want: partial + forbiddenOK,
+		},
 		"fallback only": {
 			fallbacks: []string{"sched:BC"},
 			problems:  []error{fmt.Errorf("gtfsrt: GET x: %w", forbidden)},

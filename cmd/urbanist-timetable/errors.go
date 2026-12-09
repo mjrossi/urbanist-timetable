@@ -100,11 +100,7 @@ func explain(err error) []string {
 	if !onlyProblems(err) {
 		return errorLines(err)
 	}
-	var s []string
-	for _, p := range transit.Problems(err) {
-		s = append(s, termout.Clean(p.Sentence()))
-	}
-	return []string{strings.Join(s, " ")}
+	return []string{strings.Join(termout.Sentences(err), " ")}
 }
 
 // onlyProblems reports whether every error at the end of err's chains is

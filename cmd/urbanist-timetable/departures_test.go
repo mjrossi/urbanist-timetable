@@ -604,6 +604,13 @@ func TestExplain(t *testing.T) {
 			err:  &transit.PartialError{Err: errors.Join(refused, fmt.Errorf("alerts: %w", unavailable))},
 			want: []string{"feeds.example.org refused access (403 Forbidden). Check the key and headers the source needs. feeds.example.org is unavailable (503 Service Unavailable)."},
 		},
+		"same sentence from several feeds": {
+			err: &transit.PartialError{Err: errors.Join(refused, &transit.Problem{
+				Status: refused.Status, Title: refused.Title, Hint: refused.Hint,
+				Instance: "https://feeds.example.org/rt/alerts",
+			})},
+			want: []string{"feeds.example.org refused access (403 Forbidden). Check the key and headers the source needs."},
+		},
 		"problem beside another error": {
 			err:  &transit.PartialError{Err: errors.Join(unavailable, errors.New("decode"))},
 			want: []string{"partial result: 503 Service Unavailable", "decode"},
