@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"strconv"
 	"sync"
 	"time"
 
@@ -457,7 +458,7 @@ func (r *Runner) refresh(ctx context.Context, src Source, st *sourceState, now t
 	})
 	var partial *transit.PartialError
 	if errors.As(err, &partial) {
-		r.notePartial(ctx, src, st, partial.Err.Error())
+		r.notePartial(ctx, src, st, partial.Err)
 		err = nil
 	}
 	if err != nil {
@@ -471,11 +472,12 @@ func (r *Runner) refresh(ctx context.Context, src Source, st *sourceState, now t
 			slog.String("source", src.Name),
 			slog.Int("failures", st.failures),
 			slog.Duration("retry_in", wait),
-			slog.Any("err", err))
+			slog.Any("err", err),
+			problemsAttr(err))
 		return
 	}
 	if partial == nil {
-		r.notePartial(ctx, src, st, "")
+		r.notePartial(ctx, src, st, nil)
 	}
 	if st.failures > 0 {
 		r.log.InfoContext(ctx, "source recovered", slog.String("source", src.Name))
@@ -488,17 +490,32 @@ func (r *Runner) refresh(ctx context.Context, src Source, st *sourceState, now t
 }
 
 // notePartial logs when a source's partial-result problem appears,
-// changes or clears; problem is empty for a complete result.
-func (r *Runner) notePartial(ctx context.Context, src Source, st *sourceState, problem string) {
-	if problem == st.partial {
+// changes or clears; problem is nil for a complete result.
+func (r *Runner) notePartial(ctx context.Context, src Source, st *sourceState, problem error) {
+	var msg string
+	if problem != nil {
+		msg = problem.Error()
+	}
+	if msg == st.partial {
 		return
 	}
-	if problem == "" {
+	if problem == nil {
 		r.log.InfoContext(ctx, "source complete again", slog.String("source", src.Name))
 	} else {
-		r.log.WarnContext(ctx, "partial departures", slog.String("source", src.Name), slog.String("err", problem))
+		r.log.WarnContext(ctx, "partial departures", slog.String("source", src.Name), slog.String("err", msg), problemsAttr(problem))
 	}
-	st.partial = problem
+	st.partial = msg
+}
+
+// problemsAttr logs the fields of the upstream problems in err, keyed by
+// position, so a log search can match a status or host without parsing
+// the message. It is empty, and so dropped, when err holds none.
+func problemsAttr(err error) slog.Attr {
+	var attrs []any
+	for i, p := range transit.Problems(err) {
+		attrs = append(attrs, slog.Any(strconv.Itoa(i), p))
+	}
+	return slog.Group("problems", attrs...)
 }
 
 // RunAll runs every runner until ctx is done.

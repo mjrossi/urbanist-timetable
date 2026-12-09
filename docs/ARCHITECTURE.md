@@ -49,7 +49,7 @@ Mobility Database's feed list, and Transitland lookups of directory IDs.
 
 | Package | Owns | Imports (project) |
 |---|---|---|
-| `pkg/transit` | `Departure`, `Line`, `Provider`, `Query`, `PartialError`, `ErrUnknownStop`, `StopNamer`, `StopLiner`, `StopLine`, `AddStopLine`, `CompareLines`, `Metered`, `Quota`, `Filter`, `Group`, `MatchesSearch`, `ModeForRouteType` | `internal/fold` |
+| `pkg/transit` | `Departure`, `Line`, `Provider`, `Query`, `PartialError`, `Problem`, `Problems`, `ErrUnknownStop`, `StopNamer`, `StopLiner`, `StopLine`, `AddStopLine`, `CompareLines`, `Metered`, `Quota`, `Filter`, `Group`, `MatchesSearch`, `ModeForRouteType` | `internal/fold` |
 | `pkg/transit/registry` | building providers by name from configuration: `Registry`, `Options`, `RegisterConfig` | `transit` |
 | `pkg/transit/transittest` | the provider contract suite | `transit` |
 | `pkg/transit/providers/<name>` | one data source each | `transit`, `registry` |
@@ -160,6 +160,7 @@ Rules, from [CLAUDE.md](../CLAUDE.md):
 | Every source is failing with nothing younger than `max_stale` | Nothing is published, which is logged when it starts. The app's `lifetimeMs` (default 3 × `poll_interval`) removes it from the clock instead of showing "No departures". |
 | No source on a board has departures left in the window | The runner asks each for the next day (`transit.Next`) and the clock shows "Next 5:42". The answer is kept until that departure has left, and forgotten when the window fills again or when a fetch reaches its time without it, such as a canceled trip. After a look-ahead that finds nothing, fails, or finds a departure the board's own fetch reached without returning, it waits 15 min. A failed look-ahead does not count as a failed fetch. |
 | A provider returns departures with a `*transit.PartialError` (such as one of several feeds failing) | The departures are used. The problem is logged when it starts, changes and clears, not on every poll. |
+| An upstream server answers with an HTTP error | The provider wraps a `*transit.Problem` (status, title, URL without its query, hint, retryable) in its error, from `transit.NewProblem` with its own hint where it knows better. Logs carry its fields under `problems`; the terminal tells it as a sentence under the board and in warnings; `--json` lists it in `problems`. |
 | The service stops | Every push carries `lifetimeMs` with `lifetimeExpiry: remove`, so the app leaves the clock. |
 | Outside `active_hours`, or in `quiet_hours` | No provider calls, and in `quiet_hours` no cleanup attempts. The board is withdrawn once; on the clock the app expires at once (see "Removed boards"). A failed withdrawal is retried until the app's lifetime has passed. |
 | A board is removed from the configuration | At the next start, `clockout.Cleanup` compares the configured boards with the names in the state file and calls `awtrix.Client.ForgetApps`, retrying until the clock answers: after 1 min, doubling up to 1 h. See below. |

@@ -7,13 +7,26 @@ version may break configuration.
 
 ## [Unreleased]
 
+### Added
+
+- `departures --json` lists each board's upstream errors in `problems`,
+  as RFC 9457 problem details (`title`, `status`, `detail`, `instance`)
+  with a `hint` and `retryable`. `partial` is unchanged.
+- `transit.Problem` and `transit.NewProblem` in the library: an HTTP
+  error from an upstream server, with a hint, for providers to wrap.
+- `clock run` logs the status, URL and hint of an upstream error as
+  fields under `problems`.
+
 ### Changed
 
-- When a server refuses a request, the `departures` footer names it and
-  the status, such as "Some data could not be loaded:
-  gtfspublic.metrarr.com answered 403 Forbidden.", instead of only "Some
-  data could not be loaded." Schedule-only times from a fallback no longer
-  look like a working feed.
+- When a server refuses or fails a request, `departures` says which one
+  and what to do, below the board and in its warnings, such as
+  "gtfspublic.metrarr.com refused access (403 Forbidden). Check the key
+  and headers the source needs." This shows too when a fallback stood in
+  for the stop, so schedule-only times no longer look like a working
+  feed. In the library, hints such as "check api_key" moved from the
+  error text to `Problem.Hint`.
+- A warning or error for several stops names the board on every line.
 
 ## [0.10.0] - 2026-12-04
 

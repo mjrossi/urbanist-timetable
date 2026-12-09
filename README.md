@@ -113,6 +113,19 @@ that no command has used for a week is deleted;
 scripts; its shape may change before 1.0. Times marked `*` are from the
 schedule, without a live prediction.
 
+When a server refuses or fails a request, the board still shows what it
+could, and says why below it:
+
+```
+Some data could not be loaded.
+gtfspublic.metrarr.com refused access (403 Forbidden). Check the key and headers the source needs.
+```
+
+With `--json`, each board's `problems` lists these as
+[RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem details
+(`title`, `status`, `detail`, `instance`) with a `hint` and `retryable`;
+`type` is always `about:blank` and so left out.
+
 Tab completion of commands, systems and sources is available for bash, zsh
 and fish; `urbanist-timetable completion --help` shows how to turn it on.
 It also offers the systems and stop IDs that `agencies search` and

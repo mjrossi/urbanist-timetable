@@ -404,8 +404,8 @@ func TestFeedFailures(t *testing.T) {
 	if !isPartial(err) || len(deps) == 0 {
 		t.Fatalf("got %d departures, err %v; want departures with a partial error", len(deps), err)
 	}
-	if se, ok := errors.AsType[*transit.StatusError](err); !ok || se.Status != "503 Service Unavailable" || se.Host != "127.0.0.1" {
-		t.Errorf("err = %v, want a StatusError with the failed feed's host and status", err)
+	if p, ok := errors.AsType[*transit.Problem](err); !ok || p.Status != http.StatusServiceUnavailable || p.Instance != bart.URL+"/realtime.pb" || !p.Retryable {
+		t.Errorf("err = %v, want a retryable Problem naming the failed feed and its status", err)
 	}
 
 	// The feed that served this stop fails; the remaining one does not
@@ -450,6 +450,11 @@ func TestErrorsRedactURLs(t *testing.T) {
 			_, err := p.Departures(t.Context(), transit.Query{StopID: "235", Now: mtaRecorded, Window: time.Hour})
 			if err == nil || strings.Contains(err.Error(), "SECRET") {
 				t.Errorf("err = %v; want an error without the key", err)
+			}
+			for _, p := range transit.Problems(err) {
+				if strings.Contains(p.Instance+p.Title+p.Detail+p.Hint+p.Sentence(), "SECRET") {
+					t.Errorf("problem %+v; want one without the key", *p)
+				}
 			}
 		})
 	}

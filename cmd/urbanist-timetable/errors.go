@@ -66,10 +66,65 @@ func (e *noConfigError) Error() string {
 }
 func (e *noConfigError) Unwrap() error { return e.err }
 
-// printError prints err, one line per joined error, and a hint. Errors can
-// quote server responses, so control characters are removed from each line.
+// contextError names what err happened to, such as a board or a stop, so
+// explain keeps it when it tells an upstream problem as a sentence.
+type contextError struct {
+	context string
+	err     error
+}
+
+func (e *contextError) Error() string { return e.context + ": " + e.err.Error() }
+func (e *contextError) Unwrap() error { return e.err }
+
+func inContext(context string, err error) error { return &contextError{context: context, err: err} }
+
+// explain is err as lines for a person: one per joined error, each after
+// its context. An error that carries only upstream problems is told as
+// their sentences, instead of the calls that led to them. Errors can quote
+// server responses, so control characters are removed.
+func explain(err error) []string {
+	switch e := err.(type) { //nolint:errorlint // walks every branch of the tree, which errors.As cannot
+	case *contextError:
+		lines := explain(e.err)
+		for i, l := range lines {
+			lines[i] = termout.Clean(e.context) + ": " + l
+		}
+		return lines
+	case interface{ Unwrap() []error }:
+		var lines []string
+		for _, err := range e.Unwrap() {
+			lines = append(lines, explain(err)...)
+		}
+		return lines
+	}
+	if !onlyProblems(err) {
+		return errorLines(err)
+	}
+	var s []string
+	for _, p := range transit.Problems(err) {
+		s = append(s, termout.Clean(p.Sentence()))
+	}
+	return []string{strings.Join(s, " ")}
+}
+
+// onlyProblems reports whether every error at the end of err's chains is
+// a *transit.Problem, so its sentences leave nothing out.
+func onlyProblems(err error) bool {
+	switch e := err.(type) { //nolint:errorlint // walks every branch of the tree, which errors.As cannot
+	case *transit.Problem:
+		return true
+	case interface{ Unwrap() error }:
+		return onlyProblems(e.Unwrap())
+	case interface{ Unwrap() []error }:
+		errs := e.Unwrap()
+		return len(errs) > 0 && !slices.ContainsFunc(errs, func(err error) bool { return !onlyProblems(err) })
+	}
+	return false
+}
+
+// printError prints err, one line per joined error, and a hint.
 func printError(w io.Writer, err error) {
-	lines := errorLines(err)
+	lines := explain(err)
 	switch len(lines) {
 	case 0:
 	case 1:
@@ -85,9 +140,9 @@ func printError(w io.Writer, err error) {
 	}
 }
 
-// oneLine is err as one line without control characters.
+// oneLine is err explained on one line.
 func oneLine(err error) string {
-	return strings.Join(errorLines(err), "; ")
+	return strings.Join(explain(err), "; ")
 }
 
 // errorLines splits err into its non-empty lines without control

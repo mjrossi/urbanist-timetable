@@ -396,8 +396,8 @@ func TestBadCredentials(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = p.Departures(t.Context(), transit.Query{StopID: "BC", Now: recorded, Window: time.Hour})
-	if err == nil || !strings.Contains(err.Error(), "client_secret") {
-		t.Fatalf("got %v, want a credentials hint", err)
+	if p, ok := errors.AsType[*transit.Problem](err); !ok || p.Status != http.StatusUnauthorized || p.Hint != "check client_id and client_secret" {
+		t.Fatalf("got %v, want a 401 problem with a credentials hint", err)
 	}
 }
 

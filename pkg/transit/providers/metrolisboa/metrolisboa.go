@@ -398,13 +398,20 @@ func (p *Provider) SearchStops(ctx context.Context, search string) ([]transit.St
 
 // get calls an API path and decodes its resposta into v.
 func (p *Provider) get(ctx context.Context, path string, v any) error {
-	body, err := p.request(ctx, path)
-	if se, ok := errors.AsType[*statusError](err); ok && se.code == http.StatusUnauthorized {
+	token, err := p.accessToken(ctx)
+	if err != nil {
+		return err
+	}
+	body, err := p.request(ctx, token, path)
+	if prob, ok := errors.AsType[*transit.Problem](err); ok && prob.Status == http.StatusUnauthorized {
 		// The token was revoked or expired early; get a new one once.
 		p.mu.Lock()
 		p.token = ""
 		p.mu.Unlock()
-		body, err = p.request(ctx, path)
+		if token, err = p.accessToken(ctx); err != nil {
+			return err
+		}
+		body, err = p.request(ctx, token, path)
 	}
 	if err != nil {
 		return err
@@ -412,23 +419,8 @@ func (p *Provider) get(ctx context.Context, path string, v any) error {
 	return decodeReply(path, body, v)
 }
 
-// statusError is an HTTP status other than 200.
-type statusError struct {
-	path string
-	code int
-	transit.StatusError
-}
-
-func (e *statusError) Error() string { return fmt.Sprintf("%s: GET %s: %s", Name, e.path, e.Status) }
-
-func (e *statusError) Unwrap() error { return &e.StatusError }
-
 // request returns the body of an API path.
-func (p *Provider) request(ctx context.Context, path string) ([]byte, error) {
-	token, err := p.accessToken(ctx)
-	if err != nil {
-		return nil, err
-	}
+func (p *Provider) request(ctx context.Context, token, path string) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, p.base.JoinPath(path).String(), nil)
 	if err != nil {
 		return nil, err
@@ -443,7 +435,7 @@ func (p *Provider) request(ctx context.Context, path string) ([]byte, error) {
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		upstream.Drain(resp.Body)
-		return nil, &statusError{path: path, code: resp.StatusCode, StatusError: transit.StatusError{Host: resp.Request.URL.Hostname(), Status: resp.Status}}
+		return nil, fmt.Errorf("%s: GET %s: %w", Name, path, transit.NewProblem(resp))
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBody))
 	if err != nil {
@@ -500,7 +492,13 @@ func (p *Provider) accessToken(ctx context.Context) (string, error) {
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		upstream.Drain(resp.Body)
-		return "", fmt.Errorf("%s: token: %s (check client_id and client_secret)", Name, resp.Status)
+		prob := transit.NewProblem(resp)
+		switch resp.StatusCode {
+		case http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden:
+			// OAuth answers a wrong client with 400 or 401.
+			prob.Hint = "check client_id and client_secret"
+		}
+		return "", fmt.Errorf("%s: token: %w", Name, prob)
 	}
 	var tok struct {
 		AccessToken string `json:"access_token"`

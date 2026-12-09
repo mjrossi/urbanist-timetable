@@ -57,18 +57,6 @@ func (e *PartialError) Error() string { return "partial result: " + e.Err.Error(
 
 func (e *PartialError) Unwrap() error { return e.Err }
 
-// StatusError is an HTTP response other than success from an upstream
-// server. Providers wrap it so the terminal can name the server and status
-// without parsing error text.
-type StatusError struct {
-	// Host is the server's host name; it never holds a key.
-	Host string
-	// Status is the status line, such as "403 Forbidden".
-	Status string
-}
-
-func (e *StatusError) Error() string { return e.Status }
-
 // Stop is a place where vehicles stop.
 type Stop struct {
 	ID   string

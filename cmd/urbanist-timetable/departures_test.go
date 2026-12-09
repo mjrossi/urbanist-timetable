@@ -18,6 +18,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/go-cmp/cmp"
+
 	"github.com/mjrossi/urbanist-timetable/internal/scheduler"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit"
 )
@@ -529,8 +531,13 @@ type partialProv struct{}
 
 func (partialProv) Departures(_ context.Context, q transit.Query) ([]transit.Departure, error) {
 	d := transit.Departure{Line: transit.Line{ID: "1"}, StopID: q.StopID, Scheduled: q.Now.Add(time.Minute), Status: transit.StatusScheduled}
-	return []transit.Departure{d}, &transit.PartialError{Err: fmt.Errorf("trip updates: %w", &transit.StatusError{Host: "feeds.example.org", Status: "503 Service Unavailable"})}
+	return []transit.Departure{d}, &transit.PartialError{Err: fmt.Errorf("trip updates: %w", unavailable)}
 }
+
+var (
+	unavailable = &transit.Problem{Status: 503, Title: "Service Unavailable", Instance: "https://feeds.example.org/rt/trips", Retryable: true}
+	refused     = &transit.Problem{Status: 403, Title: "Forbidden", Instance: "https://feeds.example.org/rt/trips", Hint: "check the key and headers the source needs"}
+)
 
 func TestPartialFallbackIsShown(t *testing.T) {
 	now := time.Date(2026, 11, 25, 8, 0, 0, 0, time.UTC)
@@ -547,13 +554,13 @@ func TestPartialFallbackIsShown(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"Some data could not be loaded: feeds.example.org answered 503 Service Unavailable.", "Stop source unavailable; showing sched:BC."} {
-		if !strings.Contains(out, want) {
-			t.Errorf("output %q, want %q", out, want)
-		}
+	const footer = "Some data could not be loaded.\nStop source unavailable; showing sched:BC.\nfeeds.example.org is unavailable (503 Service Unavailable).\n"
+	if !strings.HasSuffix(out, footer) {
+		t.Errorf("output %q, want it to end %q", out, footer)
 	}
-	if !strings.Contains(warnings.String(), "trip updates: 503") {
-		t.Errorf("warnings %q, want the fallback's partial error", warnings.String())
+	want := "warning: stop BC (showing sched:BC): upstream down\nwarning: stop BC: feeds.example.org is unavailable (503 Service Unavailable).\n"
+	if warnings.String() != want {
+		t.Errorf("warnings %q, want %q", warnings.String(), want)
 	}
 }
 
@@ -562,22 +569,66 @@ func TestPartialFallbackIsShown(t *testing.T) {
 func TestFallbackNamesPrimaryStatus(t *testing.T) {
 	now := time.Date(2026, 11, 25, 8, 0, 0, 0, time.UTC)
 	var asked int
-	refused := fmt.Errorf("gtfsrt: GET x: %w", &transit.StatusError{Host: "feeds.example.org", Status: "403 Forbidden"})
+	var warnings bytes.Buffer
 	q := query{boards: []boardQuery{{
 		name: "metro", sources: []string{"metro"}, window: time.Hour,
 		stops: []scheduler.Source{{
-			Name: "metro:BC", Provider: named{err: refused, asked: &asked}, StopID: "BC",
+			Name: "metro:BC", Provider: named{err: fmt.Errorf("gtfsrt: GET x: %w", refused), asked: &asked}, StopID: "BC",
 			Fallback: &scheduler.Source{Name: "sched:BC", Provider: named{asked: &asked}, StopID: "BC"},
 		}},
-	}}, warnings: io.Discard, log: slog.New(slog.DiscardHandler)}
+	}}, warnings: &warnings, log: slog.New(slog.DiscardHandler)}
 	out, err := q.show(t.Context(), now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"Some data could not be loaded: feeds.example.org answered 403 Forbidden.", "Stop source unavailable; showing sched:BC."} {
-		if !strings.Contains(out, want) {
-			t.Errorf("output %q, want %q", out, want)
-		}
+	const sentence = "feeds.example.org refused access (403 Forbidden). Check the key and headers the source needs."
+	if footer := "\nStop source unavailable; showing sched:BC.\n" + sentence + "\n"; !strings.HasSuffix(out, footer) {
+		t.Errorf("output %q, want it to end %q", out, footer)
+	}
+	if want := "warning: stop BC (showing sched:BC): " + sentence + "\n"; warnings.String() != want {
+		t.Errorf("warnings %q, want %q", warnings.String(), want)
+	}
+}
+
+func TestExplain(t *testing.T) {
+	tests := map[string]struct {
+		err  error
+		want []string
+	}{
+		"plain": {err: errors.New("a\nb"), want: []string{"a", "b"}},
+		"problem in a chain": {
+			err:  inContext("stop BC", &transit.PartialError{Err: fmt.Errorf("gtfsrt: GET x: %w", refused)}),
+			want: []string{"stop BC: feeds.example.org refused access (403 Forbidden). Check the key and headers the source needs."},
+		},
+		"joined problems": {
+			err:  &transit.PartialError{Err: errors.Join(refused, fmt.Errorf("alerts: %w", unavailable))},
+			want: []string{"feeds.example.org refused access (403 Forbidden). Check the key and headers the source needs. feeds.example.org is unavailable (503 Service Unavailable)."},
+		},
+		"problem beside another error": {
+			err:  &transit.PartialError{Err: errors.Join(unavailable, errors.New("decode"))},
+			want: []string{"partial result: 503 Service Unavailable", "decode"},
+		},
+		"every context on every line": {
+			err: inContext("board b", errors.Join(
+				inContext("stop A", unavailable),
+				inContext("stop B", errors.New("unknown stop")),
+			)),
+			want: []string{
+				"board b: stop A: feeds.example.org is unavailable (503 Service Unavailable).",
+				"board b: stop B: unknown stop",
+			},
+		},
+		"control characters": {
+			err:  inContext("stop \x1b[2J", &transit.Problem{Status: 500, Title: "Internal Server Error", Detail: "a\u202eb"}),
+			want: []string{"stop [2J: the server answered 500 Internal Server Error: ab."},
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			if diff := cmp.Diff(tt.want, explain(tt.err)); diff != "" {
+				t.Errorf("explain (-want +got):\n%s", diff)
+			}
+		})
 	}
 }
 

@@ -249,6 +249,22 @@ func TestLinesFailureBacksOff(t *testing.T) {
 	}
 }
 
+func TestStatusProblem(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "busy", http.StatusServiceUnavailable)
+	}))
+	t.Cleanup(srv.Close)
+	p, err := carrismetropolitana.New(carrismetropolitana.Config{BaseURL: srv.URL + "/v2"}, srv.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = p.Departures(t.Context(), transit.Query{StopID: "060001", Now: recorded, Window: time.Hour})
+	prob, ok := errors.AsType[*transit.Problem](err)
+	if !ok || prob.Status != http.StatusServiceUnavailable || prob.Instance != srv.URL+"/v2/arrivals/by_stop/060001" || !prob.Retryable {
+		t.Errorf("err = %v, want a retryable 503 problem for the arrivals path", err)
+	}
+}
+
 func TestSearchStops(t *testing.T) {
 	p := newProvider(t, newServer(t))
 	ids := func(search string) []string {

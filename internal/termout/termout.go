@@ -64,7 +64,7 @@ func Text(w io.Writer, b Board, o Options) error {
 		if !b.Next.IsZero() {
 			next = "; next at " + b.Next.In(b.At.Location()).Format("15:04")
 		}
-		_, err := fmt.Fprintf(w, "%s  %s\nNo departures in the next %d minutes%s\n%s", title, clock, int(b.Window.Minutes()), next, partialNote(b))
+		_, err := fmt.Fprintf(w, "%s  %s\nNo departures in the next %d minutes%s\n%s", title, clock, int(b.Window.Minutes()), next, footer(b))
 		return err
 	}
 
@@ -102,10 +102,7 @@ func Text(w io.Writer, b Board, o Options) error {
 	if t.canceled {
 		sb.WriteString("x = canceled\n")
 	}
-	sb.WriteString(partialNote(b))
-	if len(b.Fallbacks) > 0 {
-		sb.WriteString("Stop source unavailable; showing " + strings.Join(b.Fallbacks, ", ") + ".\n")
-	}
+	sb.WriteString(footer(b))
 	_, err := io.WriteString(w, sb.String())
 	return err
 }
@@ -174,26 +171,25 @@ func colored(name, color string) string {
 	return fmt.Sprintf("\x1b[48;2;%d;%d;%dm\x1b[38;2;%sm%s\x1b[0m", r, g, bl, fg, name)
 }
 
-// partialNote says on screen that data is missing, since warnings printed
-// elsewhere can scroll away or be cleared by a redraw.
-func partialNote(b Board) string {
-	var reasons []string
-	for _, err := range b.Problems {
-		if se, ok := errors.AsType[*transit.StatusError](err); ok {
-			r := Clean(se.Host + " answered " + se.Status)
-			if !slices.Contains(reasons, r) {
-				reasons = append(reasons, r)
-			}
-		}
+// footer says on screen that data is missing and why, since warnings
+// printed elsewhere can scroll away or be cleared by a redraw.
+func footer(b Board) string {
+	var sb strings.Builder
+	if b.Partial {
+		sb.WriteString("Some data could not be loaded.\n")
 	}
-	switch {
-	case len(reasons) > 0:
-	case b.Partial:
-		return "Some data could not be loaded.\n"
-	default:
-		return ""
+	if len(b.Fallbacks) > 0 {
+		sb.WriteString("Stop source unavailable; showing " + strings.Join(b.Fallbacks, ", ") + ".\n")
 	}
-	return "Some data could not be loaded: " + strings.Join(reasons, "; ") + ".\n"
+	for _, p := range problems(b.Problems) {
+		sb.WriteString(Clean(p.Sentence()) + "\n")
+	}
+	return sb.String()
+}
+
+// problems are the distinct upstream problems in errs.
+func problems(errs []error) []*transit.Problem {
+	return transit.Problems(errors.Join(errs...))
 }
 
 // Clean removes control and format characters, because text from feeds and
@@ -235,8 +231,20 @@ type jsonBoard struct {
 	At         time.Time       `json:"at"`
 	Partial    bool            `json:"partial"`
 	Fallbacks  []string        `json:"fallbacks,omitempty"`
+	Problems   []jsonProblem   `json:"problems,omitempty"`
 	Departures []jsonDeparture `json:"departures"`
 	Next       time.Time       `json:"next,omitzero"`
+}
+
+// jsonProblem is a transit.Problem as RFC 9457 problem details. Its type,
+// always "about:blank", is left out as the RFC allows.
+type jsonProblem struct {
+	Title     string `json:"title"`
+	Status    int    `json:"status"`
+	Detail    string `json:"detail,omitempty"`
+	Instance  string `json:"instance,omitempty"`
+	Hint      string `json:"hint,omitempty"`
+	Retryable bool   `json:"retryable"`
 }
 
 type jsonLine struct {
@@ -394,6 +402,9 @@ func jsonFor(b Board) jsonBoard {
 	deps := slices.Clone(b.Departures)
 	transit.SortByTime(deps)
 	out := jsonBoard{Board: b.Name, Source: b.Source, At: b.At, Partial: b.Partial, Fallbacks: b.Fallbacks, Departures: []jsonDeparture{}, Next: b.Next}
+	for _, p := range problems(b.Problems) {
+		out.Problems = append(out.Problems, jsonProblem{Title: p.Title, Status: p.Status, Detail: p.Detail, Instance: p.Instance, Hint: p.Hint, Retryable: p.Retryable})
+	}
 	for _, d := range deps {
 		out.Departures = append(out.Departures, jsonDeparture{
 			Stop:      d.StopID,

@@ -232,7 +232,7 @@ func (p *Provider) get(ctx context.Context, path string, v any) error {
 		return errNotFound
 	case resp.StatusCode != http.StatusOK:
 		upstream.Drain(resp.Body)
-		return fmt.Errorf("%s: GET %s: %w", Name, path, &transit.StatusError{Host: resp.Request.URL.Hostname(), Status: resp.Status})
+		return fmt.Errorf("%s: GET %s: %w", Name, path, transit.NewProblem(resp))
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, maxBody)).Decode(v); err != nil {
 		return fmt.Errorf("%s: decode %s: %w", Name, path, err)
