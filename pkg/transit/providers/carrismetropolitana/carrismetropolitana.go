@@ -232,7 +232,12 @@ func (p *Provider) get(ctx context.Context, path string, v any) error {
 		return errNotFound
 	case resp.StatusCode != http.StatusOK:
 		upstream.Drain(resp.Body)
-		return fmt.Errorf("%s: GET %s: %w", Name, path, transit.NewProblem(resp))
+		prob := transit.NewProblem(resp)
+		if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+			// The API takes no key or headers, so the generic hint has nothing to check.
+			prob.Hint = ""
+		}
+		return fmt.Errorf("%s: GET %s: %w", Name, path, prob)
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, maxBody)).Decode(v); err != nil {
 		return fmt.Errorf("%s: decode %s: %w", Name, path, err)
