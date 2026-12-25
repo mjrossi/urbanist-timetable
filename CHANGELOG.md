@@ -70,6 +70,8 @@ version may break configuration.
   "To fix:" line. In the library, hints such as "check api_key" moved from
   the error text to `Problem.Hint`.
 - A warning or error for several stops names the board on every line.
+- `clock preview` shows, and with `--push` sends, the other boards when one
+  board's sources all fail. It still ends with an error naming that board.
 
 ## [0.10.0] - 2026-12-04
 

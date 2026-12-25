@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -169,11 +170,16 @@ func preview(ctx context.Context, c *cli.Command) error {
 		return err
 	}
 	instant := time.Now()
+	var failed []error
 	for i, r := range runners {
 		b := cfg.Boards[i]
 		snap, ok := r.Snapshot(ctx, instant.In(b.Location()))
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if !ok {
-			return fmt.Errorf("board %s: every source failed", b.Name)
+			failed = append(failed, fmt.Errorf("board %s: every source failed", b.Name))
+			continue
 		}
 		if err := writePreview(c.Root().Writer, b, out, snap, c.Bool("json")); err != nil {
 			return err
@@ -184,7 +190,7 @@ func preview(ctx context.Context, c *cli.Command) error {
 			}
 		}
 	}
-	return nil
+	return errors.Join(failed...)
 }
 
 // writePreview prints a board's rows, unless jsonOnly, then the payload the

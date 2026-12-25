@@ -331,13 +331,15 @@ midnight:
 
 Without `timezone`, the `TZ` environment variable applies, which in the
 image is UTC unless you set it. A board's own `timezone` overrides the
-top-level one for that board's `active_hours`, for boards from another
-city; `"Local"` there means the `TZ` zone.
+top-level one, for boards from another city; `"Local"` there means the `TZ`
+zone. The same zone is used for the time in "Next 5:42".
 
-A hidden board is not polled, and the clock skips it. In quiet hours the
-service uses no network at all, except to hide the boards at the start: each
-within one `poll_interval`, retried if the clock does not answer, until the
-app's `lifetime` has passed. `clock preview` and `stops` still work. The
+A hidden board is not polled, and the clock skips it. When quiet hours
+begin, each board is hidden within one `poll_interval`, retried if the clock
+does not answer, until the app's `lifetime` has passed. After that the
+service uses no network at all until they end. If it is started during quiet
+hours, it sends nothing, so boards still on the clock from an earlier run
+leave when their `lifetime` ends. `clock preview` and `stops` still work. The
 display stays on and shows the clock's other apps.
 
 A hidden board returns to the same place if you have arranged the rotation in
@@ -432,7 +434,8 @@ a board without `realtime_urls`.
 
 Start with `urbanist-timetable config validate`, then
 `urbanist-timetable clock preview`, which fetches every board once and
-prints its rows and payload without touching the clock. Add `--push` to
+prints its rows and payload without touching the clock, then names any whose
+sources all failed. Add `--push` to
 send them to the clock once. Run the service with
 `TIMETABLE_LOG_LEVEL=debug` to log every fetch and push.
 
@@ -444,7 +447,8 @@ that address, and that the clock runs AWTRIX NG 1.2.2 or later.
 **Nothing appears on the clock.** Look for `board hidden` in the logs; its
 `reason` says why. A board outside its `active_hours`, or any board during
 `quiet_hours`, is hidden on purpose. The image runs in UTC unless you set
-`timezone` or `TZ`, so a window like `"07:00-09:00"` may be hours off. A
+`timezone` or `TZ`, so a window like `"07:00-09:00"` may be hours off, and
+so may the time in "Next 5:42". A
 board with `no usable data; board not updated` in the logs has neither
 fresh nor recent departures: run `departures` for its stop to see the error.
 A stop whose source is often down can name a

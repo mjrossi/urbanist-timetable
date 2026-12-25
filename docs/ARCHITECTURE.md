@@ -150,7 +150,7 @@ Rules, from [CLAUDE.md](../CLAUDE.md):
   query exists: stop search and OAuth token expiry.
 - A runner takes `now` in the board's location (`timezone`, else the
   top-level `timezone`, else `TZ`). The location only affects
-  `active_hours`; departures are absolute times. `quiet_hours` always follow
+  `active_hours` and how "Next 5:42" is written; departures are absolute times. `quiet_hours` always follow
   the top-level `timezone` (`config.Config.Quiet`).
 - Minutes are computed from absolute times at render time, so cached data
   stays accurate between fetches.
@@ -166,7 +166,7 @@ Rules, from [CLAUDE.md](../CLAUDE.md):
 | A provider returns departures with a `*transit.PartialError` (such as one of several feeds failing) | The departures are used. The problem is logged when it starts, changes and clears, not on every poll. |
 | An upstream server answers with an HTTP error | The provider wraps a `*transit.Problem` (status, title, the URL that answered and, after a redirect, the URL first asked, both without their query, hint, retryable) in its error, from `transit.NewProblem` with its own hint where it knows better. Its RFC 9457 type is always `about:blank`: the HTTP status alone describes it, and nothing would read a type URI. For that type the RFC asks that the title be the status's phrase, so what is particular to the source goes in the detail and hint. Logs carry its fields under `problems`; the terminal tells it as a sentence under the board and in warnings, naming the host first asked too when a redirect led to another; `--json` lists it in `problems`. |
 | The service stops | Every push carries `lifetimeMs` with `lifetimeExpiry: remove`, so the app leaves the clock. |
-| Outside `active_hours`, or in `quiet_hours` | No provider calls, and in `quiet_hours` no cleanup attempts. The board is withdrawn once; on the clock the app expires at once (see "Removed boards"). A failed withdrawal is retried until the app's lifetime has passed. |
+| Outside `active_hours`, or in `quiet_hours` | No provider calls, and in `quiet_hours` no cleanup attempts. The board is withdrawn once; on the clock the app expires at once (see "Removed boards"). A failed withdrawal is retried until the app's lifetime has passed. A runner that starts then sends nothing, because it has pushed nothing to withdraw. |
 | A board is removed from the configuration | At the next start, `clockout.Cleanup` compares the configured boards with the names in the state file and calls `awtrix.Client.ForgetApps`, retrying until the clock answers: after 1 min, doubling up to 1 h. See below. |
 | The clock reboots | Pushed apps live in its RAM; the next tick pushes again. |
 | Pushing to the clock fails | Logged; the next tick retries. |
