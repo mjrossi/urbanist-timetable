@@ -46,8 +46,8 @@ func runCommand() *cli.Command {
 }
 
 // clockConfig loads the configuration for the commands that need a clock.
-func clockConfig(c *cli.Command) (*config.Config, error) {
-	cfg, err := loadConfig(c)
+func clockConfig(c *cli.Command, note func(msg string)) (*config.Config, error) {
+	cfg, err := loadConfig(c, note)
 	if err != nil {
 		return nil, err
 	}
@@ -58,11 +58,11 @@ func clockConfig(c *cli.Command) (*config.Config, error) {
 }
 
 func runBoards(ctx context.Context, c *cli.Command) error {
-	cfg, err := clockConfig(c)
+	log := newLogger(c)
+	cfg, err := clockConfig(c, func(msg string) { log.WarnContext(ctx, msg) })
 	if err != nil {
 		return err
 	}
-	log := newLogger(c)
 	clock, err := newClock(cfg)
 	if err != nil {
 		return err
@@ -142,7 +142,7 @@ func previewCommand() *cli.Command {
 }
 
 func preview(ctx context.Context, c *cli.Command) error {
-	cfg, err := clockConfig(c)
+	cfg, err := clockConfig(c, warnOn(c))
 	if err != nil {
 		return err
 	}

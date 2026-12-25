@@ -65,6 +65,11 @@ func readFile(t *testing.T, path string) string {
 	return string(b)
 }
 
+func loadFile(t *testing.T, path string) (*config.Config, error) {
+	t.Helper()
+	return config.Parse([]byte(readFile(t, path)), os.LookupEnv)
+}
+
 func TestConfigAdd(t *testing.T) {
 	type stop struct{ Board, Provider, Stop, Layout string }
 	tests := []struct {
@@ -209,7 +214,7 @@ func TestConfigAddCreatesTheFile(t *testing.T) {
 	if want := "Saved " + path + ".\nTry: urbanist-timetable departures\n"; out != want {
 		t.Errorf("output %q, want %q", out, want)
 	}
-	cfg, err := config.Load(path)
+	cfg, err := loadFile(t, path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -228,7 +233,7 @@ func TestConfigAddCreatesTheFile(t *testing.T) {
 	if _, err := run("--system", "bart", "--stop", "MONT", "--name", "work"); err != nil {
 		t.Fatal(err)
 	}
-	if cfg, err := config.Load(path); err != nil || len(cfg.Boards) != 2 || cfg.Boards[1].Name != "work" || len(cfg.Providers) != 1 {
+	if cfg, err := loadFile(t, path); err != nil || len(cfg.Boards) != 2 || cfg.Boards[1].Name != "work" || len(cfg.Providers) != 1 {
 		t.Errorf("after a second add: %+v, %v", cfg, err)
 	}
 
@@ -283,7 +288,7 @@ func TestConfigAddFromADirectorySystem(t *testing.T) {
 		}
 	}
 	t.Setenv("CALTRAIN_API_KEY", "k")
-	if _, err := config.Load(path); err != nil {
+	if _, err := loadFile(t, path); err != nil {
 		t.Errorf("written config does not load: %v", err)
 	}
 }
@@ -311,7 +316,7 @@ func TestConfigAddToAnEmptyFile(t *testing.T) {
 	if out, err := runAdd(t, path, "--system", "bart", "--stop", "MONT"); err != nil || !strings.HasPrefix(out, "Added board bart-mont") {
 		t.Errorf("out %q, err %v", out, err)
 	}
-	if _, err := config.Load(path); err != nil {
+	if _, err := loadFile(t, path); err != nil {
 		t.Error(err)
 	}
 }
@@ -471,7 +476,7 @@ func TestConfigAddWithoutAnAnswer(t *testing.T) {
 	if err != nil || !strings.Contains(errOut.String(), "warning: could not check stop EMBR") {
 		t.Errorf("err %v, stderr %q", err, errOut.String())
 	}
-	if _, err := config.Load(path); err != nil {
+	if _, err := loadFile(t, path); err != nil {
 		t.Error(err)
 	}
 }

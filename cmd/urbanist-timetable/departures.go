@@ -230,7 +230,7 @@ func adHocQuery(c *cli.Command, source string, p transit.Provider, stops []strin
 // one named.
 func boardsQuery(c *cli.Command, args []string) (query, error) {
 	path := c.String("config")
-	cfg, err := loadConfig(c)
+	cfg, err := loadConfig(c, warnOn(c))
 	var noConfig *noConfigError
 	switch {
 	case errors.As(err, &noConfig):

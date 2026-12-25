@@ -16,7 +16,14 @@ import (
 
 // File is a configuration file as written: ${NAME} references are not
 // expanded, and nothing is validated. The zero value is an empty file.
-type File struct{ cfg Config }
+type File struct {
+	cfg Config
+	old bool
+}
+
+// Old reports whether the file is in the format of v0.11 and earlier. The
+// File holds it as the new one.
+func (f *File) Old() bool { return f.old }
 
 // Read decodes the file at path. The File is never nil: with an error it
 // holds what could be decoded, so completion and suggestions work on a file
@@ -35,7 +42,12 @@ func Decode(b []byte) (*File, error) {
 	var f File
 	dec := toml.NewDecoder(bytes.NewReader(b))
 	dec.DisallowUnknownFields()
-	if err := dec.Decode(&f.cfg); err != nil {
+	if dec.Decode(&f.cfg) != nil {
+		var err error
+		if f.cfg, err = decodeLegacy(b); err == nil {
+			f.old = true
+			return &f, nil
+		}
 		var strict *toml.StrictMissingError
 		if errors.As(err, &strict) {
 			return &f, fmt.Errorf("config: %s", strict.String())
@@ -170,15 +182,6 @@ func (f *File) Config(lookup func(string) (string, bool)) (*Config, error) {
 		return nil, fmt.Errorf("config: %w", err)
 	}
 	return &c, nil
-}
-
-// Load reads, expands and validates the file at path.
-func Load(path string) (*Config, error) {
-	f, err := Read(path)
-	if err != nil {
-		return nil, err
-	}
-	return f.Config(os.LookupEnv)
 }
 
 // Parse decodes, expands and validates a file's contents.
