@@ -1,16 +1,21 @@
 package main
 
 import (
+	"archive/zip"
 	"bufio"
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"maps"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/go-cmp/cmp"
 	"github.com/urfave/cli/v3"
@@ -81,33 +86,30 @@ func TestConfigAdd(t *testing.T) {
 		blocks []string
 	}{
 		{
-			name:   "same system reuses its block",
-			args:   []string{"--system", "bart", "--stop", "MONT", "--lines", "Red-S"},
-			out:    "Added board bart-mont to PATH.\nTry: urbanist-timetable departures bart-mont\n",
-			stops:  []stop{{"bart-embr", "bart", "EMBR", ""}, {"bart-mont", "bart", "MONT", ""}},
-			blocks: []string{"bart"},
+			name:  "the same system",
+			args:  []string{"--system", "bart", "--stop", "MONT", "--lines", "Red-S"},
+			out:   "Added board bart-mont to PATH.\nTry: urbanist-timetable departures bart-mont\n",
+			stops: []stop{{"bart-embr", "bart", "EMBR", ""}, {"bart-mont", "bart", "MONT", ""}},
 		},
 		{
-			name:   "another system gets a block",
-			args:   []string{"--system", "mta-subway", "--stop", "127N", "--name", "times", "--layout", "rows"},
-			out:    "Added board times to PATH, with [providers.mta-subway].\nTry: urbanist-timetable departures times\n",
-			stops:  []stop{{"bart-embr", "bart", "EMBR", ""}, {"times", "mta-subway", "127N", "rows"}},
-			blocks: []string{"bart", "mta-subway"},
+			name:  "another verified system",
+			args:  []string{"--system", "mta-subway", "--stop", "127N", "--name", "times", "--layout", "rows"},
+			out:   "Added board times to PATH.\nTry: urbanist-timetable departures times\n",
+			stops: []stop{{"bart-embr", "bart", "EMBR", ""}, {"times", "mta-subway", "127N", "rows"}},
 		},
 		{
 			name:   "a block name in use for another system",
-			extra:  "\n[providers.mta-subway]\nsystem = \"bart\"\n",
+			extra:  "\n[providers.mta-subway]\nsystem = \"tfl\"\n",
 			args:   []string{"--system", "mta-subway", "--stop", "127N", "--layout", "departure"},
 			out:    "Added board mta-subway-127n to PATH, with [providers.mta-subway-2].\nTry: urbanist-timetable departures mta-subway-127n\n",
 			stops:  []stop{{"bart-embr", "bart", "EMBR", ""}, {"mta-subway-127n", "mta-subway-2", "127N", ""}},
-			blocks: []string{"bart", "mta-subway", "mta-subway-2"},
+			blocks: []string{"mta-subway", "mta-subway-2"},
 		},
 		{
-			name:   "a default board name in use",
-			args:   []string{"--system", "bart", "--stop", "EMBR"},
-			out:    "Added board bart-embr-2 to PATH.\nTry: urbanist-timetable departures bart-embr-2\n",
-			stops:  []stop{{"bart-embr", "bart", "EMBR", ""}, {"bart-embr-2", "bart", "EMBR", ""}},
-			blocks: []string{"bart"},
+			name:  "a default board name in use",
+			args:  []string{"--system", "bart", "--stop", "EMBR"},
+			out:   "Added board bart-embr-2 to PATH.\nTry: urbanist-timetable departures bart-embr-2\n",
+			stops: []stop{{"bart-embr", "bart", "EMBR", ""}, {"bart-embr-2", "bart", "EMBR", ""}},
 		},
 	}
 	for _, tt := range tests {
@@ -122,7 +124,7 @@ func TestConfigAdd(t *testing.T) {
 				t.Errorf("output %q, want %q", out, want)
 			}
 			after := readFile(t, path)
-			if !strings.HasPrefix(after, before) {
+			if tt.blocks == nil && !strings.HasPrefix(after, before) {
 				t.Errorf("the file was not appended to:\n%s", after)
 			}
 			cfg, err := config.Parse([]byte(after), func(string) (string, bool) { return "x", true })
@@ -233,17 +235,17 @@ func TestConfigAddCreatesTheFile(t *testing.T) {
 	if _, err := run("--system", "bart", "--stop", "MONT", "--name", "work"); err != nil {
 		t.Fatal(err)
 	}
-	if cfg, err := loadFile(t, path); err != nil || len(cfg.Boards) != 2 || cfg.Boards[1].Name != "work" || len(cfg.Providers) != 1 {
+	if cfg, err := loadFile(t, path); err != nil || len(cfg.Boards) != 2 || cfg.Boards[1].Name != "work" {
 		t.Errorf("after a second add: %+v, %v", cfg, err)
 	}
 
 	out, err = run("--system", "metro-lisboa", "--stop", "MP", "--stdout")
-	if err != nil || !strings.Contains(out, `client_id = "${METRO_LISBOA_CLIENT_ID}"`) {
+	if err != nil || !strings.HasSuffix(out, "system = \"metro-lisboa\"\nstop = \"MP\"\n") || strings.Contains(out, "[providers") {
 		t.Errorf("--stdout: %q, %v", out, err)
 	}
 
 	out, err = run("--system", "bart", "--stop", "EMBR", "--layout", "grid", "--stdout")
-	if err != nil || !strings.Contains(out, "\n[boards.clock]\nlayout = \"grid\"\n") {
+	if err != nil || !strings.Contains(out, "\nclock = { layout = \"grid\" }\n") {
 		t.Errorf("--layout: %q, %v", out, err)
 	}
 
@@ -282,7 +284,7 @@ func TestConfigAddFromADirectorySystem(t *testing.T) {
 		t.Fatal(err)
 	}
 	src := string(b)
-	for _, want := range []string{"# From the Mobility Database (mdb-54).", "[providers.caltrain]\ntype = \"gtfsrt\"", "api_key=${CALTRAIN_API_KEY}", "system = \"caltrain\"", "name = \"caltrain-70011\""} {
+	for _, want := range []string{"# From the Mobility Database (mdb-54).", "[providers.caltrain]\ntype = \"gtfsrt\"", "# Get a key: https://511.org/open-data/token\n", "api_key=${CALTRAIN_API_KEY}", "system = \"caltrain\"", "name = \"caltrain-70011\""} {
 		if !strings.Contains(src, want) {
 			t.Errorf("config lacks %q:\n%s", want, src)
 		}
@@ -374,8 +376,8 @@ func TestPrompterForAnotherBoard(t *testing.T) {
 			p := withCatalog(prompter{
 				in:  bufio.NewReader(strings.NewReader(tt.input)),
 				out: &out,
-				open: func(directory.System, directory.Block) (transit.Provider, error) {
-					return fakeSource{stops: []transit.Stop{{ID: "127", Name: "Times Sq-42 St"}}}, nil
+				open: func(directory.System, directory.Block) (transit.Provider, []string, error) {
+					return fakeSource{stops: []transit.Stop{{ID: "127", Name: "Times Sq-42 St"}}}, nil, nil
 				},
 				taken:      []string{"times-sq-42-st"},
 				given:      tt.given,
@@ -493,10 +495,93 @@ func TestConfigAddWarnsWhenAFeedIsDown(t *testing.T) {
 }
 
 func TestConfigAddWithoutKeysSaysTheStopIsUnchecked(t *testing.T) {
-	t.Setenv("CTA_API_KEY", "")
-	_, stderr, err := runCLIOut(t, "[providers.demo]\n", "config", "add", "--system", "cta", "--stop", "NOPE")
-	if err != nil || !strings.Contains(stderr, "warning: could not check the stops: CTA_API_KEY not set") {
+	t.Setenv("METRO_LISBOA_CLIENT_ID", "")
+	t.Setenv("METRO_LISBOA_CLIENT_SECRET", "")
+	_, stderr, err := runCLIOut(t, "[providers.demo]\n", "config", "add", "--system", "metro-lisboa", "--stop", "NOPE")
+	if err != nil || !strings.Contains(stderr, "warning: could not check the stops: METRO_LISBOA_CLIENT_ID and METRO_LISBOA_CLIENT_SECRET not set") {
 		t.Errorf("err %v, stderr %q", err, stderr)
+	}
+}
+
+// keyedFeed makes mdb-1 a system whose live feed needs TOWN_API_KEY and
+// whose schedule does not.
+func keyedFeed(t *testing.T) {
+	t.Helper()
+	at(t, time.Date(2026, 11, 23, 13, 0, 0, 0, time.UTC))
+	t.Setenv("TIMETABLE_LOG_LEVEL", "error")
+	fakeDirectories(t)
+	var zipped bytes.Buffer
+	zw := zip.NewWriter(&zipped)
+	for name, text := range map[string]string{
+		"agency.txt":     "agency_id,agency_name,agency_url,agency_timezone\nt,Town,https://town.example,UTC\n",
+		"routes.txt":     "route_id,route_short_name,route_type\nr,9,3\n",
+		"stops.txt":      "stop_id,stop_name,stop_lat,stop_lon\n235,Town Hall,1,1\n236,Harbor,1,1.1\n",
+		"calendar.txt":   "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\nall,1,1,1,1,1,1,1,20260101,20271231\n",
+		"trips.txt":      "route_id,service_id,trip_id,trip_headsign\nr,all,t1,Harbor\n",
+		"stop_times.txt": "trip_id,arrival_time,departure_time,stop_id,stop_sequence\nt1,13:30:00,13:30:00,235,1\nt1,13:40:00,13:40:00,236,2\n",
+	} {
+		f, err := zw.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = io.WriteString(f, text)
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/gtfs.zip" {
+			t.Errorf("asked for %s without its key", r.URL.Path)
+		}
+		_, _ = w.Write(zipped.Bytes())
+	}))
+	t.Cleanup(srv.Close)
+	csv := "id,data_type,entity_type,provider,static_reference,urls.direct_download,urls.authentication_type,urls.authentication_info,urls.api_key_parameter_name,status\n" +
+		"mdb-1,gtfs,,Town,," + srv.URL + "/gtfs.zip,0,,,active\n" +
+		"mdb-2,gtfs_rt,tu,Town,mdb-1," + srv.URL + "/realtime.pb,1,https://town.example/key,key,active\n"
+	list := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, csv) }))
+	t.Cleanup(list.Close)
+	directoryURLs.mobilityDB = list.URL
+	t.Setenv("TOWN_API_KEY", "")
+}
+
+func TestConfigAddWithoutAKeyChecksTheSchedule(t *testing.T) {
+	keyedFeed(t)
+	_, _, err := runCLIOut(t, "", "config", "add", "--system", "mdb-1", "--stop", "999")
+	if !errors.Is(err, transit.ErrUnknownStop) {
+		t.Errorf("err = %v, want stop 999 refused", err)
+	}
+	out, stderr, err := runCLIOut(t, "", "config", "add", "--system", "mdb-1", "--stop", "235")
+	if err != nil || !strings.Contains(stderr, "note: checked against the schedule only, as TOWN_API_KEY is not set") || !strings.Contains(out, "Set TOWN_API_KEY in the environment, then try: ") {
+		t.Errorf("err %v, stdout %q, stderr %q", err, out, stderr)
+	}
+}
+
+// A verified system gets no section, so nothing in the file names its key.
+func TestConfigAddNamesAVerifiedSystemsKey(t *testing.T) {
+	t.Setenv("CTA_API_KEY", "")
+	out, _, err := runCLIOut(t, "", "config", "add", "--system", "cta", "--stop", "40380")
+	if err != nil || !strings.Contains(out, "Set CTA_API_KEY in the environment, then try: ") || !strings.Contains(out, "\nGet a key at https://www.transitchicago.com/") || strings.Contains(out, "[providers") {
+		t.Errorf("err %v, output %q", err, out)
+	}
+	t.Setenv("TFL_APP_KEY", "")
+	out, _, err = runCLIOut(t, "", "config", "add", "--system", "tfl", "--stop", "940GZZLUKSX")
+	if err != nil || !strings.Contains(out, "Optional: TFL_APP_KEY in the environment.\n") {
+		t.Errorf("err %v, output %q", err, out)
+	}
+}
+
+func TestConfigAddRefusesTheOldFormat(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	if err := os.WriteFile(path, []byte(oldConfig), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := runAdd(t, path, "--system", "bart", "--stop", "MONT")
+	if !errors.Is(err, configedit.ErrOldFormat) || !strings.Contains(hint(err), "config tidy") {
+		t.Errorf("err = %v, hint %q", err, hint(err))
+	}
+	if readFile(t, path) != oldConfig {
+		t.Error("the file changed")
 	}
 }
 

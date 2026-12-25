@@ -149,3 +149,23 @@ func unset(t *testing.T, name string) {
 		t.Fatal(err)
 	}
 }
+
+func TestOpenSchedule(t *testing.T) {
+	keyed := map[string]any{"static_url": "https://town.example/gtfs.zip", "realtime_urls": []any{"https://town.example/rt?key=${TOWN_API_KEY}"}}
+	for name, tt := range map[string]struct {
+		block directory.Block
+		want  bool
+	}{
+		"a verified system":            {directory.Block{System: "cta"}, true},
+		"a listed one":                 {directory.Block{Type: "gtfsrt", Options: keyed}, true},
+		"not a GTFS feed":              {directory.Block{System: "metro-lisboa"}, false},
+		"no schedule":                  {directory.Block{Type: "gtfsrt", Options: map[string]any{"realtime_urls": keyed["realtime_urls"]}}, false},
+		"a schedule that needs a key":  {directory.Block{Type: "gtfsrt", Options: map[string]any{"static_url": "https://town.example/gtfs.zip?key=${TOWN_API_KEY}"}}, false},
+		"another type with an address": {directory.Block{Type: "transitland", Options: keyed}, false},
+	} {
+		p, err := Opener{}.OpenSchedule(tt.block)
+		if err != nil || (p != nil) != tt.want {
+			t.Errorf("%s: %v, %v; want one: %v", name, p, err, tt.want)
+		}
+	}
+}

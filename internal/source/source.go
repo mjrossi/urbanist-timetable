@@ -93,6 +93,20 @@ func (o Opener) OpenSystem(ctx context.Context, file *config.File, id string, b 
 	return o.Open(ctx, &config.File{}, id)
 }
 
+// OpenSchedule opens only the schedule of b, a system whose keys are not
+// set. It returns nil when b has none, or none that opens without a key.
+func (o Opener) OpenSchedule(b directory.Block) (transit.Provider, error) {
+	typ, from := b.Type, b.Options
+	if sys, ok := catalog.Get(b.System); ok {
+		typ, from = sys.Provider, sys.Options
+	}
+	static, _ := from["static_url"].(string)
+	if typ != "gtfsrt" || static == "" || strings.Contains(static, "${") {
+		return nil, nil
+	}
+	return providers.Open("schedule", map[string]any{"type": typ, "static_url": static}, o.Options...)
+}
+
 // OpenBlocks builds every provider block once, so boards that share a
 // provider share its caches and connections.
 func (o Opener) OpenBlocks(blocks map[string]map[string]any) (map[string]transit.Provider, error) {

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -19,6 +20,7 @@ import (
 	"github.com/mjrossi/urbanist-timetable/internal/fetch"
 	"github.com/mjrossi/urbanist-timetable/internal/recent"
 	"github.com/mjrossi/urbanist-timetable/internal/render"
+	"github.com/mjrossi/urbanist-timetable/internal/source"
 	"github.com/mjrossi/urbanist-timetable/internal/termout"
 	"github.com/mjrossi/urbanist-timetable/pkg/awtrix"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit"
@@ -33,10 +35,10 @@ func addCommand() *cli.Command {
 			"arguments; --lines, --name and --layout answer their questions. With\n" +
 			"--system or --stop, or when input is not a terminal, --system and\n" +
 			"--stop are required.\n\n" +
-			"The board goes at the end of the --config file, after a [providers]\n" +
-			"block when the file has none for the system. Comments and everything\n" +
-			"else in the file are kept. When the file sets a [clock], also asks for\n" +
-			"the board's layout there.\n\n" +
+			"The board goes at the end of the --config file. A system that is not\n" +
+			"verified also gets a [providers] section, before the boards. Comments and\n" +
+			"everything else in the file are kept. When the file has a clock's address,\n" +
+			"also asks for the board's layout there.\n\n" +
 			"   urbanist-timetable config add\n" +
 			"   urbanist-timetable config add --system bart --stop MONT --name work\n" +
 			"   urbanist-timetable config add --system tfl --stop 940GZZLUKSX --layout rows",
@@ -81,11 +83,7 @@ func addConfig(ctx context.Context, c *cli.Command) error {
 		return fmt.Errorf("config add: %w", err)
 	}
 
-	// A block already in the file is taken to be set up.
-	var missing []string
-	if added != "" {
-		missing = missingVars(a.System)
-	}
+	missing := missingFor(existing, a.System, a.Block)
 	w := c.Root().Writer
 	if c.Bool("stdout") {
 		if _, err := io.WriteString(w, src); err != nil {
@@ -114,6 +112,9 @@ func addConfig(ctx context.Context, c *cli.Command) error {
 		return fmt.Errorf("config add: %w", err)
 	}
 	fmt.Fprintln(w, saved+".")
+	if vars := unsetOptional(a.Block); len(vars) > 0 && added == "" {
+		fmt.Fprintf(w, "Optional: %s in the environment.\n", strings.Join(vars, " and "))
+	}
 	printTry(w, a.System, missing, try)
 	return nil
 }
@@ -130,6 +131,9 @@ func readForAdding(c *cli.Command, path string) (src string, exists bool, err er
 	}
 	if err != nil {
 		return "", false, fmt.Errorf("config add: %w", err)
+	}
+	if file, err := config.Decode(b); err == nil && file.Old() {
+		return "", false, fmt.Errorf("%s: %w", path, configedit.ErrOldFormat)
 	}
 	if err := configedit.Check(string(b)); err != nil {
 		return "", false, fmt.Errorf("fix %s first: %w", path, err)
@@ -149,8 +153,14 @@ func printTry(w io.Writer, sys directory.System, missing []string, try string) {
 // printKeyHint says which variables to set and where to get a key.
 func printKeyHint(w io.Writer, sys directory.System, missing []string, then string) {
 	fmt.Fprintf(w, "Set %s in the environment%s\n", strings.Join(missing, " and "), then)
-	if sys.KeyInfo != "" {
-		fmt.Fprintf(w, "Get a key at %s\n", termout.Clean(sys.KeyInfo))
+	printKeySource(w, sys)
+}
+
+// printKeySource says where to get a system's key. A verified system's page
+// about its data does.
+func printKeySource(w io.Writer, sys directory.System) {
+	if u := cmp.Or(sys.KeyInfo, sys.InfoURL); u != "" {
+		fmt.Fprintf(w, "Get a key at %s\n", termout.Clean(u))
 	}
 }
 
@@ -170,8 +180,8 @@ func askAnswers(ctx context.Context, c *cli.Command, existing *config.File) (con
 	p := prompter{
 		in:  bufio.NewReader(c.Root().Reader),
 		out: c.Root().ErrWriter,
-		open: func(sys directory.System, b directory.Block) (transit.Provider, error) {
-			return newOpener(c, dir).OpenSystem(ctx, existing, sys.ID, b)
+		open: func(sys directory.System, b directory.Block) (transit.Provider, []string, error) {
+			return openNew(ctx, newOpener(c, dir), existing, sys, b)
 		},
 		find: func(ctx context.Context, words string) (directory.Results, error) {
 			res, err := dir.Search(ctx, words)
@@ -241,17 +251,14 @@ func answersFromFlags(ctx context.Context, c *cli.Command, dir *directory.Direct
 // such as without keys or offline, is no reason to refuse the board.
 func checkStops(ctx context.Context, c *cli.Command, dir *directory.Directory, existing *config.File, a configedit.Board) error {
 	w := c.Root().ErrWriter
-	// A block in the file brings its own keys.
-	if _, ok := existing.BlockFor(a.Block.Settings()); !ok {
-		if missing := missingVars(a.System); len(missing) > 0 {
-			warn(w, fmt.Errorf("could not check the stops: %s not set", strings.Join(missing, " and ")))
-			return nil
-		}
-	}
-	p, err := newOpener(c, dir).OpenSystem(ctx, existing, a.System.ID, a.Block)
+	p, missing, err := openNew(ctx, newOpener(c, dir), existing, a.System, a.Block)
 	if err != nil {
 		warn(w, inContext("could not check the stops", err))
 		return ctx.Err()
+	}
+	if p == nil {
+		warn(w, fmt.Errorf("could not check the stops: %s not set", strings.Join(missing, " and ")))
+		return nil
 	}
 	check, err := fetch.CheckStops(ctx, p, clock(), config.DefaultWindow, a.Stops, a.Lines)
 	if err != nil {
@@ -265,10 +272,28 @@ func checkStops(ctx context.Context, c *cli.Command, dir *directory.Directory, e
 	for _, err := range check.Unchecked {
 		warn(w, err)
 	}
+	if len(missing) > 0 && len(check.Unchecked) == 0 {
+		verb := "is"
+		if len(missing) > 1 {
+			verb = "are"
+		}
+		fmt.Fprintf(w, "note: checked against the schedule only, as %s %s not set\n", strings.Join(missing, " and "), verb)
+	}
 	if len(check.AbsentLines) > 0 {
 		noteAbsentLines(w, check.AbsentLines, check.Departures)
 	}
 	return nil
+}
+
+// openNew opens the system of a board to add. When its keys are missing, p is
+// its schedule alone, or nil if that needs a key too.
+func openNew(ctx context.Context, o source.Opener, existing *config.File, sys directory.System, b directory.Block) (p transit.Provider, missing []string, err error) {
+	if missing = missingFor(existing, sys, b); len(missing) > 0 {
+		p, err = o.OpenSchedule(b)
+		return p, missing, err
+	}
+	p, err = o.OpenSystem(ctx, existing, sys.ID, b)
+	return p, nil, err
 }
 
 // noteAbsentLines says that no departure is on the lines in absent, which is
@@ -285,7 +310,7 @@ func parseLayout(c *cli.Command, s string) (render.Layout, error) {
 }
 
 // layoutNamed reads a layout. The default, departure or empty, is empty, so
-// that no [boards.clock] is written for it.
+// that no setting is written for it.
 func layoutNamed(s string) (render.Layout, bool) {
 	switch l := render.Layout(strings.ToLower(strings.TrimSpace(s))); l {
 	case "", render.LayoutDeparture:
@@ -309,13 +334,24 @@ func chooseSystem(ctx context.Context, w io.Writer, dir *directory.Directory, id
 	return sys, b, nil
 }
 
-// missingVars lists the environment variables sys needs that are not set.
-func missingVars(sys directory.System) []string {
-	var out []string
-	for _, v := range sys.Needs {
-		if os.Getenv(v) == "" {
-			out = append(out, v)
-		}
+// missingFor lists the environment variables a board of sys needs that are
+// not set. A section in the file is taken to bring its own keys.
+func missingFor(file *config.File, sys directory.System, b directory.Block) []string {
+	if _, ok := file.BlockFor(b.Settings()); ok {
+		return nil
 	}
-	return out
+	return unset(sys.Needs)
+}
+
+// unsetOptional lists the variables b works without that are not set.
+func unsetOptional(b directory.Block) []string {
+	vars := make([]string, len(b.Optional))
+	for i, o := range b.Optional {
+		vars[i] = o.Var
+	}
+	return unset(vars)
+}
+
+func unset(vars []string) []string {
+	return slices.DeleteFunc(slices.Clone(vars), func(v string) bool { return os.Getenv(v) != "" })
 }

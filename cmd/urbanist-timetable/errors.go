@@ -217,6 +217,8 @@ func hint(err error) string {
 		return fmt.Sprintf("run `%s --help`", usage.command)
 	case errors.As(err, &noConfig):
 		return "create one with `urbanist-timetable config add`, or see `urbanist-timetable config example`"
+	case errors.Is(err, configedit.ErrOldFormat):
+		return "convert it with `urbanist-timetable config tidy`, then try again"
 	case errors.As(err, &keys):
 		h := "see `urbanist-timetable systems " + keys.ID + "`"
 		if keys.KeyURL != "" {

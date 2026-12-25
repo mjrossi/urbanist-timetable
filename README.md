@@ -92,10 +92,10 @@ stop = "127N"
 lines = ["1", "2", "3"]
 ```
 
-Run `config add` again for another board. It goes at the end of the file,
-with a `[providers]` section when the file has none for that
-system; the rest of the file, comments included, is left as it was. When
-the file sets a `[clock]`, it also asks for the board's
+Run `config add` again for another board. It goes at the end of the file. A
+system that is not [verified](#systems) also gets a `[providers]` section with
+its feeds, before the boards. The rest of the file, comments included, is left
+as it was. When the file has a clock's address, it also asks for the board's
 [layout](docs/clock.md#layouts) there, and `--layout` sets it without asking.
 
 The clock shows the same boards, but a terminal needs no `[clock]`.

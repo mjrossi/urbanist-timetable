@@ -29,13 +29,12 @@ const maxListed = 20
 // Ctrl-D.
 var errInputEnded = errors.New("config: input ended before the answers were complete")
 
-// prompter asks for the answers at a terminal. open builds the chosen
-// system's source, find searches for systems and resolve looks one up by
+// prompter asks for the answers at a terminal. open is openNew, find searches for systems and resolve looks one up by
 // ID, so tests can give fakes.
 type prompter struct {
 	in      *bufio.Reader
 	out     io.Writer
-	open    func(sys directory.System, b directory.Block) (transit.Provider, error)
+	open    func(sys directory.System, b directory.Block) (p transit.Provider, missing []string, err error)
 	find    func(ctx context.Context, words string) (directory.Results, error)
 	resolve func(ctx context.Context, id string) (directory.System, directory.Block, error)
 	// taken lists the board names already in use.
@@ -57,14 +56,18 @@ func (p prompter) ask(ctx context.Context) (configedit.Board, error) {
 	a := p.given
 	a.System, a.Block = sys, block
 
-	var prov transit.Provider
-	if missing := missingVars(sys); len(missing) > 0 {
-		fmt.Fprintf(p.out, "\n%s needs %s. The file will read them from the environment; set them to search for stops.\n", termout.Clean(sys.ID), strings.Join(missing, " and "))
-		if sys.KeyInfo != "" {
-			fmt.Fprintf(p.out, "Get a key at %s\n", termout.Clean(sys.KeyInfo))
-		}
-	} else if prov, err = p.open(sys, block); err != nil {
+	prov, missing, err := p.open(sys, block)
+	if err != nil {
 		fmt.Fprintf(p.out, "\nCould not open %s: %s\n", termout.Clean(sys.ID), oneLine(err))
+	}
+	if len(missing) > 0 {
+		id, vars := termout.Clean(sys.ID), strings.Join(missing, " and ")
+		if prov == nil {
+			fmt.Fprintf(p.out, "\n%s needs %s, read from the environment; set them to search for stops.\n", id, vars)
+		} else {
+			fmt.Fprintf(p.out, "\n%s needs %s for live times, read from the environment. Until then, this uses its schedule.\n", id, vars)
+		}
+		printKeySource(p.out, sys)
 	}
 
 	stop, err := p.askStop(ctx, prov)

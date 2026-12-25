@@ -22,6 +22,8 @@ version may break configuration.
 
   With Docker, pull the new image first, then see "Updating from v0.11 or
   earlier" in [docs/clock.md](docs/clock.md).
+- `config add` writes the new format, and asks for `config tidy` first on a file
+  in the old one.
 - `systems ID` prints a board to paste for a verified system, which needs no
   `[providers]` section.
 
@@ -34,6 +36,10 @@ version may break configuration.
 - `config show` lists the boards and the settings for the whole file, and
   `config show BOARD` every setting the board can take, with its value or
   default and what it does. Passwords written in the file are hidden.
+- `config add` puts a new `[providers]` section after the others and before the
+  boards, with where to get its key. A verified system needs no section.
+- Without a system's key, `config add` searches and checks stops in its
+  schedule, where that needs no key.
 - `config validate` notes settings for the clock in a file without a clock
   address, and `[providers]` sections that no board uses.
 - A `[providers]` section with `static_url` or `realtime_urls` needs no
