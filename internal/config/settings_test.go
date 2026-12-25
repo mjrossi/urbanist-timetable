@@ -230,3 +230,97 @@ func TestFileUnusedWithoutSections(t *testing.T) {
 		t.Errorf("Unused() = %q, %q", clockOnly, sections)
 	}
 }
+
+func TestSettingParse(t *testing.T) {
+	tests := []struct {
+		key, answer, want string
+	}{
+		{"clock.empty_text", "Nothing now", `"Nothing now"`},
+		{"clock.empty_text", `"Nothing now"`, `"Nothing now"`},
+		{"clock.empty_text", `say "hi"`, `"say \"hi\""`},
+		{"clock.layout", "Rows", `"rows"`},
+		{"clock.layout", `"rows"`, `"rows"`},
+		{"long_waits", "minutes", `"minutes"`},
+		{"lines", "1, 2,A", `["1", "2", "A"]`},
+		{"lines", `["1", "2"]`, `["1", "2"]`},
+		{"headsigns", `["Wakefield, 241 St"]`, `["Wakefield, 241 St"]`},
+		{"headsigns", `"Alewife, Inbound", Braintree`, `["Alewife, Inbound", "Braintree"]`},
+		{"headsigns", `'Alewife'`, `["Alewife"]`},
+		{"headsigns", `St. John's, 's-Hertogenbosch, 't Loo`, `["St. John's", "'s-Hertogenbosch", "'t Loo"]`},
+		{"clock.next_text", `'Soon'`, `"Soon"`},
+		{"clock.labels", `"Foo, Bar" = "F=B", Baz = B`, `{ Baz = "B", "Foo, Bar" = "F=B" }`},
+		{"per_row", "4", "4"},
+		{"keep_canceled", "Yes", "true"},
+		{"keep_canceled", "true", "true"},
+		{"keep_canceled", "no", ""},
+		{"window", "1h30m", `"1h30m"`},
+		{"window", `"45m"`, `"45m"`},
+		{"min_lead", "0s", ""},
+		{"clock.active_hours", "06:30-23:30", `"06:30-23:30"`},
+		{"clock.labels", "Santa Apolónia = Sta Apolónia, Reboleira=Reb", `{ Reboleira = "Reb", "Santa Apolónia" = "Sta Apolónia" }`},
+		{"clock.labels", `{ "A, B" = "AB" }`, `{ "A, B" = "AB" }`},
+	}
+	for _, tt := range tests {
+		if got, err := settingNamed(t, tt.key).Parse(tt.answer); err != nil || got != tt.want {
+			t.Errorf("%s: %q = %s, %v; want %s", tt.key, tt.answer, got, err, tt.want)
+		}
+	}
+	for key, answer := range map[string]string{
+		"directions": `"North`, "clock.next_text": `"Soon`, "fallback.lines": `"1" x, 2`,
+		"clock.layout": "columns", "per_row": "three", "keep_canceled": "perhaps", "window": "90", "clock.labels": "Alewife", "lines": `["1"`, "headsigns": " , ",
+	} {
+		if got, err := settingNamed(t, key).Parse(answer); err == nil || strings.Contains(err.Error(), "\n") {
+			t.Errorf("%s: %q = %s, %v; want an error on one line", key, answer, got, err)
+		}
+	}
+}
+
+// A setting's kind is that of its field.
+func TestSettingKinds(t *testing.T) {
+	for _, s := range config.Settings() {
+		typ := reflect.TypeFor[config.Config]()
+		switch s.Scope {
+		case config.ScopeFile:
+		case config.ScopeBoard:
+			typ = reflect.TypeFor[config.Board]()
+		case config.ScopeStop:
+			typ = reflect.TypeFor[config.Stop]()
+		}
+		for part := range strings.SplitSeq(s.Key, ".") {
+			if typ.Kind() == reflect.Pointer {
+				typ = typ.Elem()
+			}
+			for f := range typ.Fields() {
+				if f.Tag.Get("toml") == part {
+					typ = f.Type
+					break
+				}
+			}
+		}
+		want := config.KindText
+		switch {
+		case typ == reflect.TypeFor[config.Duration]():
+			want = config.KindDuration
+		case typ.Kind() == reflect.Slice:
+			want = config.KindList
+		case typ.Kind() == reflect.Map:
+			want = config.KindLabels
+		case typ.Kind() == reflect.Bool:
+			want = config.KindYesNo
+		case typ.Kind() == reflect.Int:
+			want = config.KindNumber
+		}
+		if s.Kind != want {
+			t.Errorf("%s: kind %d, want %d", s.Key, s.Kind, want)
+		}
+	}
+}
+
+func settingNamed(t *testing.T, key string) config.Setting {
+	t.Helper()
+	i := slices.IndexFunc(config.Settings(), func(s config.Setting) bool { return s.Key == key })
+	if i < 0 {
+		t.Fatalf("no setting %q", key)
+	}
+	return config.Settings()[i]
+}

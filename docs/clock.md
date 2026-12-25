@@ -106,6 +106,10 @@ it yourself:
 urbanist-timetable config add --system bart --stop MONT --layout grid --stdout > config.new && mv config.new config.toml
 ```
 
+`config remove BOARD --stdout` works the same way. `config edit` asks questions,
+which would end up in that output, so use the installed binary for it. A running
+container reads the changed file when it is restarted.
+
 ### 5. Check it
 
 ```bash

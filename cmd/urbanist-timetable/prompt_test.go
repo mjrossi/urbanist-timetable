@@ -316,7 +316,7 @@ func TestPrompterOffersPlatforms(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			var out bytes.Buffer
 			p := prompter{in: bufio.NewReader(strings.NewReader(tt.input)), out: &out}
-			stop, err := p.askStop(t.Context(), stationSource{})
+			stop, err := p.askStop(t.Context(), stationSource{}, "")
 			if err != nil || stop.ID != tt.want {
 				t.Errorf("stop %q, err %v, want %s; prompts:\n%s", stop.ID, err, tt.want, out.String())
 			}

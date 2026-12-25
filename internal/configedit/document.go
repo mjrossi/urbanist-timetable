@@ -27,8 +27,9 @@ type section struct {
 	pos   int
 	items []item
 	// start is where the lead begins in the text, and end the end of the
-	// last line that no blank line separates from the header.
-	start, end int
+	// last line that no blank line separates from the header. headerEnd is
+	// the end of the header's line.
+	start, headerEnd, end int
 }
 
 // item is a setting with its comments, or a comment that stands alone.
@@ -42,8 +43,9 @@ type item struct {
 	// empty for a comment.
 	line string
 	kv   keyValue
-	// start is where a comment that stands alone begins in the text.
-	start int
+	// start is where the item begins in the text, its lead included, and end
+	// the end of its last line.
+	start, end int
 }
 
 // keyValue is a setting in a section or in an inline table.
@@ -53,6 +55,9 @@ type keyValue struct {
 	// keys and value are the key and value as written.
 	keys  []string
 	value string
+	// from is where the key begins in the text, and start and stop are where
+	// value is.
+	from, start, stop int
 	// trail is the comment beside the setting.
 	trail string
 	// table holds the settings of a value that is an inline table, and
@@ -90,8 +95,9 @@ func parseSections(src string) ([]section, error) {
 		if n.Kind == unstable.Comment {
 			if k := len(pending); k > 0 && !gap {
 				pending[k-1].lead = append(pending[k-1].lead, line)
+				pending[k-1].end = last
 			} else {
-				pending = append(pending, item{gap: gap, lead: []string{line}, start: first})
+				pending = append(pending, item{gap: gap, lead: []string{line}, start: first, end: last})
 			}
 			continue
 		}
@@ -111,12 +117,12 @@ func parseSections(src string) ([]section, error) {
 		if n.Kind == unstable.KeyValue {
 			kv := newKeyValue(src, n)
 			kv.trail = trail
-			cur.items = append(cur.items, item{gap: gap, lead: lead, line: line, kv: kv})
+			cur.items = append(cur.items, item{gap: gap, lead: lead, line: line, kv: kv, start: first, end: last})
 			continue
 		}
 		key, _ := keyOf(src, n)
 		key = foldKey(key)
-		s := section{lead: lead, header: line, trail: trail, key: key, board: -1, pos: len(sections), start: first, end: last}
+		s := section{lead: lead, header: line, trail: trail, key: key, board: -1, pos: len(sections), start: first, headerEnd: last, end: last}
 		if key[0] == "boards" {
 			if len(key) == 1 {
 				boards++
@@ -150,11 +156,60 @@ func insertProvider(src, text string) (string, error) {
 			at = min(at, sections[i+1].start)
 		}
 	}
+	return insertSection(src, text, at), nil
+}
+
+// insertSection returns src with text, a section, after the line that ends
+// at, or before the line that starts there.
+func insertSection(src, text string, at int) string {
 	if strings.HasPrefix(src[at:], "\n") {
 		at++
 	}
 	eol := lineEnd(src)
-	return joinBlank(joinBlank(src[:at], text, eol), strings.TrimLeft(src[at:], "\r\n"), eol), nil
+	out := joinBlank(src[:at], text, eol)
+	if strings.HasPrefix(src[at:], eol) {
+		return out + src[at:]
+	}
+	return joinBlank(out, src[at:], eol)
+}
+
+// cutSections returns src without the sections that match, and their
+// comments.
+func cutSections(src string, match func(section) bool) (string, error) {
+	sections, err := parseSections(src)
+	if err != nil {
+		return "", err
+	}
+	for i, s := range slices.Backward(sections) {
+		if s.header == "" || !match(s) {
+			continue
+		}
+		end := s.end
+		if i+1 < len(sections) {
+			end = min(end, sections[i+1].start)
+		}
+		src = cutLines(src, s.start, end)
+	}
+	return src, nil
+}
+
+// cutLines returns src without the lines from start to stop, and without the
+// blank lines that this would leave twice or at the end.
+func cutLines(src string, start, stop int) string {
+	before, after := src[:start], strings.TrimPrefix(src[stop:], "\n")
+	eol := lineEnd(src)
+	switch {
+	case strings.TrimSpace(after) == "":
+		for strings.HasSuffix(before, eol+eol) {
+			before = strings.TrimSuffix(before, eol)
+		}
+		return before
+	case before == "" || strings.HasSuffix(before, eol+eol):
+		for strings.HasPrefix(after, eol) {
+			after = strings.TrimPrefix(after, eol)
+		}
+	}
+	return before + after
 }
 
 // lineEnd is how src ends its lines.
@@ -222,8 +277,11 @@ func newKeyValue(src string, n *unstable.Node) keyValue {
 	kv := keyValue{}
 	kv.key, kv.keys = keyOf(src, n)
 	kv.key = foldKey(kv.key)
-	start, stop := valueSpan(src, n)
-	kv.value = src[start:stop]
+	if it := n.Key(); it.Next() {
+		kv.from = int(it.Node().Raw.Offset)
+	}
+	kv.start, kv.stop = valueSpan(src, n)
+	kv.value = src[kv.start:kv.stop]
 	v := n.Value()
 	collectComments(v, &kv.inside)
 	if v.Kind == unstable.InlineTable {

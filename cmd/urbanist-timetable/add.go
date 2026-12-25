@@ -139,13 +139,19 @@ func readForAdding(c *cli.Command, path string) (src string, exists bool, err er
 	if err != nil {
 		return "", false, fmt.Errorf("config add: %w", err)
 	}
-	if file, err := config.Decode(b); err == nil && file.Old() {
-		return "", false, fmt.Errorf("%s: %w", path, configedit.ErrOldFormat)
+	return string(b), true, checkForChange(path, string(b))
+}
+
+// checkForChange fails unless src, the file at path, is valid and in the
+// format that the commands write.
+func checkForChange(path, src string) error {
+	if file, err := config.Decode([]byte(src)); err == nil && file.Old() {
+		return fmt.Errorf("%s: %w", path, configedit.ErrOldFormat)
 	}
-	if err := configedit.Check(string(b)); err != nil {
-		return "", false, fmt.Errorf("fix %s first: %w", path, err)
+	if err := configedit.Check(src); err != nil {
+		return fmt.Errorf("fix %s first: %w", path, err)
 	}
-	return string(b), true, nil
+	return nil
 }
 
 // printTry says what to run next, once the missing variables are set.
@@ -177,7 +183,7 @@ func printKeySource(w io.Writer, sys directory.System) {
 // clock.
 func askAnswers(ctx context.Context, c *cli.Command, existing *config.File) (configedit.Board, error) {
 	dir := newDirectory(c)
-	if c.IsSet("system") || c.IsSet("stop") || givesFeeds(c) || !isTerminal(c.Root().Reader) || !isTerminal(c.Root().ErrWriter) {
+	if c.IsSet("system") || c.IsSet("stop") || givesFeeds(c) || !canAsk(c) {
 		return answersFromFlags(ctx, c, dir, existing)
 	}
 	given, err := givenAnswers(c, existing.BoardNames())

@@ -224,6 +224,8 @@ func hint(err error) string {
 		return "create one with `urbanist-timetable config add`, or see `urbanist-timetable config example`"
 	case errors.Is(err, configedit.ErrOldFormat):
 		return "convert it with `urbanist-timetable config tidy`, then try again"
+	case errors.Is(err, configedit.ErrSecret):
+		return "set it as an environment variable, and write ${NAME} in its place"
 	case errors.As(err, &keys):
 		h := "see `urbanist-timetable systems " + keys.ID + "`"
 		if keys.KeyURL != "" {
@@ -299,19 +301,6 @@ func unanswered(err error) bool {
 	return errors.As(err, &dns) ||
 		errors.As(err, &op) && op.Op == "dial" ||
 		errors.As(err, &ne) && ne.Timeout()
-}
-
-// movedError explains a call that names old, once a subcommand and now the
-// command itself. usage stands in for arguments not given. It is nil for any
-// other call.
-func movedError(c *cli.Command, old, usage string) error {
-	if c.Args().First() != old {
-		return nil
-	}
-	if args := c.Args().Tail(); len(args) > 0 {
-		usage = strings.Join(args, " ")
-	}
-	return newUsageError(c, "`%s %s` is now `%s`: use `%s %s`", c.Name, old, c.Name, c.Name, usage)
 }
 
 // onUsageError replaces urfave/cli's response to a bad flag, which prints

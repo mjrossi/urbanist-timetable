@@ -18,16 +18,8 @@ import (
 func configCommand() *cli.Command {
 	return &cli.Command{
 		Name:  "config",
-		Usage: "create, check or explain the configuration file",
-		Commands: []*cli.Command{addCommand(), showCommand(), tidyCommand(), {
-			// Its flags are not parsed, so any old call gets the explanation.
-			Name:            "init",
-			Hidden:          true,
-			SkipFlagParsing: true,
-			Action: func(_ context.Context, c *cli.Command) error {
-				return &usageError{msg: "`config init` is now `config add`, which creates the file when there is none", command: c.Root().Name + " config add"}
-			},
-		}, {
+		Usage: "create, change, check or explain the configuration file",
+		Commands: []*cli.Command{addCommand(), showCommand(), editCommand(), removeCommand(), tidyCommand(), {
 			Name:  "example",
 			Usage: "print an example configuration that explains every setting",
 			Action: func(_ context.Context, c *cli.Command) error {

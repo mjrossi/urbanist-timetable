@@ -82,24 +82,9 @@ func TestMistakesGetAHint(t *testing.T) {
 			args: []string{"config", "ad"}, wantErr: `did you mean "add"?`,
 			wantHint: "run `urbanist-timetable config --help`",
 		},
-		"agencies search": {
-			args: []string{"agencies", "search", "new", "york"}, wantErr: "`agencies search` is now `agencies`: use `agencies new york`",
-			wantHint: "run `urbanist-timetable agencies --help`",
-		},
-		"agencies search without words": {
-			args: []string{"agencies", "search"}, wantErr: "use `agencies <agency or city>`",
-		},
-		"stops search": {
-			args: []string{"stops", "search", "bart", "embr"}, wantErr: "`stops search` is now `stops`: use `stops bart embr`",
-		},
-		"systems show": {
-			args: []string{"systems", "show", "bart"}, wantErr: "`systems show` is now `systems`: use `systems bart`",
-		},
 		"config init": {
-			args: []string{"config", "init"}, wantErr: "`config init` is now `config add`",
-		},
-		"config init with flags": {
-			args: []string{"config", "init", "--system", "bart", "--force"}, wantErr: "`config init` is now `config add`",
+			args: []string{"config", "init"}, wantErr: `unknown command "init"`,
+			wantHint: "run `urbanist-timetable config --help`",
 		},
 		"bad flag value": {
 			args: []string{"departures", "--window", "1x", "demo", "s1"}, wantErr: `invalid value "1x" for --window:`,

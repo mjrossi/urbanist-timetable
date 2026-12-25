@@ -109,6 +109,68 @@ func Append(old string, b Board) (src, added string, err error) {
 	return src, added, nil
 }
 
+// RemoveBoard returns the file src without the board called name. unused lists
+// the [providers] sections that only this board used, which go too when
+// sections is set. The other text stays as it is.
+func RemoveBoard(src, name string, sections bool) (out string, unused []string, err error) {
+	file, err := config.Decode([]byte(src))
+	if err != nil {
+		return "", nil, err
+	}
+	if file.Old() {
+		return "", nil, ErrOldFormat
+	}
+	board := -1
+	n := 0
+	for i, b := range file.Boards() {
+		if b.Name == name {
+			board = i
+			n++
+		}
+	}
+	switch {
+	case n == 0:
+		return "", nil, fmt.Errorf("no board named %q", name)
+	case n > 1:
+		return "", nil, fmt.Errorf("%d boards are named %q: rename one in the file first", n, name)
+	}
+	want := file.Without(board)
+	_, before := file.Unused()
+	_, after := want.Unused()
+	for _, s := range after {
+		if !slices.Contains(before, s) {
+			unused = append(unused, s)
+		}
+	}
+	if sections {
+		want = file.Without(board, unused...)
+	}
+	out, err = cutSections(src, func(s section) bool {
+		return s.board == board && board >= 0 ||
+			sections && len(s.key) > 1 && s.key[0] == "providers" && slices.Contains(unused, s.key[1])
+	})
+	if err != nil {
+		return "", nil, err
+	}
+	got, err := config.Decode([]byte(out))
+	if err != nil {
+		return "", nil, fmt.Errorf("removing the board would make an invalid file: %w", err)
+	}
+	if len(got.Boards()) != len(want.Boards()) {
+		return "", nil, errors.New("the file has its boards on one line: write them as [[boards]] first")
+	}
+	if err := SameMeaning(want, got); err != nil {
+		return "", nil, fmt.Errorf("the file without the board would not be right: %w", err)
+	}
+	for _, s := range unused {
+		// SameMeaning takes a section that says nothing new for none.
+		if _, left := got.Blocks()[s]; left && sections {
+			return "", nil, fmt.Errorf("providers.%s is not written as a section of its own: remove it in the file", s)
+		}
+	}
+	return out, unused, nil
+}
+
 // sameText is SameMeaning for the text of two files.
 func sameText(a, b string) error {
 	fa, err := config.Decode([]byte(a))

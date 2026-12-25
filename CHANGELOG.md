@@ -24,6 +24,9 @@ version may break configuration.
   earlier" in [docs/clock.md](docs/clock.md).
 - `config add` writes the new format, and asks for `config tidy` first on a file
   in the old one.
+- The commands that v0.11 renamed are no longer explained: `agencies search`,
+  `stops search`, `systems show` and `config init`. "search" and "show" are now
+  read as words to search for and as an ID.
 - `systems ID` prints a board to paste for a verified system, which needs no
   `[providers]` section.
 
@@ -36,6 +39,12 @@ version may break configuration.
 - `config show` lists the boards and the settings for the whole file, and
   `config show BOARD` every setting the board can take, with its value or
   default and what it does. Passwords written in the file are hidden.
+- `config edit [BOARD]` changes settings by question: it lists them as `show`
+  does, checks each answer, searches for stops as `add` does, and saves once at
+  the end, after showing the difference. The rest of the file stays as it is.
+- `config remove BOARD` takes a board out, after showing what goes, and offers to
+  remove a `[providers]` section that no other board uses. The rest of the file
+  stays as it is.
 - `config add` puts a new `[providers]` section after the others and before the
   boards, with where to get its key. A verified system needs no section.
 - `config add --static URL --realtime URL` adds an agency that no search finds,
