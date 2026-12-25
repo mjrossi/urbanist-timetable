@@ -161,3 +161,16 @@ api_key = "${TRANSITLAND_API_KEY}"
 		})
 	}
 }
+
+func TestBlockForLiveTimesAlone(t *testing.T) {
+	f := decode(t, "[providers.city]\nrealtime_urls = [\"https://city.example/a\"]\n")
+	for url, want := range map[string]bool{"https://city.example/a": true, "https://city.example/b": false} {
+		if _, found := f.BlockFor(map[string]any{"realtime_urls": []any{url}}); found != want {
+			t.Errorf("%s: found %v, want %v", url, found, want)
+		}
+	}
+	// With a schedule as well, it is not the same source.
+	if _, found := f.BlockFor(map[string]any{"static_url": "https://city.example/z", "realtime_urls": []any{"https://city.example/a"}}); found {
+		t.Error("found a block that lacks the schedule")
+	}
+}

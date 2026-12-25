@@ -42,7 +42,6 @@ const caltrainSection = `# Caltrain, California
 # From the Mobility Database (mdb-54).
 # Get a key: https://511.org/open-data/token
 [providers.caltrain]
-type = "gtfsrt"
 static_url = "https://city.example/gtfs.zip"
 realtime_urls = ["https://city.example/trips?api_key=${CALTRAIN_API_KEY}"]
 `
@@ -150,6 +149,27 @@ func TestAppendKeepsMixedLineEndings(t *testing.T) {
 	got, _, err := Append(old, caltrain())
 	if err != nil || !strings.HasSuffix(got, "\r\n\r\n"+strings.ReplaceAll(caltrainBoard, "\n", "\r\n")) || !strings.Contains(got, old) {
 		t.Errorf("err %v, file %q", err, got)
+	}
+}
+
+// A system given by its addresses has no name but its section's.
+func TestAppendFromFeeds(t *testing.T) {
+	sys, block, err := directory.FromFeeds(directory.Feeds{Name: "town", Static: "https://town.example/gtfs.zip", KeyHeader: "X-Api-Key", KeyVar: "TOWN_KEY"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _, err := Append("", Board{System: sys, Block: block, Name: "home", Stops: []transit.Stop{{ID: "S"}}})
+	want := `[providers.town]
+static_url = "https://town.example/gtfs.zip"
+headers = { X-Api-Key = "${TOWN_KEY}" }
+
+[[boards]]
+name = "home"
+system = "town"
+stop = "S"
+`
+	if diff := cmp.Diff(want, got); err != nil || diff != "" {
+		t.Errorf("err %v, file (-want +got):\n%s", err, diff)
 	}
 }
 

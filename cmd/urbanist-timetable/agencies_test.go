@@ -73,7 +73,7 @@ func TestSystemsShowDirectory(t *testing.T) {
 		t.Fatalf("not TOML: %v\n%s", err, out)
 	}
 	block := cfg.Providers["mdb-54"]
-	if block["type"] != "gtfsrt" || !strings.Contains(out, "${CALTRAIN_API_KEY}") || !strings.Contains(out, "# Needs CALTRAIN_API_KEY") {
+	if block["static_url"] == nil || !strings.Contains(out, "${CALTRAIN_API_KEY}") || !strings.Contains(out, "# Needs CALTRAIN_API_KEY") {
 		t.Errorf("block:\n%s", out)
 	}
 }

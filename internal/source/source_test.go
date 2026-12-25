@@ -82,7 +82,7 @@ func TestOpenSystem(t *testing.T) {
 		{"a block for the system", "[providers.home]\nsystem = \"bart\"\napi_key = \"${UNSET_FOR_OPEN_SYSTEM}\"\n", "providers.home"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := Opener{}.OpenSystem(t.Context(), decode(t, tt.file), "bart", b)
+			_, err := Opener{}.OpenSystem(t.Context(), decode(t, tt.file), directory.System{ID: "bart"}, b)
 			if tt.err == "" && err != nil || tt.err != "" && (err == nil || !strings.Contains(err.Error(), tt.err)) {
 				t.Errorf("error %v, want %q", err, tt.err)
 			}
@@ -167,5 +167,22 @@ func TestOpenSchedule(t *testing.T) {
 		if err != nil || (p != nil) != tt.want {
 			t.Errorf("%s: %v, %v; want one: %v", name, p, err, tt.want)
 		}
+	}
+}
+
+// A system given by its addresses can have the name of another.
+func TestOpenSystemGivenByItsFeeds(t *testing.T) {
+	sys, b, err := directory.FromFeeds(directory.Feeds{Name: "bart", Static: "https://town.example/gtfs.zip", Realtime: []string{"https://town.example/rt"}, KeyParam: "key", KeyVar: "TOWN_API_KEY"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	unset(t, "TOWN_API_KEY")
+	var missing *MissingKeysError
+	if _, err := (Opener{}).OpenSystem(t.Context(), &config.File{}, sys, b); !errors.As(err, &missing) || !slices.Equal(missing.Vars, []string{"TOWN_API_KEY"}) {
+		t.Errorf("without its key: %v", err)
+	}
+	t.Setenv("TOWN_API_KEY", "k")
+	if p, err := (Opener{}).OpenSystem(t.Context(), &config.File{}, sys, b); err != nil || p == nil {
+		t.Errorf("with its key: %v", err)
 	}
 }

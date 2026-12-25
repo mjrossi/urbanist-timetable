@@ -284,7 +284,7 @@ func TestConfigAddFromADirectorySystem(t *testing.T) {
 		t.Fatal(err)
 	}
 	src := string(b)
-	for _, want := range []string{"# From the Mobility Database (mdb-54).", "[providers.caltrain]\ntype = \"gtfsrt\"", "# Get a key: https://511.org/open-data/token\n", "api_key=${CALTRAIN_API_KEY}", "system = \"caltrain\"", "name = \"caltrain-70011\""} {
+	for _, want := range []string{"# From the Mobility Database (mdb-54).", "[providers.caltrain]\nstatic_url = ", "# Get a key: https://511.org/open-data/token\n", "api_key=${CALTRAIN_API_KEY}", "system = \"caltrain\"", "name = \"caltrain-70011\""} {
 		if !strings.Contains(src, want) {
 			t.Errorf("config lacks %q:\n%s", want, src)
 		}
@@ -503,13 +503,13 @@ func TestConfigAddWithoutKeysSaysTheStopIsUnchecked(t *testing.T) {
 	}
 }
 
-// keyedFeed makes mdb-1 a system whose live feed needs TOWN_API_KEY and
-// whose schedule does not.
-func keyedFeed(t *testing.T) {
+// townServer serves a schedule of the stop 235, Town Hall, and fails the
+// test for any other request. It fixes the clock to when the schedule runs.
+func townServer(t *testing.T) *httptest.Server {
 	t.Helper()
 	at(t, time.Date(2026, 11, 23, 13, 0, 0, 0, time.UTC))
 	t.Setenv("TIMETABLE_LOG_LEVEL", "error")
-	fakeDirectories(t)
+	t.Setenv("TOWN_API_KEY", "")
 	var zipped bytes.Buffer
 	zw := zip.NewWriter(&zipped)
 	for name, text := range map[string]string{
@@ -536,13 +536,21 @@ func keyedFeed(t *testing.T) {
 		_, _ = w.Write(zipped.Bytes())
 	}))
 	t.Cleanup(srv.Close)
+	return srv
+}
+
+// keyedFeed makes mdb-1 a system whose live feed needs TOWN_API_KEY and
+// whose schedule does not.
+func keyedFeed(t *testing.T) {
+	t.Helper()
+	srv := townServer(t)
+	fakeDirectories(t)
 	csv := "id,data_type,entity_type,provider,static_reference,urls.direct_download,urls.authentication_type,urls.authentication_info,urls.api_key_parameter_name,status\n" +
 		"mdb-1,gtfs,,Town,," + srv.URL + "/gtfs.zip,0,,,active\n" +
 		"mdb-2,gtfs_rt,tu,Town,mdb-1," + srv.URL + "/realtime.pb,1,https://town.example/key,key,active\n"
 	list := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, csv) }))
 	t.Cleanup(list.Close)
 	directoryURLs.mobilityDB = list.URL
-	t.Setenv("TOWN_API_KEY", "")
 }
 
 func TestConfigAddWithoutAKeyChecksTheSchedule(t *testing.T) {

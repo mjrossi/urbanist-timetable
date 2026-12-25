@@ -36,6 +36,9 @@ const (
 	SourceCatalog     Source = "catalog"
 	SourceMobilityDB  Source = "mobilitydb"
 	SourceTransitland Source = "transitland"
+	// SourceGiven is a system described by its feeds' addresses, which no
+	// search finds.
+	SourceGiven Source = "given"
 )
 
 // Data says what departures a system gives.
@@ -112,6 +115,10 @@ func (b Block) TOML(name string) (string, error) {
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "[providers.%s]\n", tomlout.Key(name))
 	settings := b.Settings()
+	if id, typ := catalog.Identify("", b.Options); id == "" && typ == b.Type {
+		// The addresses say it is a GTFS feed.
+		delete(settings, "type")
+	}
 	keys := slices.SortedFunc(maps.Keys(settings), func(x, y string) int {
 		return cmp.Or(cmp.Compare(keyOrder(x), keyOrder(y)), strings.Compare(x, y))
 	})

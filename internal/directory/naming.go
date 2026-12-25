@@ -65,12 +65,13 @@ var companyForm = map[string]bool{
 }
 
 // keyVar names the environment variable for a system's key, from its
-// shortName. Names this tool or its catalog already use get the system's
-// ID instead, so a directory entry cannot be handed another service's key.
+// shortName. Names that no variable can have, or that this tool or its catalog
+// already use, get the system's ID instead, so a directory entry cannot be
+// handed another service's key.
 func keyVar(s System) string {
 	name := strings.ToUpper(fold.Slug(s.shortName(), '_', 0))
 	v := name + "_API_KEY"
-	if name == "" || reservedVar(v) {
+	if name == "" || !envName.MatchString(v) || reservedVar(v) {
 		v = strings.ToUpper(strings.ReplaceAll(s.ID, "-", "_")) + "_API_KEY"
 	}
 	return v

@@ -38,8 +38,14 @@ version may break configuration.
   default and what it does. Passwords written in the file are hidden.
 - `config add` puts a new `[providers]` section after the others and before the
   boards, with where to get its key. A verified system needs no section.
+- `config add --static URL --realtime URL` adds an agency that no search finds,
+  and its questions offer the same. `--key-param` or `--key-header`, with
+  `--key-var`, say how the feed takes a key. A key is never saved: an address
+  with one written in it is refused, or at a terminal, changed to read an
+  environment variable.
 - Without a system's key, `config add` searches and checks stops in its
   schedule, where that needs no key.
+- `systems ID` leaves out `type = "gtfsrt"`, which a feed's addresses imply.
 - `config validate` notes settings for the clock in a file without a clock
   address, and `[providers]` sections that no board uses.
 - A `[providers]` section with `static_url` or `realtime_urls` needs no
@@ -51,6 +57,11 @@ version may break configuration.
   `TIMETABLE_SHOW_TIMEZONE=true` names the time zone beside the time in
   `departures` even when it is yours. Earlier versions refuse a file with
   this key, so remove it before going back to one.
+
+### Fixed
+
+- An agency whose name starts with a digit, such as "511 Bay Area", gets a key
+  variable that the configuration can read.
 
 ## [0.11.0] - 2026-12-25
 

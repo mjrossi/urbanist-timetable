@@ -136,14 +136,16 @@ func systemSection(sys directory.System, block directory.Block, name string) (st
 		return "", err
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "# %s", termout.Clean(sys.Title()))
-	if sys.Place != "" {
-		fmt.Fprintf(&b, ", %s", termout.Clean(sys.Place))
+	if title := termout.Clean(sys.Title()); title != "" {
+		b.WriteString("# " + title)
+		if sys.Place != "" {
+			fmt.Fprintf(&b, ", %s", termout.Clean(sys.Place))
+		}
+		if sys.InfoURL != "" {
+			fmt.Fprintf(&b, ". More: %s", termout.Clean(sys.InfoURL))
+		}
+		b.WriteString("\n")
 	}
-	if sys.InfoURL != "" {
-		fmt.Fprintf(&b, ". More: %s", termout.Clean(sys.InfoURL))
-	}
-	b.WriteString("\n")
 	if block.Comment != "" {
 		fmt.Fprintf(&b, "# %s\n", termout.Clean(block.Comment))
 	}

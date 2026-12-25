@@ -39,11 +39,15 @@ func addCommand() *cli.Command {
 			"verified also gets a [providers] section, before the boards. Comments and\n" +
 			"everything else in the file are kept. When the file has a clock's address,\n" +
 			"also asks for the board's layout there.\n\n" +
+			"For an agency that no search finds, give its feeds with --static, --realtime\n" +
+			"or both. A key is never saved: the file names the environment variable that\n" +
+			"holds it, which --key-var gives, with --key-param or --key-header.\n\n" +
 			"   urbanist-timetable config add\n" +
 			"   urbanist-timetable config add --system bart --stop MONT --name work\n" +
-			"   urbanist-timetable config add --system tfl --stop 940GZZLUKSX --layout rows",
+			"   urbanist-timetable config add --system tfl --stop 940GZZLUKSX --layout rows\n" +
+			"   urbanist-timetable config add --static https://example.org/gtfs.zip --stop 12",
 		ShellComplete: completeFlagValues(boardFlagValues),
-		Flags: append(boardFlags(),
+		Flags: append(append(boardFlags(), feedFlags()...),
 			&cli.BoolFlag{Name: "stdout", Usage: "print the file with the board added instead of writing it"},
 		),
 		Action: addConfig,
@@ -77,6 +81,9 @@ func addConfig(ctx context.Context, c *cli.Command) error {
 	a, err := askAnswers(ctx, c, existing)
 	if err != nil {
 		return err
+	}
+	if name, ok := existing.BlockFor(a.Block.Settings()); ok && a.System.Source == directory.SourceGiven {
+		fmt.Fprintf(c.Root().ErrWriter, "note: [providers.%s] in the file already reads this feed, and stays as it is\n", termout.Clean(name))
 	}
 	src, added, err := configedit.Append(old, a)
 	if err != nil {
@@ -170,7 +177,7 @@ func printKeySource(w io.Writer, sys directory.System) {
 // clock.
 func askAnswers(ctx context.Context, c *cli.Command, existing *config.File) (configedit.Board, error) {
 	dir := newDirectory(c)
-	if c.IsSet("system") || c.IsSet("stop") || !isTerminal(c.Root().Reader) || !isTerminal(c.Root().ErrWriter) {
+	if c.IsSet("system") || c.IsSet("stop") || givesFeeds(c) || !isTerminal(c.Root().Reader) || !isTerminal(c.Root().ErrWriter) {
 		return answersFromFlags(ctx, c, dir, existing)
 	}
 	given, err := givenAnswers(c, existing.BoardNames())
@@ -191,12 +198,15 @@ func askAnswers(ctx context.Context, c *cli.Command, existing *config.File) (con
 		resolve: func(ctx context.Context, id string) (directory.System, directory.Block, error) {
 			return chooseSystem(ctx, c.Root().ErrWriter, dir, id)
 		},
+		feeds: func(f directory.Feeds) (directory.System, directory.Block, error) {
+			return chooseFeeds(ctx, c.Root().ErrWriter, dir, f)
+		},
 		taken:      existing.BoardNames(),
 		given:      given,
 		askLayouts: existing.HasClock() && !c.IsSet("layout"),
 	}
 	a, err := p.ask(ctx)
-	if err == nil {
+	if err == nil && a.System.Source != directory.SourceGiven {
 		rememberStops(c, a.System.ID, stopEntries(a.Stops))
 	}
 	return a, err
@@ -227,14 +237,25 @@ func givenAnswers(c *cli.Command, taken []string) (configedit.Board, error) {
 func answersFromFlags(ctx context.Context, c *cli.Command, dir *directory.Directory, existing *config.File) (configedit.Board, error) {
 	taken := existing.BoardNames()
 	id, stops := c.String("system"), given(c, "stop")
-	if id == "" || len(stops) == 0 {
+	switch {
+	case givesFeeds(c) && len(stops) == 0:
+		return configedit.Board{}, newUsageError(c, "give --stop with the ID of a stop in the feed; without flags, `config add` asks for the addresses and searches")
+	case givesFeeds(c):
+	case c.IsSet("key-param") || c.IsSet("key-header") || c.IsSet("key-var"):
+		return configedit.Board{}, newUsageError(c, "--key-param, --key-header and --key-var are for feeds given with --static or --realtime")
+	case id == "" || len(stops) == 0:
 		return configedit.Board{}, newUsageError(c, "give --system and --stop, such as `config add --system mta-subway --stop 127N`; find stop IDs with `stops`")
 	}
 	a, err := givenAnswers(c, taken)
 	if err != nil {
 		return configedit.Board{}, err
 	}
-	if a.System, a.Block, err = chooseSystem(ctx, c.Root().ErrWriter, dir, id); err != nil {
+	if givesFeeds(c) {
+		a.System, a.Block, err = chooseFeeds(ctx, c.Root().ErrWriter, dir, feedsFromFlags(c))
+	} else {
+		a.System, a.Block, err = chooseSystem(ctx, c.Root().ErrWriter, dir, id)
+	}
+	if err != nil {
 		return configedit.Board{}, err
 	}
 	for _, s := range dedupe(stops) {
@@ -266,6 +287,9 @@ func checkStops(ctx context.Context, c *cli.Command, dir *directory.Directory, e
 	}
 	if check.UnknownErr != nil {
 		e := &unknownStopsError{source: a.System.ID, stops: []string{check.Unknown}, err: inContext("nothing was saved", check.UnknownErr)}
+		if a.System.Source == directory.SourceGiven {
+			e.source = ""
+		}
 		e.lookUp(ctx, p)
 		return e
 	}
@@ -292,7 +316,7 @@ func openNew(ctx context.Context, o source.Opener, existing *config.File, sys di
 		p, err = o.OpenSchedule(b)
 		return p, missing, err
 	}
-	p, err = o.OpenSystem(ctx, existing, sys.ID, b)
+	p, err = o.OpenSystem(ctx, existing, sys, b)
 	return p, nil, err
 }
 
@@ -328,10 +352,23 @@ func chooseSystem(ctx context.Context, w io.Writer, dir *directory.Directory, id
 	if err != nil {
 		return sys, b, err
 	}
-	if mb := dir.LargeSchedule(ctx, sys); mb > 0 {
-		fmt.Fprintf(w, "warning: %s's schedule is %d MB, which a small machine such as a NAS may struggle to load\n", id, mb)
-	}
+	warnLarge(ctx, w, dir, sys)
 	return sys, b, nil
+}
+
+// chooseFeeds is chooseSystem for a system given by its feeds.
+func chooseFeeds(ctx context.Context, w io.Writer, dir *directory.Directory, f directory.Feeds) (directory.System, directory.Block, error) {
+	sys, b, err := directory.FromFeeds(f)
+	if err == nil {
+		warnLarge(ctx, w, dir, sys)
+	}
+	return sys, b, err
+}
+
+func warnLarge(ctx context.Context, w io.Writer, dir *directory.Directory, sys directory.System) {
+	if mb := dir.LargeSchedule(ctx, sys); mb > 0 {
+		fmt.Fprintf(w, "warning: %s's schedule is %d MB, which a small machine such as a NAS may struggle to load\n", sys.ID, mb)
+	}
 }
 
 // missingFor lists the environment variables a board of sys needs that are

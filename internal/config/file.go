@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -125,7 +126,7 @@ func sameSystem(name string, a, b map[string]any) bool {
 			return a[k] == v
 		}
 	}
-	return false
+	return a["static_url"] == nil && b["realtime_urls"] != nil && reflect.DeepEqual(a["realtime_urls"], b["realtime_urls"])
 }
 
 // HasClock reports whether the file sets a clock's address.
