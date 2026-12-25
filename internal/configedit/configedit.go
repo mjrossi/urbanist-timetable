@@ -181,9 +181,13 @@ func Create(path, src string) error {
 	return nil
 }
 
+// ErrChanged reports a file that no longer holds what was read from it.
+var ErrChanged = errors.New("the file changed since it was read")
+
 // Replace writes src to the existing file at path, following a symbolic link
-// and keeping the file's permissions.
-func Replace(path, src string) error {
+// and keeping the file's permissions. If the file no longer holds old, it
+// is left alone and the error is ErrChanged.
+func Replace(path, old, src string) error {
 	target, err := filepath.EvalSymlinks(path)
 	if err != nil {
 		return err
@@ -191,6 +195,11 @@ func Replace(path, src string) error {
 	fi, err := os.Stat(target)
 	if err != nil {
 		return err
+	}
+	if b, err := os.ReadFile(target); err != nil {
+		return err
+	} else if string(b) != old {
+		return ErrChanged
 	}
 	return atomicfile.Write(target, []byte(src), fi.Mode().Perm())
 }

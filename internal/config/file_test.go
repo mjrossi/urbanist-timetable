@@ -105,6 +105,15 @@ func TestReadGivesWhatItCan(t *testing.T) {
 	if diff := cmp.Diff([]string{"home", "work"}, f.BoardNames()); diff != "" {
 		t.Errorf("boards beside an unknown key (-want +got):\n%s", diff)
 	}
+	for _, bad := range []string{"timezone = 5\n" + fileSrc, fileSrc + "window = \"30x\"\n[[boards]]\nname = \"last\"\n"} {
+		f, err := config.Decode([]byte(bad))
+		if err == nil {
+			t.Errorf("no error for an invalid value in:\n%s", bad)
+		}
+		if names := f.BoardNames(); len(names) < 2 || names[0] != "home" || strings.Contains(bad, "last") && names[len(names)-1] != "last" || len(f.Blocks()) != 2 {
+			t.Errorf("beside an invalid value: boards %q, %d blocks", names, len(f.Blocks()))
+		}
+	}
 	if f, err := config.Decode([]byte("not toml ][")); err == nil || f.BoardNames() != nil || len(f.Blocks()) > 0 {
 		t.Errorf("broken file: %+v, %v", f, err)
 	}

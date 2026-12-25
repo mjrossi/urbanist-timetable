@@ -17,8 +17,9 @@ import (
 type File struct{ cfg Config }
 
 // Read decodes the file at path. The File is never nil: with an error it
-// holds what could be decoded, which is everything when the only mistake is
-// an unknown key, so completion and suggestions work on a file with one.
+// holds what could be decoded, so completion and suggestions work on a file
+// with a mistake in it: everything beside an unknown key, and at least the
+// names of boards and the provider blocks beside an invalid value.
 func Read(path string) (*File, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -37,6 +38,11 @@ func Decode(b []byte) (*File, error) {
 		if errors.As(err, &strict) {
 			return &f, fmt.Errorf("config: %s", strict.String())
 		}
+		// Decoding stopped at the mistake. A syntax error stops this too,
+		// and keeps what came before it.
+		if names, ok := decodeNames(b); ok {
+			f = names
+		}
 		var de *toml.DecodeError
 		if errors.As(err, &de) && len(de.Key()) > 0 {
 			return &f, fmt.Errorf("config: %s: %w", strings.Join(de.Key(), "."), err)
@@ -44,6 +50,24 @@ func Decode(b []byte) (*File, error) {
 		return &f, fmt.Errorf("config: %w", err)
 	}
 	return &f, nil
+}
+
+// decodeNames reads only the boards' names and the provider blocks.
+func decodeNames(b []byte) (File, bool) {
+	var names struct {
+		Providers map[string]map[string]any `toml:"providers"`
+		Boards    []struct {
+			Name string `toml:"name"`
+		} `toml:"boards"`
+	}
+	if err := toml.Unmarshal(b, &names); err != nil {
+		return File{}, false
+	}
+	f := File{cfg: Config{Providers: names.Providers}}
+	for _, b := range names.Boards {
+		f.cfg.Boards = append(f.cfg.Boards, Board{Name: b.Name})
+	}
+	return f, true
 }
 
 // BoardNames lists the named boards, in file order.

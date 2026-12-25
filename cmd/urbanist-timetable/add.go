@@ -96,14 +96,20 @@ func addConfig(ctx context.Context, c *cli.Command) error {
 		return nil
 	}
 
-	save, saved, try := configedit.Create, "Saved "+path, "urbanist-timetable departures"
+	saved, try := "Saved "+path, "urbanist-timetable departures"
 	if exists {
-		save, saved, try = configedit.Replace, "Added board "+a.Name+" to "+path, try+" "+a.Name
+		err = configedit.Replace(path, old, src)
+		saved, try = "Added board "+a.Name+" to "+path, try+" "+a.Name
 		if added != "" {
 			saved += ", with [providers." + added + "]"
 		}
+	} else {
+		err = configedit.Create(path, src)
 	}
-	if err := save(path, src); err != nil {
+	if errors.Is(err, configedit.ErrChanged) || errors.Is(err, fs.ErrExist) {
+		return fmt.Errorf("%s changed while the board was being added, so nothing was saved; run `config add` again", path)
+	}
+	if err != nil {
 		return fmt.Errorf("config add: %w", err)
 	}
 	fmt.Fprintln(w, saved+".")

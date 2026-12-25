@@ -16,6 +16,8 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/mjrossi/urbanist-timetable/internal/recent"
+
+	"github.com/mjrossi/urbanist-timetable/pkg/transit/catalog"
 )
 
 func TestPrintErrorPutsJoinedErrorsOnTheirOwnLines(t *testing.T) {
@@ -340,5 +342,19 @@ func TestConfigExample(t *testing.T) {
 	out, _, err := runCLIOut(t, "", "config", "example")
 	if err != nil || !strings.Contains(out, "[[boards]]") {
 		t.Errorf("err = %v, output starts %.80q", err, out)
+	}
+}
+
+func TestASystemNeedsNoConfigFile(t *testing.T) {
+	t.Setenv("TIMETABLE_CONFIG", filepath.Join(t.TempDir(), "missing.toml"))
+	t.Setenv("METRO_LISBOA_CLIENT_ID", "")
+	t.Setenv("METRO_LISBOA_CLIENT_SECRET", "")
+	cmd := newRootCommand()
+	cmd.Writer, cmd.ErrWriter = &bytes.Buffer{}, &bytes.Buffer{}
+	// The missing keys are reported before anything is requested.
+	err := cmd.Run(t.Context(), []string{"urbanist-timetable", "stops", "metro-lisboa", "x"})
+	var me *catalog.MissingOptionsError
+	if !errors.As(err, &me) {
+		t.Errorf("err = %v, want the system opened and its keys missing", err)
 	}
 }

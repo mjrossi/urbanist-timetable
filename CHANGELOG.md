@@ -27,6 +27,8 @@ version may break configuration.
   none, and replaces `config init`. To start over, as `config init --force`
   did, delete the file first. In a new file, the commented `[clock]` block
   is at the top.
+- `config add` saves nothing if the file was changed while it was asking its
+  questions, instead of overwriting the change.
 - When a server refuses or fails a request, `departures` says which one
   and what to do, below the board and in its warnings, such as
   "gtfspublic.metrarr.com refused access (403 Forbidden). Check the key

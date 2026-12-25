@@ -101,11 +101,10 @@ lines = ["1"]
 Pick a [layout](#layouts) for the board, and delete the demo boards and
 providers you do not use. [`config.example.toml`](../config.example.toml)
 documents every setting. With the binary installed,
-`urbanist-timetable config add` writes the provider and board for you, and
-starts a new file with a `[clock]` block to fill in. Once the file has a
-`[clock]`, it also asks for each new board's layout. The alias
-mounts the file read-only, so through Docker print the new file with `--stdout` and
-replace it yourself:
+`urbanist-timetable --config config.toml config add` adds the provider and
+board for you, and asks for the board's layout. The alias mounts the file
+read-only, so through Docker print the new file with `--stdout` and replace
+it yourself:
 
 ```bash
 urbanist-timetable config add --system bart --stop MONT --layout grid --stdout > config.new && mv config.new config.toml
