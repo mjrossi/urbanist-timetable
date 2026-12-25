@@ -9,12 +9,14 @@ version may break configuration.
 
 ### Added
 
-- `stops` finds "Times Sq" from "times square": common short forms in stop
-  names match the whole word, and the other way round.
+- `stops` finds "Times Sq" from "times square" and "Warschauer Str." from
+  "Warschauer Straße": the ways a word is shortened in stop names match each
+  other, "oe" finds "ö", and "and" or "&" between two streets is ignored.
 - `stops` with a station's ID, in any case, lists its platforms, which is how
   many systems tell directions apart; `config add` offers them too.
-  Stations come before other stops. In the library, `transit.Stop` has a
-  `Station` field.
+  Stations come before other stops, and one is found by its platforms' name
+  too. `stops --json` marks them with `station`, and in the library,
+  `transit.Stop` has a `Station` field.
 - `departures --json` lists each board's upstream errors in `problems`,
   as RFC 9457 problem details (`title`, `status`, `detail`, `instance`)
   with a `hint` and `retryable`, and after a redirect the URL first asked
@@ -35,11 +37,14 @@ version may break configuration.
   is at the top.
 - `config add --system --stop` checks the stop and refuses one the system
   does not know. If it cannot check, it warns and saves the board. Lines
-  that do not leave from the stop get a note.
+  that do not leave from the stop get a note, and at a terminal are asked
+  for again.
 - Clearer errors: a missing key is named by its variable, with where to get
   one; `mta` suggests `mta-subway`; a stop ID in the wrong case suggests the
   right one; and when a `--directions` filter hides everything, the note
-  lists the directions there are.
+  says where each direction goes; for `--headsigns`, it lists the final stops.
+- "No departures in the next" gives a window of two or more whole hours in
+  hours.
 - `config add` saves nothing if the file was changed while it was asking its
   questions, instead of overwriting the change.
 - When a server refuses or fails a request, `departures` says which one

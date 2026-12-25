@@ -222,7 +222,7 @@ func hint(err error) string {
 			h = fmt.Sprintf("%q is not a [providers] block in %s either; ", src.name, src.configPath)
 		}
 		if src.suggestion != "" {
-			return h + fmt.Sprintf("did you mean %q?", src.suggestion)
+			h += fmt.Sprintf("did you mean %q? If not, ", src.suggestion)
 		}
 		return h + "find your agency's system with `urbanist-timetable agencies <agency or city>`"
 	case errors.As(err, &src):

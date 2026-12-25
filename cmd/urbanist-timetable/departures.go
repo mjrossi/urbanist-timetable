@@ -51,7 +51,7 @@ func departuresCommand() *cli.Command {
 		ShellComplete: completeDepartures,
 		Flags: []cli.Flag{
 			&cli.StringSliceFlag{Name: "lines", Usage: "only these lines (IDs or short names)"},
-			&cli.StringSliceFlag{Name: "headsigns", Usage: "only destinations containing one of these"},
+			&cli.StringSliceFlag{Name: "headsigns", Usage: "only trips whose final stop contains one of these"},
 			&cli.StringSliceFlag{Name: "directions", Usage: "only these directions, as --json names them, such as Westbound; where there are none, use a platform's stop ID"},
 			&cli.DurationFlag{Name: "min-lead", Usage: "leave out departures sooner than this, such as the walk to the stop"},
 			&cli.BoolFlag{Name: "canceled", Usage: "include canceled departures, marked x"},
@@ -370,11 +370,32 @@ func noteHidden(w io.Writer, board string, r fetch.Result) {
 	fmt.Fprintf(w, "%sthe filters hid %d departures; lines here: %s", prefix, r.Hidden, strings.Join(r.HiddenLines, ", "))
 	switch {
 	case r.ByDirection && len(r.HiddenDirections) > 0:
-		fmt.Fprintf(w, "; directions here: %s", strings.Join(r.HiddenDirections, ", "))
+		ways := make([]string, len(r.HiddenDirections))
+		for i, d := range r.HiddenDirections {
+			ways[i] = termout.Clean(d.Name)
+			if len(d.Headsigns) > 0 {
+				ways[i] += " = " + someOf(d.Headsigns)
+			}
+		}
+		fmt.Fprintf(w, "; directions here: %s", strings.Join(ways, "; "))
 	case r.ByDirection:
 		fmt.Fprint(w, "; this source names no directions, so use the stop ID of one platform: `stops` lists them for a station's ID")
 	}
+	if len(r.HiddenHeadsigns) > 0 {
+		fmt.Fprintf(w, "; final stops here: %s", someOf(r.HiddenHeadsigns))
+	}
 	fmt.Fprintln(w)
+}
+
+// maxNamed caps the destinations a note lists.
+const maxNamed = 6
+
+func someOf(names []string) string {
+	s := termout.Clean(strings.Join(names[:min(len(names), maxNamed)], ", "))
+	if more := len(names) - maxNamed; more > 0 {
+		s += fmt.Sprintf(" and %d more", more)
+	}
+	return s
 }
 
 // warn prints err as one warning line.

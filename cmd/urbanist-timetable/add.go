@@ -10,6 +10,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/urfave/cli/v3"
@@ -240,7 +241,8 @@ func answersFromFlags(ctx context.Context, c *cli.Command, dir *directory.Direct
 // warns about lines that do not leave from them. What cannot be checked,
 // such as without keys or offline, is no reason to refuse the board.
 func checkStops(ctx context.Context, c *cli.Command, dir *directory.Directory, existing *config.File, a configedit.Board) error {
-	if len(missingVars(a.System)) > 0 {
+	// A block in the file brings its own keys.
+	if _, ok := existing.BlockFor(a.Block.Settings()); !ok && len(missingVars(a.System)) > 0 {
 		return nil
 	}
 	w := c.Root().ErrWriter
@@ -249,39 +251,58 @@ func checkStops(ctx context.Context, c *cli.Command, dir *directory.Directory, e
 		warn(w, inContext("could not check the stops", err))
 		return ctx.Err()
 	}
-	var seen []transit.Departure
-	for _, s := range a.Stops {
-		deps, err := p.Departures(ctx, transit.Query{StopID: s.ID, Now: clock(), Window: config.DefaultWindow})
-		var partial *transit.PartialError
-		switch {
-		case ctx.Err() != nil:
-			return ctx.Err()
-		case errors.Is(err, transit.ErrUnknownStop):
-			e := &unknownStopsError{source: a.System.ID, stops: []string{s.ID}, err: inContext("nothing was saved", err)}
+	// Asked for together, stops share one read of a schedule.
+	deps, errs := make([][]transit.Departure, len(a.Stops)), make([]error, len(a.Stops))
+	var wg sync.WaitGroup
+	for i, s := range a.Stops {
+		wg.Go(func() {
+			deps[i], errs[i] = p.Departures(ctx, transit.Query{StopID: s.ID, Now: clock(), Window: config.DefaultWindow})
+		})
+	}
+	wg.Wait()
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	for i, err := range errs {
+		if errors.Is(err, transit.ErrUnknownStop) {
+			e := &unknownStopsError{source: a.System.ID, stops: []string{a.Stops[i].ID}, err: inContext("nothing was saved", err)}
 			e.lookUp(ctx, p)
 			return e
-		case err != nil && !errors.As(err, &partial):
-			warn(w, inContext("could not check stop "+s.ID, err))
-			return nil
 		}
-		seen = append(seen, deps...)
 	}
-	noteAbsentLines(w, a.Lines, seen)
+	complete := true
+	for i, err := range errs {
+		if err != nil {
+			complete = false
+			// Departures show that the stop exists, even beside a problem.
+			if len(deps[i]) == 0 {
+				warn(w, inContext("could not check stop "+a.Stops[i].ID, err))
+			}
+		}
+	}
+	if seen := slices.Concat(deps...); complete {
+		if absent := absentLines(a.Lines, seen); len(absent) > 0 {
+			noteAbsentLines(w, absent, seen)
+		}
+	}
 	return nil
 }
 
-// noteAbsentLines names the lines that none of deps is on. They are kept: a
-// line may not run at this hour.
-func noteAbsentLines(w io.Writer, lines []string, deps []transit.Departure) {
+// absentLines lists the lines that none of deps is on, or nothing when
+// there are no departures to tell by.
+func absentLines(lines []string, deps []transit.Departure) []string {
 	if len(deps) == 0 {
-		return
+		return nil
 	}
-	absent := slices.DeleteFunc(slices.Clone(lines), func(l string) bool {
+	return slices.DeleteFunc(slices.Clone(lines), func(l string) bool {
 		return len(transit.Filter{Lines: []string{l}, KeepCanceled: true}.Apply(time.Time{}, deps)) > 0
 	})
-	if len(absent) > 0 {
-		fmt.Fprintf(w, "note: nothing on %s in the next %d minutes; lines here then: %s\n", strings.Join(absent, ", "), int(config.DefaultWindow.Minutes()), strings.Join(termout.LineNames(deps), ", "))
-	}
+}
+
+// noteAbsentLines says that no departure is on the lines in absent, which is
+// no mistake if they do not run at this hour.
+func noteAbsentLines(w io.Writer, absent []string, deps []transit.Departure) {
+	fmt.Fprintf(w, "note: nothing on %s in the next %d minutes; lines here then: %s\n", strings.Join(absent, ", "), int(config.DefaultWindow.Minutes()), strings.Join(termout.LineNames(deps), ", "))
 }
 
 func parseLayout(c *cli.Command, s string) (render.Layout, error) {

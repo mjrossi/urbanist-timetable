@@ -352,15 +352,34 @@ func (p *Provider) SearchStops(ctx context.Context, search string) ([]transit.St
 		return nil, fmt.Errorf("stop search: %w", err)
 	}
 	search = strings.TrimSpace(search)
-	if id, ok := st.stopID(search); ok {
-		return st.withPlatforms(id), nil
+	if _, ok := st.stops[search]; ok {
+		return st.withPlatforms(search), nil
+	}
+	// In another case, an ID may be meant as a word: "mont" is a BART
+	// station's ID, and part of the names of others.
+	var byID []transit.Stop
+	if i := slices.IndexFunc(st.stopIDs, func(id string) bool { return strings.EqualFold(id, search) }); i >= 0 {
+		byID = st.withPlatforms(st.stopIDs[i])
+	}
+	listed := map[string]bool{}
+	for _, s := range byID {
+		listed[s.ID] = true
 	}
 	var out []transit.Stop
 	for id, info := range st.stops {
-		if info.parent != "" && st.stops[info.parent].name != "" {
+		// A platform stands for its station, which may be named otherwise.
+		if station, ok := st.stops[info.parent]; ok && station.name != "" {
+			if !info.platform || listed[info.parent] {
+				continue
+			}
+			if transit.MatchesSearch(info.name, search) {
+				listed[info.parent] = true
+				out = append(out, station.stop(info.parent))
+			}
 			continue
 		}
-		if transit.MatchesSearch(info.name, search) {
+		if !listed[id] && transit.MatchesSearch(info.name, search) {
+			listed[id] = true
 			out = append(out, info.stop(id))
 		}
 	}
@@ -373,24 +392,11 @@ func (p *Provider) SearchStops(ctx context.Context, search string) ([]transit.St
 		}
 		return cmp.Or(strings.Compare(a.Name, b.Name), strings.Compare(a.ID, b.ID))
 	})
-	return out, nil
+	return append(byID, out...), nil
 }
 
 func (i stopInfo) stop(id string) transit.Stop {
 	return transit.Stop{ID: id, Name: i.name, Station: i.platforms > 1}
-}
-
-// stopID finds the stop ID a person typed, in any case if no ID is exactly
-// that.
-func (s *static) stopID(typed string) (string, bool) {
-	if _, ok := s.stops[typed]; ok {
-		return typed, true
-	}
-	i := slices.IndexFunc(s.stopIDs, func(id string) bool { return strings.EqualFold(id, typed) })
-	if i < 0 {
-		return "", false
-	}
-	return s.stopIDs[i], true
 }
 
 // withPlatforms is the stop with the given ID, then its platforms if it is a

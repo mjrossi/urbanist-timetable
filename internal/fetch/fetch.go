@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -46,9 +47,19 @@ type Result struct {
 	Hidden      int
 	HiddenLines []string
 	// ByDirection reports that a filter asked for directions, and
-	// HiddenDirections the ones the hidden departures had, if any.
+	// HiddenDirections the ones it could have asked for, if any.
 	ByDirection      bool
-	HiddenDirections []string
+	HiddenDirections []Direction
+	// HiddenHeadsigns are the destinations a headsign filter could have
+	// asked for.
+	HiddenHeadsigns []string
+}
+
+// Direction is a direction as its source names it, which can be a bare
+// number, and where its departures go.
+type Direction struct {
+	Name      string
+	Headsigns []string
 }
 
 // ContextError names what Err happened to, such as a board or a stop.
@@ -141,16 +152,42 @@ func (b Board) fetch(ctx context.Context, now time.Time, log *slog.Logger) Resul
 		if narrowed && hidden > 0 {
 			r.Hidden, r.HiddenLines = hidden, termout.LineNames(seen)
 			r.ByDirection = slices.ContainsFunc(shown, func(s scheduler.Source) bool { return len(s.Filter.Directions) > 0 })
-			for _, d := range seen {
-				if d.Direction != "" {
-					r.HiddenDirections = append(r.HiddenDirections, d.Direction)
-				}
-			}
-			slices.Sort(r.HiddenDirections)
-			r.HiddenDirections = slices.Compact(r.HiddenDirections)
+			r.HiddenDirections, r.HiddenHeadsigns = alternatives(now, shown, results)
 		}
 	}
 	return r
+}
+
+// alternatives lists what the direction and headsign filters of stops could
+// have asked for, among the departures their other filters keep.
+func alternatives(now time.Time, stops []scheduler.Source, results []stopResult) (directions []Direction, headsigns []string) {
+	going := map[string][]string{}
+	for i, s := range stops {
+		if f := s.Filter; len(f.Directions) > 0 {
+			f.Directions = nil
+			for _, d := range f.Apply(now, results[i].deps) {
+				if d.Direction != "" {
+					going[d.Direction] = append(going[d.Direction], d.Headsign)
+				}
+			}
+		}
+		if f := s.Filter; len(f.Headsigns) > 0 {
+			f.Headsigns = nil
+			for _, d := range f.Apply(now, results[i].deps) {
+				headsigns = append(headsigns, d.Headsign)
+			}
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(going)) {
+		directions = append(directions, Direction{Name: name, Headsigns: named(going[name])})
+	}
+	return directions, named(headsigns)
+}
+
+// named is ss without repeats or empty strings, in order.
+func named(ss []string) []string {
+	slices.Sort(ss)
+	return slices.DeleteFunc(slices.Compact(ss), func(s string) bool { return s == "" })
 }
 
 // next returns the soonest departure past the window at the stops that

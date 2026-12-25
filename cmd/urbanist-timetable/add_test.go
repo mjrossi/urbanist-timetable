@@ -474,3 +474,24 @@ func TestConfigAddWithoutAnAnswer(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+// With a feed down, an unknown stop cannot be told from a quiet one.
+func TestConfigAddWarnsWhenAFeedIsDown(t *testing.T) {
+	at(t, mtaRecorded)
+	srv := gtfsServer(t, true)
+	src := "[providers.nyc]\nsystem = \"mta-subway\"\nstatic_url = \"" + srv.URL + "/gtfs.zip\"\nrealtime_urls = [\"" + srv.URL + "/realtime.pb\"]\n"
+	_, stderr, err := runCLIOut(t, src, "--log-level", "error", "config", "add", "--system", "mta-subway", "--stop", "BOGUS", "--lines", "1")
+	if err != nil || !strings.Contains(stderr, "warning: could not check stop BOGUS") || strings.Contains(stderr, "nothing on 1") {
+		t.Errorf("err %v, stderr %q", err, stderr)
+	}
+}
+
+func TestConfigAddChecksWithTheBlocksOwnKey(t *testing.T) {
+	t.Setenv("METRO_LISBOA_CLIENT_ID", "")
+	t.Setenv("METRO_LISBOA_CLIENT_SECRET", "")
+	src := "[providers.metro]\nsystem = \"metro-lisboa\"\nclient_id = \"a\"\nclient_secret = \"b\"\n"
+	_, stderr, err := runCLIOut(t, src, "config", "add", "--system", "metro-lisboa", "--stop", "MP")
+	if err != nil || !strings.Contains(stderr, "could not check stop MP") {
+		t.Errorf("err %v, stderr %q; want the check tried", err, stderr)
+	}
+}

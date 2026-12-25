@@ -190,12 +190,17 @@ func (p prompter) askStop(ctx context.Context, prov transit.Provider) (transit.S
 		id, err := p.required(ctx, "\nStop ID (from the agency's site or app): ")
 		return transit.Stop{ID: id}, err
 	}
+	words := ""
 	for {
-		words, err := p.required(ctx, "\nSearch for your stop (name or ID): ")
-		if err != nil {
-			return transit.Stop{}, err
+		if words == "" {
+			var err error
+			if words, err = p.required(ctx, "\nSearch for your stop (name or ID): "); err != nil {
+				return transit.Stop{}, err
+			}
 		}
-		stops, err := searcher.SearchStops(ctx, words)
+		search := words
+		words = ""
+		stops, err := searcher.SearchStops(ctx, search)
 		if ctx.Err() != nil {
 			return transit.Stop{}, ctx.Err()
 		}
@@ -212,17 +217,17 @@ func (p prompter) askStop(ctx context.Context, prov transit.Provider) (transit.S
 		if len(stops) > len(shown) {
 			fmt.Fprintf(p.out, "  … and %d more; search with more words to narrow them.\n", len(stops)-len(shown))
 		}
-		stop, err := p.pickStop(ctx, "Stop [1-%d], or Enter to search again: ", stops, len(shown))
-		if err != nil {
-			return transit.Stop{}, err
-		}
+		stop, other, err := p.pickStop(ctx, "Stop [1-%d], other words to search, or Enter to start over: ", stops, len(shown))
 		switch {
+		case err != nil:
+			return transit.Stop{}, err
 		case stop.ID == "":
-			continue
-		case stop.Station && !strings.EqualFold(stop.ID, words):
+			words = other
+		case stop.Station && !strings.EqualFold(stop.ID, search):
 			return p.askPlatform(ctx, searcher, prov, stop)
+		default:
+			return stop, nil
 		}
-		return stop, nil
 	}
 }
 
@@ -237,33 +242,44 @@ func (p prompter) askPlatform(ctx context.Context, searcher transit.StopSearcher
 	if len(stops) < 2 {
 		return station, nil
 	}
-	platforms := stops[1:min(len(stops), maxListed+1)]
-	fmt.Fprintln(p.out, "\nIts platforms, for one direction only:")
-	termout.Stops(p.out, platforms, true, sharedNameLines(ctx, prov, platforms))
-	stop, err := p.pickStop(ctx, "Platform [1-%d], or Enter for the whole station: ", platforms, len(platforms))
-	if err != nil || stop.ID == "" {
-		return station, err
+	platforms := stops[1:]
+	shown := platforms[:min(len(platforms), maxListed)]
+	fmt.Fprintln(p.out, "\nIts platforms, often one per direction:")
+	termout.Stops(p.out, shown, true, sharedNameLines(ctx, prov, shown))
+	if len(platforms) > len(shown) {
+		fmt.Fprintf(p.out, "  … and %d more, which you can give by ID.\n", len(platforms)-len(shown))
 	}
-	return stop, nil
+	for {
+		stop, other, err := p.pickStop(ctx, "Platform [1-%d], or Enter for the whole station: ", platforms, len(shown))
+		switch {
+		case err != nil:
+			return transit.Stop{}, err
+		case stop.ID != "":
+			return stop, nil
+		case other == "":
+			return station, nil
+		}
+		fmt.Fprintf(p.out, "Give a number from 1 to %d, or a platform's ID.\n", len(shown))
+	}
 }
 
 // pickStop asks for one of the first shown stops by number, or any of stops
-// by ID. Another answer that is no number gives no stop.
-func (p prompter) pickStop(ctx context.Context, prompt string, stops []transit.Stop, shown int) (transit.Stop, error) {
+// by ID. An answer that is neither comes back as other, empty for Enter.
+func (p prompter) pickStop(ctx context.Context, prompt string, stops []transit.Stop, shown int) (stop transit.Stop, other string, err error) {
 	for {
 		answer, err := p.line(ctx, fmt.Sprintf(prompt, shown))
 		if err != nil {
-			return transit.Stop{}, err
+			return transit.Stop{}, "", err
 		}
 		n, isNumber := number(answer)
 		if isNumber && n >= 1 && n <= shown {
-			return stops[n-1], nil
+			return stops[n-1], "", nil
 		}
-		if i := slices.IndexFunc(stops, func(s transit.Stop) bool { return s.ID == answer }); i >= 0 {
-			return stops[i], nil
+		if i := slices.IndexFunc(stops, func(s transit.Stop) bool { return strings.EqualFold(s.ID, answer) }); i >= 0 {
+			return stops[i], "", nil
 		}
 		if !isNumber {
-			return transit.Stop{}, nil
+			return transit.Stop{}, answer, nil
 		}
 		fmt.Fprintf(p.out, "Give a number from 1 to %d.\n", shown)
 	}
@@ -281,18 +297,26 @@ func (p prompter) askLines(ctx context.Context, prov transit.Provider, stop stri
 			fmt.Fprintf(p.out, "Lines in the next %d minutes: %s.\n", int(config.DefaultWindow.Minutes()), strings.Join(names, ", "))
 		}
 	}
-	answer, err := p.line(ctx, "Only some lines? Comma-separated, or Enter for all: ")
-	if err != nil {
-		return nil, err
-	}
+	prompt := "Only some lines? Comma-separated, or Enter for all: "
 	var lines []string
-	for l := range strings.SplitSeq(answer, ",") {
-		if l = strings.TrimSpace(l); l != "" {
-			lines = append(lines, l)
+	for {
+		answer, err := p.line(ctx, prompt)
+		if err != nil || answer == "" {
+			return lines, err
 		}
+		lines = nil
+		for l := range strings.SplitSeq(answer, ",") {
+			if l = strings.TrimSpace(l); l != "" {
+				lines = append(lines, l)
+			}
+		}
+		absent := absentLines(lines, deps)
+		if len(absent) == 0 {
+			return lines, nil
+		}
+		noteAbsentLines(p.out, absent, deps)
+		prompt = "Lines again, or Enter to keep " + strings.Join(lines, ", ") + ": "
 	}
-	noteAbsentLines(p.out, lines, deps)
-	return lines, nil
 }
 
 func (p prompter) askBoard(ctx context.Context, suggested string) (string, error) {

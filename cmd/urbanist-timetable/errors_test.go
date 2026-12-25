@@ -54,6 +54,8 @@ func TestClosest(t *testing.T) {
 		"sytems":     "systems",
 		"Clock":      "clock",
 		"weather":    "",
+		"depart":     "departures",
+		"st":         "",
 		"":           "",
 	}
 	for in, want := range tests {
@@ -126,7 +128,7 @@ func TestMistakesGetAHint(t *testing.T) {
 		},
 		"start of a system": {
 			args: []string{"departures", "mta", "127N"}, wantErr: `unknown system "mta"`,
-			wantHint: `did you mean "mta-subway"?`,
+			wantHint: "did you mean \"mta-subway\"? If not, find your agency's system with `urbanist-timetable agencies",
 		},
 		"source that needs settings": {
 			args: []string{"departures", "transitland", "s1"}, wantErr: "api_key is required",
@@ -389,7 +391,7 @@ func TestUnknownStopHints(t *testing.T) {
 		}
 	}
 	_, stderr, err := runCLIOut(t, src, "departures", "nyc", "235", "--directions", "uptown")
-	if err != nil || !strings.Contains(stderr, "directions here: ") && !strings.Contains(stderr, "names no directions") {
+	if err != nil || !strings.Contains(stderr, "names no directions") {
 		t.Errorf("directions: %q, %v", stderr, err)
 	}
 }

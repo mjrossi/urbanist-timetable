@@ -68,7 +68,7 @@ func writeStops(ctx context.Context, c *cli.Command, source, search string, p tr
 	if isTerminal(w) {
 		fmt.Fprintf(c.Root().ErrWriter, "\nnext: urbanist-timetable departures %s <ID>\n", source)
 		if i := slices.IndexFunc(stops, func(s transit.Stop) bool { return s.Station }); i >= 0 && !strings.EqualFold(stops[i].ID, search) {
-			fmt.Fprintf(c.Root().ErrWriter, "one direction only: urbanist-timetable stops %s %s lists that station's platforms\n", source, stops[i].ID)
+			fmt.Fprintf(c.Root().ErrWriter, "for one direction: urbanist-timetable stops %s %s lists that station's platforms, often one each way\n", source, stops[i].ID)
 		}
 	}
 	return nil

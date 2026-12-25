@@ -396,12 +396,13 @@ func Table(w io.Writer, rows [][]string) {
 // StopsJSON writes stop search results as an indented JSON array.
 func StopsJSON(w io.Writer, stops []transit.Stop) error {
 	type jsonStop struct {
-		ID   string `json:"id"`
-		Name string `json:"name"`
+		ID      string `json:"id"`
+		Name    string `json:"name"`
+		Station bool   `json:"station,omitempty"`
 	}
 	out := make([]jsonStop, len(stops))
 	for i, s := range stops {
-		out[i] = jsonStop{ID: s.ID, Name: s.Name}
+		out[i] = jsonStop{ID: s.ID, Name: s.Name, Station: s.Station}
 	}
 	return encode(w, out)
 }
