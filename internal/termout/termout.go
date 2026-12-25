@@ -58,6 +58,9 @@ type Options struct {
 	// MinutesOnly keeps waits of an hour or more in minutes, instead of
 	// giving the time of departure.
 	MinutesOnly bool
+	// ShowZone names the time zone on every board, as Board.ShowZone does
+	// on one.
+	ShowZone bool
 }
 
 // Text writes b as a title line, then one row per line and destination,
@@ -66,7 +69,7 @@ type Options struct {
 func Text(w io.Writer, b Board, o Options) error {
 	title := Clean(b.Title)
 	clock := b.At.Format("15:04")
-	if b.ShowZone {
+	if b.ShowZone || o.ShowZone {
 		clock = b.At.Format("15:04 MST")
 	}
 	rows := transit.Group(b.Departures, o.Limit, o.PerRow)

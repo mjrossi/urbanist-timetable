@@ -121,6 +121,9 @@ func (f *File) LongWaits() (LongWaits, error) {
 	return f.cfg.LongWaits, nil
 }
 
+// ShowTimezone returns the file's show_timezone, for the same reason.
+func (f *File) ShowTimezone() bool { return f.cfg.ShowTimezone }
+
 // Provider returns the settings of the [providers.NAME] block, expanding
 // ${NAME} references in that block only, so a missing variable or a mistake
 // elsewhere does not stop a query. found is false when there is no such

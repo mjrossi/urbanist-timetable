@@ -7,6 +7,13 @@ version may break configuration.
 
 ## [Unreleased]
 
+### Added
+
+- `show_timezone = true` in the configuration, `--show-timezone` or
+  `TIMETABLE_SHOW_TIMEZONE=true` names the time zone beside the time in
+  `departures` even when it is yours. Earlier versions refuse a file with
+  this key, so remove it before going back to one.
+
 ## [0.11.0] - 2026-12-25
 
 ### Added
