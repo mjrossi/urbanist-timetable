@@ -213,7 +213,7 @@ func initConfig(ctx context.Context, c *cli.Command) error {
 		}
 	}
 
-	a, err := askAnswers(ctx, c, config.Outline{})
+	a, err := askAnswers(ctx, c, &config.File{})
 	if err != nil {
 		return err
 	}
@@ -263,12 +263,12 @@ func printKeyHint(w io.Writer, sys chosenSystem, missing []string, then string) 
 // board is added to, if any: its board names are taken, its blocks are
 // where stops are searched, and the layout is asked for only when it sets a
 // clock.
-func askAnswers(ctx context.Context, c *cli.Command, existing config.Outline) (boardAnswers, error) {
+func askAnswers(ctx context.Context, c *cli.Command, existing *config.File) (boardAnswers, error) {
 	dir := newDirectory(c)
 	if c.IsSet("system") || c.IsSet("stop") || !isTerminal(c.Root().Reader) || !isTerminal(c.Root().ErrWriter) {
-		return answersFromFlags(ctx, c, dir, existing.Boards)
+		return answersFromFlags(ctx, c, dir, existing.BoardNames())
 	}
-	given, err := givenAnswers(c, existing.Boards)
+	given, err := givenAnswers(c, existing.BoardNames())
 	if err != nil {
 		return boardAnswers{}, err
 	}
@@ -287,9 +287,9 @@ func askAnswers(ctx context.Context, c *cli.Command, existing config.Outline) (b
 		resolve: func(ctx context.Context, id string) (chosenSystem, error) {
 			return resolveChoice(ctx, dir, id)
 		},
-		taken:      existing.Boards,
+		taken:      existing.BoardNames(),
 		given:      given,
-		askLayouts: existing.Clock && !c.IsSet("layout"),
+		askLayouts: existing.HasClock() && !c.IsSet("layout"),
 	}
 	a, err := p.ask(ctx)
 	if err == nil {
@@ -301,8 +301,8 @@ func askAnswers(ctx context.Context, c *cli.Command, existing config.Outline) (b
 // openChosen opens sys for the stop search. A block in the file for sys is
 // the one the board will read, so it is opened; otherwise sys is opened by
 // its ID, and a block that only shares that name is not used.
-func openChosen(ctx context.Context, path string, existing config.Outline, sys chosenSystem, dir *directory.Directory, opts ...providers.Option) (transit.Provider, error) {
-	if name, ok := findBlock(existing.Providers, sys.settings); ok {
+func openChosen(ctx context.Context, path string, existing *config.File, sys chosenSystem, dir *directory.Directory, opts ...providers.Option) (transit.Provider, error) {
+	if name, ok := findBlock(existing.Blocks(), sys.settings); ok {
 		return openSource(ctx, path, name, dir, opts...)
 	}
 	if cs, ok := catalog.Get(sys.source); ok {

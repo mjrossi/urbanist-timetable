@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
+	"maps"
 	"slices"
 	"strings"
 	"unicode"
@@ -74,8 +74,8 @@ func completeDepartures(ctx context.Context, c *cli.Command) {
 		completeFirst(completeSources(true))(ctx, c)
 		return
 	}
-	boards, _ := config.Names(c.String("config"))
-	if slices.Contains(boards, args[0]) {
+	file, _ := config.Read(c.String("config"))
+	if slices.Contains(file.BoardNames(), args[0]) {
 		return
 	}
 	stops := slices.DeleteFunc(slices.Clone(recentStops(c, args[0])), func(s recent.Entry) bool {
@@ -94,12 +94,12 @@ func completeSources(withBoards bool) func(c *cli.Command) []recent.Entry {
 
 // sources is what sourceNames lists, with catalog systems' titles.
 func sources(path string, withBoards bool) []recent.Entry {
-	boards, blocks := config.Names(path)
+	file, _ := config.Read(path)
 	var es []recent.Entry
 	if withBoards {
-		es = append(es, bare(boards)...)
+		es = append(es, bare(file.BoardNames())...)
 	}
-	return append(append(es, bare(blocks)...), catalogSystems()...)
+	return append(append(es, bare(slices.Sorted(maps.Keys(file.Blocks())))...), catalogSystems()...)
 }
 
 // completeSystems lists the catalog's systems, then others that searches
@@ -127,15 +127,8 @@ func recentStops(c *cli.Command, source string) []recent.Entry {
 // block names, so stops found through the block and through the system's
 // ID are one list; otherwise name itself.
 func sourceKey(path, name string) string {
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return name
-	}
-	o, err := config.ReadOutline(b)
-	if err != nil {
-		return name
-	}
-	if sys, ok := o.Providers[name]["system"].(string); ok && sys != "" {
+	file, _ := config.Read(path)
+	if sys, ok := file.Blocks()[name]["system"].(string); ok && sys != "" {
 		return sys
 	}
 	return name
@@ -177,8 +170,8 @@ func completeFlagValues(values map[string]func(*cli.Command) []recent.Entry) cli
 }
 
 func completeBoards(c *cli.Command) []recent.Entry {
-	boards, _ := config.Names(c.String("config"))
-	return bare(boards)
+	file, _ := config.Read(c.String("config"))
+	return bare(file.BoardNames())
 }
 
 // boardFlagValues completes `config init` and `config add`: --stop offers

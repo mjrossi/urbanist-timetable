@@ -340,7 +340,11 @@ func queryConfig(c *cli.Command) (string, error) {
 // no settings. Only that block is read, so a query works before the rest
 // of the configuration does.
 func openSource(ctx context.Context, path, name string, dir *directory.Directory, opts ...providers.Option) (transit.Provider, error) {
-	settings, found, err := config.LoadProvider(path, name)
+	file, err := config.Read(path)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	settings, found, err := file.Provider(name)
 	if err != nil {
 		return nil, err
 	}

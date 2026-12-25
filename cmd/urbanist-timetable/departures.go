@@ -246,8 +246,8 @@ func oneArgumentError(c *cli.Command, path, arg string) error {
 	if slices.Contains(sourceNames(path, false), arg) {
 		return newUsageError(c, "give one or more stop IDs after %s; find them with `urbanist-timetable stops search %s <words>`", arg, arg)
 	}
-	boards, _ := config.Names(path)
-	return newUsageError(c, "no board named %q in %s%s; %s", arg, path, didYouMean(arg, boards), departuresUsage)
+	file, _ := config.Read(path)
+	return newUsageError(c, "no board named %q in %s%s; %s", arg, path, didYouMean(arg, file.BoardNames()), departuresUsage)
 }
 
 // flagFilter is f with the filter flags that were given in place of its

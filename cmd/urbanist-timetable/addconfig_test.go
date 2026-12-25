@@ -131,11 +131,11 @@ func TestConfigAdd(t *testing.T) {
 			if diff := cmp.Diff(tt.stops, stops); diff != "" {
 				t.Errorf("stops (-want +got):\n%s", diff)
 			}
-			outline, err := config.ReadOutline([]byte(after))
+			file, err := config.Decode([]byte(after))
 			if err != nil {
 				t.Fatal(err)
 			}
-			if diff := cmp.Diff(tt.blocks, slices.Sorted(maps.Keys(outline.Providers))); diff != "" {
+			if diff := cmp.Diff(tt.blocks, slices.Sorted(maps.Keys(file.Blocks()))); diff != "" {
 				t.Errorf("blocks (-want +got):\n%s", diff)
 			}
 			if fi, err := os.Stat(path); err != nil || fi.Mode().Perm() != 0o600 {
@@ -380,7 +380,7 @@ func TestOpenChosen(t *testing.T) {
 			if err := os.WriteFile(path, []byte(tt.file), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			existing, err := config.ReadOutline([]byte(tt.file))
+			existing, err := config.Decode([]byte(tt.file))
 			if err != nil {
 				t.Fatal(err)
 			}

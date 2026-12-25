@@ -48,7 +48,7 @@ func addConfig(ctx context.Context, c *cli.Command) error {
 	if err := checkConfig(string(old)); err != nil {
 		return fmt.Errorf("fix %s first: %w", path, err)
 	}
-	existing, err := config.ReadOutline(old)
+	existing, err := config.Decode(old)
 	if err != nil {
 		return fmt.Errorf("fix %s first: %w", path, err)
 	}
@@ -93,11 +93,11 @@ func addConfig(ctx context.Context, c *cli.Command) error {
 // for its system when existing has none. It appends text rather than
 // encoding the configuration again, which would drop the file's comments.
 // added names the block it added, if any.
-func appendBoard(old []byte, existing config.Outline, a boardAnswers) (src, added string, err error) {
+func appendBoard(old []byte, existing *config.File, a boardAnswers) (src, added string, err error) {
 	sys := a.system
-	name, found := findBlock(existing.Providers, sys.settings)
+	name, found := findBlock(existing.Blocks(), sys.settings)
 	if !found {
-		name = unused(sys.name, slices.Collect(maps.Keys(existing.Providers)))
+		name = unused(sys.name, slices.Collect(maps.Keys(existing.Blocks())))
 	}
 	if a.system, err = sys.renamed(name); err != nil {
 		return "", "", err

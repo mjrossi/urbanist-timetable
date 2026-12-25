@@ -2,10 +2,8 @@
 package config
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
-	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -13,8 +11,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-
-	"github.com/pelletier/go-toml/v2"
 
 	"github.com/mjrossi/urbanist-timetable/internal/render"
 	"github.com/mjrossi/urbanist-timetable/pkg/awtrix"
@@ -224,36 +220,8 @@ func DefaultPath() string {
 	return filepath.Join(dir, "urbanist-timetable", "config.toml")
 }
 
-// LoadProvider reads the [providers.NAME] block from the file at path,
-// expanding ${NAME} references in that block only, so a missing variable or
-// a mistake elsewhere does not stop a query. found is false when the file or
-// the block does not exist.
-func LoadProvider(path, name string) (settings map[string]any, found bool, err error) {
-	b, err := os.ReadFile(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, false, nil
-	}
-	if err != nil {
-		return nil, false, fmt.Errorf("config: %w", err)
-	}
-	c, err := decode(b)
-	if err != nil {
-		return nil, false, err
-	}
-	settings, found = c.Providers[name]
-	if !found {
-		return nil, false, nil
-	}
-	missing := map[string]bool{}
-	expandAny(settings, expander(os.LookupEnv, missing))
-	if err := missingError(missing); err != nil {
-		return nil, false, fmt.Errorf("config: providers.%s: %w", name, err)
-	}
-	return settings, true, nil
-}
-
 // ExpandSettings expands ${NAME} references in a provider block's settings
-// from the environment, as LoadProvider does, for blocks that come from
+// from the environment, as File.Provider does, for blocks that come from
 // elsewhere than the file. Only the names in allowed are read: such a block
 // is built from data the user did not write, and any other reference could
 // carry an unrelated secret to the data's chosen host. name labels errors.
@@ -267,7 +235,7 @@ func ExpandSettings(name string, settings map[string]any, allowed []string) (map
 		}
 		return os.LookupEnv(v)
 	}
-	expandAny(settings, expander(lookup, missing))
+	settings = expandTable(settings, expander(lookup, missing))
 	if len(refused) > 0 {
 		return nil, fmt.Errorf("%s: refusing to read %s from the environment", name, strings.Join(slices.Compact(slices.Sorted(slices.Values(refused))), ", "))
 	}
@@ -275,99 +243,6 @@ func ExpandSettings(name string, settings map[string]any, allowed []string) (map
 		return nil, fmt.Errorf("%s: %w", name, err)
 	}
 	return settings, nil
-}
-
-// Names lists the board names and provider block names in the file at
-// path, without expanding or validating it, for shell completion and
-// suggestions. It returns nothing when the file cannot be read or decoded.
-func Names(path string) (boards, providers []string) {
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return nil, nil
-	}
-	var c struct {
-		Providers map[string]any `toml:"providers"`
-		Boards    []struct {
-			Name string `toml:"name"`
-		} `toml:"boards"`
-	}
-	if toml.Unmarshal(b, &c) != nil {
-		return nil, nil
-	}
-	for _, b := range c.Boards {
-		if b.Name != "" {
-			boards = append(boards, b.Name)
-		}
-	}
-	providers = slices.Sorted(maps.Keys(c.Providers))
-	return boards, providers
-}
-
-// Outline is what a file holds before ${NAME} references are expanded: its
-// provider blocks as written, its board names, and whether it sets a clock.
-type Outline struct {
-	Providers map[string]map[string]any
-	Boards    []string
-	Clock     bool
-}
-
-// ReadOutline decodes a configuration strictly, without expanding or
-// validating it.
-func ReadOutline(b []byte) (Outline, error) {
-	c, err := decode(b)
-	if err != nil {
-		return Outline{}, err
-	}
-	o := Outline{Providers: c.Providers, Clock: c.Clock.URL != ""}
-	for _, b := range c.Boards {
-		o.Boards = append(o.Boards, b.Name)
-	}
-	return o, nil
-}
-
-// Load reads, expands and validates the file at path.
-func Load(path string) (*Config, error) {
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return nil, fmt.Errorf("config: %w", err)
-	}
-	return Parse(b, os.LookupEnv)
-}
-
-// Parse decodes and validates a configuration. ${NAME} references in the
-// clock and provider settings are replaced with environment variables
-// through lookup, so secrets can stay out of the file.
-func Parse(b []byte, lookup func(string) (string, bool)) (*Config, error) {
-	c, err := decode(b)
-	if err != nil {
-		return nil, err
-	}
-	if err := c.expandEnv(lookup); err != nil {
-		return nil, fmt.Errorf("config: %w", err)
-	}
-	if err := c.validate(); err != nil {
-		return nil, fmt.Errorf("config: %w", err)
-	}
-	return c, nil
-}
-
-// decode reads a configuration strictly, without expanding or validating it.
-func decode(b []byte) (*Config, error) {
-	var c Config
-	dec := toml.NewDecoder(bytes.NewReader(b))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&c); err != nil {
-		var strict *toml.StrictMissingError
-		if errors.As(err, &strict) {
-			return nil, fmt.Errorf("config: %s", strict.String())
-		}
-		var de *toml.DecodeError
-		if errors.As(err, &de) && len(de.Key()) > 0 {
-			return nil, fmt.Errorf("config: %s: %w", strings.Join(de.Key(), "."), err)
-		}
-		return nil, fmt.Errorf("config: %w", err)
-	}
-	return &c, nil
 }
 
 var envRef = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)\}`)
@@ -380,9 +255,11 @@ func (c *Config) expandEnv(lookup func(string) (string, bool)) error {
 	c.Clock.URL = expand(c.Clock.URL)
 	c.Clock.Username = expand(c.Clock.Username)
 	c.Clock.Password = expand(c.Clock.Password)
-	for _, opts := range c.Providers {
-		expandAny(opts, expand)
+	blocks := make(map[string]map[string]any, len(c.Providers))
+	for name, settings := range c.Providers {
+		blocks[name] = expandTable(settings, expand)
 	}
+	c.Providers = blocks
 	return missingError(missing)
 }
 
@@ -410,21 +287,27 @@ func missingError(missing map[string]bool) error {
 	return fmt.Errorf("environment variables not set: %s", strings.Join(names, ", "))
 }
 
-// expandAny expands strings in v, updating maps and slices in place.
+// expandTable returns a copy of m with every string in it expanded.
+func expandTable(m map[string]any, expand func(string) string) map[string]any {
+	out := make(map[string]any, len(m))
+	for k, v := range m {
+		out[k] = expandAny(v, expand)
+	}
+	return out
+}
+
 func expandAny(v any, expand func(string) string) any {
 	switch x := v.(type) {
 	case string:
 		return expand(x)
 	case map[string]any:
-		for k, e := range x {
-			x[k] = expandAny(e, expand)
-		}
-		return x
+		return expandTable(x, expand)
 	case []any:
+		out := make([]any, len(x))
 		for i, e := range x {
-			x[i] = expandAny(e, expand)
+			out[i] = expandAny(e, expand)
 		}
-		return x
+		return out
 	default:
 		return v
 	}

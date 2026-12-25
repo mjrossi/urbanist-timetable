@@ -2,7 +2,6 @@ package config_test
 
 import (
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -437,45 +436,6 @@ func TestClockAndBoardsAreIndependent(t *testing.T) {
 	}
 }
 
-func TestLoadProviderReadsOnlyItsBlock(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "config.toml")
-	src := "[clock]\nurl = \"http://clock.local\"\npassword = \"${TT_UNSET}\"\n" +
-		"[providers.a]\nsystem = \"atlantis\"\n" +
-		"[providers.b]\ntype = \"gtfsrt\"\nrealtime_urls = [\"${TT_FEED}\"]\n"
-	if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("TT_FEED", "https://feed.example")
-	settings, found, err := config.LoadProvider(path, "b")
-	if err != nil || !found {
-		t.Fatalf("b: found %v, err %v", found, err)
-	}
-	if got := settings["realtime_urls"].([]any)[0]; got != "https://feed.example" {
-		t.Errorf("b's variable not expanded: %v", got)
-	}
-	if _, found, err := config.LoadProvider(path, "a"); err != nil || !found {
-		t.Errorf("a: found %v, err %v; resolving it is left to the caller", found, err)
-	}
-	if _, found, err := config.LoadProvider(path, "c"); err != nil || found {
-		t.Errorf("c: found %v, err %v", found, err)
-	}
-	if _, found, err := config.LoadProvider(filepath.Join(t.TempDir(), "missing.toml"), "b"); err != nil || found {
-		t.Errorf("missing file: found %v, err %v", found, err)
-	}
-	if err := os.WriteFile(path, []byte("colck = 1\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := config.LoadProvider(path, "b"); err == nil || !strings.Contains(err.Error(), "colck") {
-		t.Errorf("unknown top-level key: err = %v", err)
-	}
-	if err := os.WriteFile(path, []byte("[providers.b]\nkey = \"${TT_UNSET}\"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := config.LoadProvider(path, "b"); err == nil || !strings.Contains(err.Error(), "TT_UNSET") {
-		t.Errorf("unset variable in the block: err = %v", err)
-	}
-}
-
 func TestDefaultPath(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", "/x")
 	if got := config.DefaultPath(); got != "/x/urbanist-timetable/config.toml" {
@@ -485,84 +445,6 @@ func TestDefaultPath(t *testing.T) {
 	t.Setenv("HOME", "/h")
 	if got := config.DefaultPath(); got != "/h/.config/urbanist-timetable/config.toml" {
 		t.Errorf("with HOME: %q", got)
-	}
-}
-
-func TestNames(t *testing.T) {
-	dir := t.TempDir()
-	write := func(src string) string {
-		path := filepath.Join(dir, "c.toml")
-		if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		return path
-	}
-	// Invalid as a configuration (no clock, an unset variable), but names
-	// can still be read.
-	boards, provs := config.Names(write(`[providers.b]
-api_key = "${UNSET_FOR_NAMES_TEST}"
-[providers.a]
-[[boards]]
-name = "home"
-[[boards]]
-name = "work"
-`))
-	if diff := cmp.Diff([]string{"home", "work"}, boards); diff != "" {
-		t.Errorf("boards (-want +got):\n%s", diff)
-	}
-	if diff := cmp.Diff([]string{"a", "b"}, provs); diff != "" {
-		t.Errorf("providers (-want +got):\n%s", diff)
-	}
-	if b, p := config.Names(write("not toml ][")); b != nil || p != nil {
-		t.Errorf("broken file: %v %v", b, p)
-	}
-	if b, p := config.Names(filepath.Join(dir, "missing.toml")); b != nil || p != nil {
-		t.Errorf("missing file: %v %v", b, p)
-	}
-}
-
-func TestReadOutline(t *testing.T) {
-	tests := []struct {
-		name string
-		src  string
-		want config.Outline
-	}{
-		{
-			name: "references are left as written",
-			src: `[clock]
-url = "${CLOCK_URL}"
-[providers.b]
-api_key = "${UNSET_FOR_OUTLINE_TEST}"
-[[boards]]
-name = "home"
-[[boards]]
-name = "work"
-`,
-			want: config.Outline{
-				Providers: map[string]map[string]any{"b": {"api_key": "${UNSET_FOR_OUTLINE_TEST}"}},
-				Boards:    []string{"home", "work"},
-				Clock:     true,
-			},
-		},
-		{
-			name: "no clock",
-			src:  "[providers.a]\nsystem = \"bart\"\n",
-			want: config.Outline{Providers: map[string]map[string]any{"a": {"system": "bart"}}},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got, err := config.ReadOutline([]byte(tt.src))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if diff := cmp.Diff(tt.want, got); diff != "" {
-				t.Errorf("outline (-want +got):\n%s", diff)
-			}
-		})
-	}
-	if _, err := config.ReadOutline([]byte("[[boards]]\nunknown_key = \"x\"\n")); err == nil {
-		t.Error("an unknown key: no error")
 	}
 }
 
