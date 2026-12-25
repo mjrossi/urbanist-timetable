@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"regexp"
 	"slices"
@@ -53,7 +54,7 @@ func editCommand() *cli.Command {
 				return err
 			}
 			if names := file.BoardNames(); board != "" && !slices.Contains(names, board) {
-				return newUsageError(c, "no board named %q in %s%s", board, path, didYouMean(board, names))
+				return noBoardError(c, board, names)
 			}
 			if !canAsk(c) {
 				return newUsageError(c, "edit asks questions, which needs a terminal; without one, change %s itself", path)
@@ -119,8 +120,9 @@ func (e *editor) save(ctx context.Context, w io.Writer, board string, stdout boo
 		return &notSavedError{e.path, err}
 	}
 	fmt.Fprintf(w, "Saved %s.\n", e.path)
-	before, _ := config.Decode([]byte(old))
-	unset := slices.DeleteFunc(unsetIn(e.file()), func(v string) bool { return slices.Contains(unsetIn(before), v) })
+	file, _ := config.Decode([]byte(old))
+	before := unsetIn(file)
+	unset := slices.DeleteFunc(unsetIn(e.file()), func(v string) bool { return slices.Contains(before, v) })
 	if len(unset) > 0 {
 		fmt.Fprintf(w, "Set %s in the environment: without it, commands that use the file fail.\n", strings.Join(unset, " and "))
 	}
@@ -251,12 +253,12 @@ func (e *editor) list(board, stop int) []placed {
 		l.print("For the whole file", false)
 		l.print("The clock", true)
 		if len(file.Blocks()) > 0 {
-			names := configSections(file)
+			names := slices.Sorted(maps.Keys(file.Blocks()))
 			verb := "is"
 			if len(names) > 1 {
 				verb = "are"
 			}
-			fmt.Fprintf(e.out, "\n%s %s changed in %s itself.\n", strings.Join(names, " and "), verb, e.path)
+			fmt.Fprintf(e.out, "\n%s %s changed in %s itself.\n", sectionNames(names, "and"), verb, e.path)
 		}
 		return out
 	}
@@ -295,15 +297,6 @@ func pickSetting(settings []placed, answer string) (s placed, problem string) {
 		return s, fmt.Sprintf("There is no setting %q here.", termout.Clean(answer))
 	}
 	return found[0], ""
-}
-
-func configSections(file *config.File) []string {
-	var names []string
-	for name := range file.Blocks() {
-		names = append(names, termout.Clean("[providers."+name+"]"))
-	}
-	slices.Sort(names)
-	return names
 }
 
 // text is the setting as the list shows it.
@@ -382,19 +375,11 @@ func (e *editor) change(ctx context.Context, s placed) error {
 			continue
 		}
 		if s.Key == "lines" {
-			lines, _ := e.file().Value(s.board, s.stop, s.Key)
-			e.noteAbsent(lines, deps, s)
+			if absent := fetch.AbsentLines(e.stopOf(s).Lines, deps); len(absent) > 0 {
+				noteAbsentLines(e.out, absent, deps)
+			}
 		}
 		return nil
-	}
-}
-
-func (e *editor) noteAbsent(value string, deps []transit.Departure, s placed) {
-	if value == "" {
-		return
-	}
-	if absent := fetch.AbsentLines(e.stopOf(s).Lines, deps); len(absent) > 0 {
-		noteAbsentLines(e.out, absent, deps)
 	}
 }
 

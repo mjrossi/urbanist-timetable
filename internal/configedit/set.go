@@ -3,6 +3,7 @@ package configedit
 import (
 	"errors"
 	"fmt"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -39,7 +40,7 @@ func Set(src string, changes ...Change) (string, error) {
 	}
 	out := src
 	for _, c := range changes {
-		if !known(c) {
+		if rank(strings.Split(c.Key, "."), c.Board < 0) < 0 {
 			return "", fmt.Errorf("there is no setting %q there", c.Key)
 		}
 		if text := c.Key + " = " + c.Value; c.Board < 0 && c.Value != "" && Mask(text) != text {
@@ -62,19 +63,13 @@ func Set(src string, changes ...Change) (string, error) {
 	return out, nil
 }
 
-func known(c Change) bool {
-	return slices.ContainsFunc(config.Settings(), func(s config.Setting) bool {
-		return (s.Scope == config.ScopeFile) == (c.Board < 0) && startsWith(strings.Split(s.Key, "."), strings.Split(c.Key, "."))
-	})
-}
-
 // onlyChanged fails when b differs from a in anything but the settings in
 // changes, or lacks one of them.
 func onlyChanged(a, b *config.File, changes []Change) error {
 	if !slices.Equal(a.BoardNames(), b.BoardNames()) || len(a.Boards()) != len(b.Boards()) {
 		return errors.New("the boards would change")
 	}
-	if fmt.Sprintf("%#v", a.Blocks()) != fmt.Sprintf("%#v", b.Blocks()) {
+	if !reflect.DeepEqual(a.Blocks(), b.Blocks()) {
 		return errors.New("the [providers] sections would change")
 	}
 	for board := -1; board < len(a.Boards()); board++ {
@@ -108,6 +103,8 @@ func startsWith(key, prefix []string) bool {
 // section of its own, home, and any for the tables in it.
 type place struct {
 	src string
+	// inFile is set for the settings of the whole file.
+	inFile bool
 	// table is home's key as written in the headers of the tables in it.
 	table string
 	parts []part
@@ -126,7 +123,7 @@ func (c Change) find(src string) (place, error) {
 	if err != nil {
 		return place{}, err
 	}
-	p := place{src: src, next: len(src)}
+	p := place{src: src, inFile: c.Board < 0, next: len(src)}
 	skip := 0
 	switch {
 	case c.Board >= 0 && c.Stop >= 0:
@@ -186,7 +183,7 @@ func (c Change) apply(src string) (string, error) {
 		return p.src, nil
 	}
 	if len(key) == 1 {
-		return p.insert(p.parts[0], key, c.Value, c.Board < 0), nil
+		return p.insert(p.parts[0], key, c.Value), nil
 	}
 	return c.insertInTable(p, key)
 }
@@ -232,7 +229,7 @@ func beside(comment string) string {
 func (c Change) remove(p place, key []string) (out string, found bool, err error) {
 	for _, s := range p.parts {
 		if len(s.rel) > 0 && startsWith(s.rel, key) {
-			return cutLines(p.src, s.start, p.endOf(s.section)), true, nil
+			return cutLines(p.src, s.start, s.end), true, nil
 		}
 		for _, it := range s.items {
 			if !it.isSetting() {
@@ -246,7 +243,7 @@ func (c Change) remove(p place, key []string) (out string, found bool, err error
 			switch {
 			case startsWith(full, key), len(rest) == 0 && len(it.kv.table) > 0:
 				if len(s.rel) > 0 && len(s.items) == 1 && len(s.headerComments()) == 0 {
-					return cutLines(p.src, s.start, p.endOf(s.section)), true, nil
+					return cutLines(p.src, s.start, s.end), true, nil
 				}
 				return cutLines(p.src, it.start, it.end), true, nil
 			case len(rest) == len(it.kv.table):
@@ -299,20 +296,11 @@ func (c Change) unpackTable(p place, table string, it item) (string, error) {
 	return p.insertAfterHome(text), nil
 }
 
-// endOf is where s ends, before the comments that belong to what follows it.
-func (p place) endOf(s section) int {
-	sections, _ := parseSections(p.src)
-	if s.pos+1 < len(sections) {
-		return min(s.end, sections[s.pos+1].start)
-	}
-	return s.end
-}
-
 // inlineTable writes settings as an inline table.
 func inlineTable(settings []keyValue) string {
 	parts := make([]string, len(settings))
 	for i, kv := range settings {
-		parts[i] = strings.Join(kv.keys, ".") + " = " + kv.value
+		parts[i] = kv.text()
 	}
 	return "{ " + strings.Join(parts, ", ") + " }"
 }
@@ -320,11 +308,11 @@ func inlineTable(settings []keyValue) string {
 // insertInTable writes a setting of the clock or a fallback where the others
 // are, or on a line of the board for a few.
 func (c Change) insertInTable(p place, key []string) (string, error) {
-	home, table, inFile := p.parts[0], key[0], c.Board < 0
+	home, table := p.parts[0], key[0]
 	below := false
 	for _, s := range p.parts[1:] {
 		if slices.Equal(s.rel, key[:1]) {
-			return p.insert(s, key[1:], c.Value, inFile), nil
+			return p.insert(s, key[1:], c.Value), nil
 		}
 		below = below || s.rel[0] == table
 	}
@@ -334,11 +322,11 @@ func (c Change) insertInTable(p place, key []string) (string, error) {
 			continue
 		}
 		if len(it.kv.key) > 1 {
-			return p.insert(home, key, c.Value, inFile), nil
+			return p.insert(home, key, c.Value), nil
 		}
 		settings := slices.Clone(it.kv.table)
 		at := len(settings)
-		for at > 0 && rank(slices.Concat(key[:1], settings[at-1].key), inFile) > rank(key, inFile) {
+		for at > 0 && rank(slices.Concat(key[:1], settings[at-1].key), p.inFile) > rank(key, p.inFile) {
 			at--
 		}
 		settings = slices.Insert(settings, at, add)
@@ -364,8 +352,8 @@ func (c Change) insertInTable(p place, key []string) (string, error) {
 		}
 		return c.apply(out)
 	}
-	if value := inlineTable([]keyValue{add}); !below && !inFile && fits(table+" = "+value) {
-		return p.insert(home, key[:1], value, inFile), nil
+	if value := inlineTable([]keyValue{add}); !below && !p.inFile && fits(table+" = "+value) {
+		return p.insert(home, key[:1], value), nil
 	}
 	return p.insertAfterHome(p.tableSection(table, []item{{line: key[1] + " = " + c.Value, kv: add}})), nil
 }
@@ -380,12 +368,12 @@ func (p place) insertAfterHome(text string) string {
 	if home.header == "" {
 		return insertSection(p.src, text, p.next)
 	}
-	return insertSection(p.src, text, min(home.end, p.next))
+	return insertSection(p.src, text, home.end)
 }
 
 // insert writes a setting in s, after those that come before it in
 // config.Settings.
-func (p place) insert(s part, key []string, value string, inFile bool) string {
+func (p place) insert(s part, key []string, value string) string {
 	line := strings.Join(key, ".") + " = " + value
 	at, last := -1, -1
 	for _, it := range s.items {
@@ -393,7 +381,7 @@ func (p place) insert(s part, key []string, value string, inFile bool) string {
 			continue
 		}
 		last = it.end
-		if rank(slices.Concat(s.rel, it.kv.key), inFile) <= rank(slices.Concat(s.rel, key), inFile) {
+		if rank(slices.Concat(s.rel, it.kv.key), p.inFile) <= rank(slices.Concat(s.rel, key), p.inFile) {
 			at = it.end
 		}
 	}

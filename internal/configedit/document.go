@@ -66,6 +66,9 @@ type keyValue struct {
 	inside []string
 }
 
+// text is the setting as written, without its comment.
+func (kv keyValue) text() string { return strings.Join(kv.keys, ".") + " = " + kv.value }
+
 func (it item) isSetting() bool { return it.kv.key != nil }
 
 // parseSections splits src, whose lines end in "\n", into sections.
@@ -123,6 +126,7 @@ func parseSections(src string) ([]section, error) {
 		key, _ := keyOf(src, n)
 		key = foldKey(key)
 		s := section{lead: lead, header: line, trail: trail, key: key, board: -1, pos: len(sections), start: first, headerEnd: last, end: last}
+		cur.end = min(cur.end, first)
 		if key[0] == "boards" {
 			if len(key) == 1 {
 				boards++
@@ -147,13 +151,9 @@ func insertProvider(src, text string) (string, error) {
 	if i := slices.IndexFunc(sections, func(s section) bool { return s.board >= 0 }); i >= 0 {
 		at = sections[i].start
 	}
-	for i, s := range sections {
-		if len(s.key) == 0 || s.key[0] != "providers" {
-			continue
-		}
-		at = s.end
-		if i+1 < len(sections) {
-			at = min(at, sections[i+1].start)
+	for _, s := range sections {
+		if len(s.key) > 0 && s.key[0] == "providers" {
+			at = s.end
 		}
 	}
 	return insertSection(src, text, at), nil
@@ -180,15 +180,10 @@ func cutSections(src string, match func(section) bool) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	for i, s := range slices.Backward(sections) {
-		if s.header == "" || !match(s) {
-			continue
+	for _, s := range slices.Backward(sections) {
+		if s.header != "" && match(s) {
+			src = cutLines(src, s.start, s.end)
 		}
-		end := s.end
-		if i+1 < len(sections) {
-			end = min(end, sections[i+1].start)
-		}
-		src = cutLines(src, s.start, end)
 	}
 	return src, nil
 }

@@ -55,9 +55,12 @@ type meaning struct {
 	sections map[string]string
 }
 
+// nameItself is a lookup that gives each variable a value that names it, so
+// that another variable is a difference.
+func nameItself(name string) (string, bool) { return "<" + name + ">", true }
+
 func meaningOf(f *config.File) (meaning, error) {
-	// Each variable's value names it, so another variable is a difference.
-	cfg, err := f.Config(func(name string) (string, bool) { return "<" + name + ">", true })
+	cfg, err := f.Config(nameItself)
 	if err != nil {
 		return meaning{}, err
 	}

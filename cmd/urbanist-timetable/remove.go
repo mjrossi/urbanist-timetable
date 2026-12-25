@@ -45,7 +45,7 @@ func removeCommand() *cli.Command {
 			case err != nil:
 				return fmt.Errorf("fix %s first: %w", path, err)
 			default:
-				return newUsageError(c, "no board named %q in %s%s", name, path, didYouMean(name, names))
+				return noBoardError(c, name, names)
 			}
 			if c.Bool("stdout") {
 				src, unused, err := configedit.RemoveBoard(old, name, false)
@@ -81,7 +81,7 @@ func removeBoard(ctx context.Context, p prompter, w io.Writer, path, old, name s
 		if all, _, err := configedit.RemoveBoard(old, name, true); err == nil && len(unused) > 0 {
 			fmt.Fprintln(w)
 			showChange(w, src, all)
-			ok, err := p.confirm(ctx, "No other board uses "+sectionNames(unused)+". Remove this too?")
+			ok, err := p.confirm(ctx, "No other board uses "+sectionNames(unused, "or")+". Remove this too?")
 			if err != nil {
 				return err
 			}
@@ -102,12 +102,12 @@ func noteUnused(w io.Writer, sections []string) {
 	switch len(sections) {
 	case 0:
 	case 1:
-		fmt.Fprintf(w, "No board uses %s any more; it stays in the file.\n", sectionNames(sections))
+		fmt.Fprintf(w, "No board uses %s any more; it stays in the file.\n", sectionNames(sections, "or"))
 	default:
-		fmt.Fprintf(w, "No board uses %s any more; they stay in the file.\n", sectionNames(sections))
+		fmt.Fprintf(w, "No board uses %s any more; they stay in the file.\n", sectionNames(sections, "or"))
 	}
 }
 
-func sectionNames(names []string) string {
-	return termout.Clean("[providers." + strings.Join(names, "] or [providers.") + "]")
+func sectionNames(names []string, word string) string {
+	return termout.Clean("[providers." + strings.Join(names, "] "+word+" [providers.") + "]")
 }

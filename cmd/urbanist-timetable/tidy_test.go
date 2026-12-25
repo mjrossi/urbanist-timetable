@@ -36,11 +36,7 @@ func runTidy(t *testing.T, src string, args ...string) (path, out, errOut string
 
 func tidyAt(t *testing.T, path string, args ...string) (out, errOut string, err error) {
 	t.Helper()
-	cmd := newRootCommand()
-	var stdout, stderr bytes.Buffer
-	cmd.Writer, cmd.ErrWriter, cmd.Reader = &stdout, &stderr, strings.NewReader("")
-	err = cmd.Run(t.Context(), append([]string{"urbanist-timetable", "--config", path, "config", "tidy"}, args...))
-	return stdout.String(), stderr.String(), err
+	return runConfig(t, path, append([]string{"tidy"}, args...)...)
 }
 
 func TestConfigTidySaves(t *testing.T) {

@@ -13,7 +13,7 @@ import (
 	"github.com/mjrossi/urbanist-timetable/internal/configedit"
 	"github.com/mjrossi/urbanist-timetable/internal/directory"
 	"github.com/mjrossi/urbanist-timetable/internal/termout"
-	"github.com/mjrossi/urbanist-timetable/internal/tomlout"
+	"github.com/mjrossi/urbanist-timetable/pkg/transit"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit/catalog"
 )
 
@@ -86,7 +86,7 @@ func showSystem(ctx context.Context, c *cli.Command, id string) error {
 	if s, ok := catalog.Get(id); ok {
 		describeVerified(w, s)
 		name := configedit.BoardName(s.ID+"-"+s.SampleStop, nil)
-		fmt.Fprintf(w, "\n[[boards]]\nname = %s\nsystem = %s\nstop = %s\n", tomlout.String(name), tomlout.String(s.ID), tomlout.String(s.SampleStop))
+		fmt.Fprint(w, "\n"+configedit.BoardTOML(configedit.Board{Name: name, Stops: []transit.Stop{{ID: s.SampleStop}}}, s.ID))
 	} else {
 		text, err := block.TOML(id)
 		if err != nil {

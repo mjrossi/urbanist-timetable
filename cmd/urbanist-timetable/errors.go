@@ -36,6 +36,12 @@ func newUsageError(c *cli.Command, format string, args ...any) error {
 	return &usageError{msg: fmt.Sprintf(format, args...), command: c.FullName()}
 }
 
+// noBoardError reports a board that the configuration, with boards names,
+// lacks.
+func noBoardError(c *cli.Command, name string, names []string) error {
+	return newUsageError(c, "no board named %q in %s%s", name, c.String("config"), didYouMean(name, names))
+}
+
 // sourceError is a source that could not be opened: a name that is no
 // system or block, or a provider type that needs settings the command line
 // cannot give.

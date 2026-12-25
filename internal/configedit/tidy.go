@@ -122,8 +122,7 @@ func (it item) comments() []string {
 // naming their verified system does, to that system. Another section for the
 // same system keeps them all, since the system's name would find that one.
 func unneeded(file *config.File, sections []section) (map[string]string, error) {
-	// Each variable's value names it, as redundant expects.
-	cfg, err := file.Config(func(name string) (string, bool) { return "<" + name + ">", true })
+	cfg, err := file.Config(nameItself)
 	if err != nil {
 		return nil, err
 	}
@@ -190,9 +189,7 @@ func arrange(sections []section, drop map[string]string) ([]section, error) {
 		}
 	}
 
-	moved := root.take(func(it item) bool {
-		return slices.Equal(it.kv.key, []string{"timezone"}) || slices.Equal(it.kv.key, []string{"quiet_hours"})
-	})
+	moved := root.take(isOneOf("timezone", "quiet_hours"))
 	if len(moved) > 0 {
 		if slices.ContainsFunc(root.items, func(it item) bool { return it.isSetting() && it.kv.key[0] == "clock" }) {
 			return nil, errors.New("the file has its clock on one line: write it as [clock] first")
@@ -265,7 +262,7 @@ func oneStop(sections []section) []section {
 			rest = append(rest, s)
 		}
 	}
-	at := 1 + slices.IndexFunc(head.items, func(it item) bool { return slices.Equal(it.kv.key, []string{"name"}) })
+	at := 1 + slices.IndexFunc(head.items, isOneOf("name"))
 	if at < len(head.items) && !items[len(items)-1].isSetting() {
 		head.items[at].gap = true
 	}
@@ -290,9 +287,7 @@ func shortClock(sections []section) []section {
 	written := slices.IndexFunc(rest, func(s section) bool { return isKey(s, "boards", "clock") })
 	below := slices.ContainsFunc(rest, func(s section) bool { return len(s.key) > 2 && s.key[1] == "clock" })
 	isClock := func(it item) bool { return it.isSetting() && it.kv.key[0] == "clock" }
-	isMisplaced := func(it item) bool {
-		return len(it.kv.key) == 1 && slices.Contains([]string{"poll_interval", "active_hours", "timezone", "max_stale"}, it.kv.key[0])
-	}
+	isMisplaced := isOneOf("poll_interval", "active_hours", "timezone", "max_stale")
 
 	// A clock that is already on one short line keeps it, with its comment.
 	if written < 0 && !below && !slices.ContainsFunc(head.items, isMisplaced) {
@@ -343,14 +338,14 @@ func shortClock(sections []section) []section {
 // inline is items as one setting called key, if they are only settings
 // without comments and fit on a line.
 func inline(key string, items []item) (item, bool) {
-	parts := make([]string, len(items))
+	settings := make([]keyValue, len(items))
 	for i, it := range items {
 		if !it.isSetting() || len(it.comments()) > 0 {
 			return item{}, false
 		}
-		parts[i] = strings.Join(it.kv.keys, ".") + " = " + it.kv.value
+		settings[i] = it.kv
 	}
-	value := "{ " + strings.Join(parts, ", ") + " }"
+	value := inlineTable(settings)
 	line := key + " = " + value
 	return item{line: line, kv: keyValue{key: []string{key}, keys: []string{key}, value: value}}, fits(line)
 }
@@ -364,7 +359,7 @@ func fits(line string) bool {
 func (it item) unpack() []item {
 	if len(it.kv.key) > 1 {
 		it.kv.key, it.kv.keys = it.kv.key[1:], it.kv.keys[1:]
-		it.line = strings.Join(it.kv.keys, ".") + " = " + it.kv.value
+		it.line = it.kv.text()
 		if it.kv.trail != "" {
 			it.line += "  " + it.kv.trail
 		}
@@ -372,7 +367,7 @@ func (it item) unpack() []item {
 	}
 	out := make([]item, len(it.kv.table))
 	for i, kv := range it.kv.table {
-		out[i] = item{line: strings.Join(kv.keys, ".") + " = " + kv.value, kv: kv}
+		out[i] = item{line: kv.text(), kv: kv}
 	}
 	if len(out) > 0 {
 		out[0].lead = it.commentsOutside(out)
@@ -392,6 +387,11 @@ func (it item) commentsOutside(unpacked []item) []string {
 		}
 	}
 	return left
+}
+
+// isOneOf matches the settings with one of these undotted keys.
+func isOneOf(keys ...string) func(item) bool {
+	return func(it item) bool { return len(it.kv.key) == 1 && slices.Contains(keys, it.kv.key[0]) }
 }
 
 func isKey(s section, key ...string) bool { return slices.Equal(s.key, key) }
