@@ -8,12 +8,13 @@ import (
 
 func TestKeyVar(t *testing.T) {
 	tests := map[string]struct{ agency, id, want string }{
-		"acronym":           {"Rural Community Transportation (RCT)", "mdb-448", "RCT_API_KEY"},
-		"first two words":   {"Caltrain Peninsula Corridor", "mdb-54", "CALTRAIN_PENINSULA_API_KEY"},
-		"no letters":        {"東京都交通局", "mdb-1", "MDB_1_API_KEY"},
-		"this tool's own":   {"Transitland", "mdb-2", "MDB_2_API_KEY"},
-		"the clock's":       {"Awtrix (AWTRIX)", "mdb-3", "MDB_3_API_KEY"},
-		"a reserved prefix": {"Timetable Co", "mdb-4", "MDB_4_API_KEY"},
+		"acronym":             {"Rural Community Transportation (RCT)", "mdb-448", "RCT_API_KEY"},
+		"first two words":     {"Caltrain Peninsula Corridor", "mdb-54", "CALTRAIN_PENINSULA_API_KEY"},
+		"no letters":          {"東京都交通局", "mdb-1", "MDB_1_API_KEY"},
+		"this tool's own":     {"Transitland", "mdb-2", "MDB_2_API_KEY"},
+		"the clock's":         {"Awtrix (AWTRIX)", "mdb-3", "MDB_3_API_KEY"},
+		"starts with a digit": {"511 Bay Area", "mdb-5", "MDB_5_API_KEY"},
+		"a reserved prefix":   {"Timetable Co", "mdb-4", "MDB_4_API_KEY"},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -21,6 +22,14 @@ func TestKeyVar(t *testing.T) {
 				t.Errorf("keyVar(%q) = %q, want %q", tt.agency, got, tt.want)
 			}
 		})
+	}
+}
+
+func TestKeyVarFor(t *testing.T) {
+	for name, want := range map[string]string{"town": "TOWN_API_KEY", "my-town": "MY_TOWN_API_KEY", "511": "FEED_511_API_KEY", "cta": "FEED_CTA_API_KEY", "transitland": "FEED_TRANSITLAND_API_KEY"} {
+		if got := KeyVarFor(name); got != want {
+			t.Errorf("KeyVarFor(%q) = %q, want %q", name, got, want)
+		}
 	}
 }
 

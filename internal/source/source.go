@@ -83,14 +83,31 @@ func (o Opener) Open(ctx context.Context, file *config.File, name string) (trans
 	return p, nil
 }
 
-// OpenSystem opens the system with the given ID and block. A block in file
-// for the same system is used, since boards will read it; a block that only
-// shares the ID as its name is not.
-func (o Opener) OpenSystem(ctx context.Context, file *config.File, id string, b directory.Block) (transit.Provider, error) {
+// OpenSystem opens sys, whose block is b. A block in file for the same system
+// is used, since boards will read it; a block that only shares the system's
+// ID as its name is not.
+func (o Opener) OpenSystem(ctx context.Context, file *config.File, sys directory.System, b directory.Block) (transit.Provider, error) {
 	if name, ok := file.BlockFor(b.Settings()); ok {
 		return o.Open(ctx, file, name)
 	}
-	return o.Open(ctx, &config.File{}, id)
+	if sys.Source == directory.SourceGiven {
+		return o.openBlock(sys, b)
+	}
+	return o.Open(ctx, &config.File{}, sys.ID)
+}
+
+// OpenSchedule opens only the schedule of b, a system whose keys are not
+// set. It returns nil when b has none, or none that opens without a key.
+func (o Opener) OpenSchedule(b directory.Block) (transit.Provider, error) {
+	typ, from := b.Type, b.Options
+	if sys, ok := catalog.Get(b.System); ok {
+		typ, from = sys.Provider, sys.Options
+	}
+	static, _ := from["static_url"].(string)
+	if typ != "gtfsrt" || static == "" || strings.Contains(static, "${") {
+		return nil, nil
+	}
+	return providers.Open("schedule", map[string]any{"type": typ, "static_url": static}, o.Options...)
 }
 
 // OpenBlocks builds every provider block once, so boards that share a
@@ -117,15 +134,20 @@ func (o Opener) openDirectory(ctx context.Context, id string) (transit.Provider,
 	if err != nil {
 		return nil, err
 	}
-	settings, err := config.ExpandSettings(id, b.Settings(), sys.Needs)
+	return o.openBlock(sys, b)
+}
+
+// openBlock opens the block of a system that is not in the catalog.
+func (o Opener) openBlock(sys directory.System, b directory.Block) (transit.Provider, error) {
+	settings, err := config.ExpandSettings(sys.ID, b.Settings(), sys.Needs)
 	if err != nil {
 		var missing *config.MissingEnvError
 		if errors.As(err, &missing) {
-			return nil, &MissingKeysError{ID: id, Vars: missing.Names, KeyURL: sys.KeyInfo, Err: err}
+			return nil, &MissingKeysError{ID: sys.ID, Vars: missing.Names, KeyURL: sys.KeyInfo, Err: err}
 		}
 		return nil, err
 	}
-	return providers.Open(id, settings, o.Options...)
+	return providers.Open(sys.ID, settings, o.Options...)
 }
 
 // envSettings is the settings block for sys, with each required or

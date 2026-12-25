@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -50,7 +51,7 @@ func Decode(b []byte) (*File, error) {
 		}
 		var strict *toml.StrictMissingError
 		if errors.As(err, &strict) {
-			return &f, fmt.Errorf("config: %s", strict.String())
+			return &f, unknownSettings(strict)
 		}
 		// Decoding stopped at the mistake. A syntax error stops this too,
 		// and keeps what came before it.
@@ -64,6 +65,17 @@ func Decode(b []byte) (*File, error) {
 		return &f, fmt.Errorf("config: %w", err)
 	}
 	return &f, nil
+}
+
+// unknownSettings names the settings in err. Its own text quotes the lines
+// around them, which can hold a password.
+func unknownSettings(err *toml.StrictMissingError) error {
+	errs := make([]error, len(err.Errors))
+	for i, e := range err.Errors {
+		line, _ := e.Position()
+		errs[i] = fmt.Errorf("config: line %d: unknown setting %s", line, strings.Join(e.Key(), "."))
+	}
+	return errors.Join(errs...)
 }
 
 // decodeNames reads only the boards' names and the provider blocks.
@@ -125,7 +137,7 @@ func sameSystem(name string, a, b map[string]any) bool {
 			return a[k] == v
 		}
 	}
-	return false
+	return a["static_url"] == nil && b["realtime_urls"] != nil && reflect.DeepEqual(a["realtime_urls"], b["realtime_urls"])
 }
 
 // HasClock reports whether the file sets a clock's address.

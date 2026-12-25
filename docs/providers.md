@@ -86,6 +86,22 @@ urbanist-timetable departures --static https://example.org/gtfs.zip \
   --realtime https://example.org/tripupdates.pb STOP_ID
 ```
 
+`config add` saves them as a board and its section, with the same two flags or
+by its questions. `--system` then names the section:
+
+```bash
+urbanist-timetable config add --static https://example.org/gtfs.zip \
+  --realtime https://example.org/tripupdates.pb --system myagency --stop STOP_ID \
+  --key-param key --key-var MYAGENCY_API_KEY   # only for feeds that need a key
+```
+
+Use `--key-header X-Api-Key` in place of `--key-param` for a key that goes in a
+header. The key itself is never saved: the file names the variable, and an
+address with a key written in it is refused, or at a terminal, changed to read
+the variable. With a schedule and live times, `--key-param` adds the key to the
+live times only; if the schedule needs it too, write `${MYAGENCY_API_KEY}` in
+its address.
+
 ### Settings
 
 | Setting | Meaning |

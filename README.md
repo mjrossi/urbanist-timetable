@@ -81,7 +81,9 @@ a system from the same search as `agencies`, searches for your stop
 and writes `~/.config/urbanist-timetable/config.toml`; after that,
 `departures` with no arguments shows every board, and `departures NAME` one
 of them. `config add --system mta-subway --stop 127N` does the same
-without questions, and `--system` takes a search result's ID too. A board
+without questions, and `--system` takes a search result's ID too. For an agency
+that the search does not find, give the addresses of its feeds: with
+`--static` and `--realtime`, or when asked. A board
 in the file looks like this:
 
 ```toml
@@ -92,10 +94,10 @@ stop = "127N"
 lines = ["1", "2", "3"]
 ```
 
-Run `config add` again for another board. It goes at the end of the file,
-with a `[providers]` section when the file has none for that
-system; the rest of the file, comments included, is left as it was. When
-the file sets a `[clock]`, it also asks for the board's
+Run `config add` again for another board. It goes at the end of the file. A
+system that is not [verified](#systems) also gets a `[providers]` section with
+its feeds, before the boards. The rest of the file, comments included, is left
+as it was. When the file has a clock's address, it also asks for the board's
 [layout](docs/clock.md#layouts) there, and `--layout` sets it without asking.
 
 The clock shows the same boards, but a terminal needs no `[clock]`.
@@ -201,6 +203,7 @@ urbanist-timetable agencies WORDS               # find an agency's system by nam
 urbanist-timetable systems ID                   # print a system's block for config.toml
 urbanist-timetable systems                      # list the verified systems
 urbanist-timetable config add                   # add a board to the configuration, creating it if needed
+urbanist-timetable config show [BOARD]          # list the settings, their values and what they do
 urbanist-timetable config tidy                  # put it in order, and in the current format
 urbanist-timetable config validate              # check the configuration
 urbanist-timetable config example               # print an example that explains every setting
@@ -237,6 +240,10 @@ what the tool does not know, such as the feeds of an agency without a
 [verified system](#systems). `${NAME}` in the
 `[clock]` and `[providers.*]` settings is read from the environment, so
 keys and passwords can stay out of the file.
+
+`config show` lists the boards and the settings for the whole file, and
+`config show BOARD` every setting a board can take, each with its value or
+default and what it does.
 
 `config tidy` puts a file in order without changing what it means, and
 converts one written for v0.11 or earlier. It shows the difference and asks

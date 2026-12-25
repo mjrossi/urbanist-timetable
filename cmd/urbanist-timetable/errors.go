@@ -14,6 +14,7 @@ import (
 
 	"github.com/mjrossi/urbanist-timetable/internal/config"
 	"github.com/mjrossi/urbanist-timetable/internal/configedit"
+	"github.com/mjrossi/urbanist-timetable/internal/directory"
 	"github.com/mjrossi/urbanist-timetable/internal/fetch"
 	"github.com/mjrossi/urbanist-timetable/internal/source"
 	"github.com/mjrossi/urbanist-timetable/internal/termout"
@@ -59,6 +60,7 @@ func (e *sourceError) Unwrap() error { return e.err }
 // unknownStopsError is returned when no stop a command named exists, which
 // usually means stop names were given where IDs belong.
 type unknownStopsError struct {
+	// source is what the commands call it, or empty when it has no name yet.
 	source string
 	stops  []string
 	// similar is the stop ID that was probably meant, and noMatch reports
@@ -211,12 +213,17 @@ func hint(err error) string {
 		vars     *config.MissingEnvError
 		notSaved *notSavedError
 		unknown  *config.UnknownSystemError
+		inURL    *directory.KeyInURLError
 	)
 	switch {
+	case errors.As(err, &inURL):
+		return "set the key as an environment variable, and write ${NAME} in its place; in a shell, put the address in single quotes"
 	case errors.As(err, &usage):
 		return fmt.Sprintf("run `%s --help`", usage.command)
 	case errors.As(err, &noConfig):
 		return "create one with `urbanist-timetable config add`, or see `urbanist-timetable config example`"
+	case errors.Is(err, configedit.ErrOldFormat):
+		return "convert it with `urbanist-timetable config tidy`, then try again"
 	case errors.As(err, &keys):
 		h := "see `urbanist-timetable systems " + keys.ID + "`"
 		if keys.KeyURL != "" {
@@ -247,6 +254,8 @@ func hint(err error) string {
 		return fmt.Sprintf("%s needs settings: add a [providers.%s] block to %s (see `urbanist-timetable config example`)", src.name, src.name, src.configPath)
 	case errors.As(err, &stops) && stops.similar != "":
 		return fmt.Sprintf("did you mean the stop %q?", stops.similar)
+	case errors.As(err, &stops) && stops.source == "":
+		return "to search the feed's stops by name, run `urbanist-timetable config add` at a terminal"
 	case errors.As(err, &stops) && stops.noMatch:
 		return fmt.Sprintf("find stop IDs by name with `urbanist-timetable stops %s <name>`", stops.source)
 	case errors.As(err, &stops):

@@ -29,15 +29,16 @@ const maxListed = 20
 // Ctrl-D.
 var errInputEnded = errors.New("config: input ended before the answers were complete")
 
-// prompter asks for the answers at a terminal. open builds the chosen
-// system's source, find searches for systems and resolve looks one up by
+// prompter asks for the answers at a terminal. open is openNew, find searches for systems and resolve looks one up by
 // ID, so tests can give fakes.
 type prompter struct {
 	in      *bufio.Reader
 	out     io.Writer
-	open    func(sys directory.System, b directory.Block) (transit.Provider, error)
+	open    func(sys directory.System, b directory.Block) (p transit.Provider, missing []string, err error)
 	find    func(ctx context.Context, words string) (directory.Results, error)
 	resolve func(ctx context.Context, id string) (directory.System, directory.Block, error)
+	// feeds turns feed addresses into a system.
+	feeds func(directory.Feeds) (directory.System, directory.Block, error)
 	// taken lists the board names already in use.
 	taken []string
 	// given holds the answers from flags. Its lines when not nil and its
@@ -57,14 +58,18 @@ func (p prompter) ask(ctx context.Context) (configedit.Board, error) {
 	a := p.given
 	a.System, a.Block = sys, block
 
-	var prov transit.Provider
-	if missing := missingVars(sys); len(missing) > 0 {
-		fmt.Fprintf(p.out, "\n%s needs %s. The file will read them from the environment; set them to search for stops.\n", termout.Clean(sys.ID), strings.Join(missing, " and "))
-		if sys.KeyInfo != "" {
-			fmt.Fprintf(p.out, "Get a key at %s\n", termout.Clean(sys.KeyInfo))
-		}
-	} else if prov, err = p.open(sys, block); err != nil {
+	prov, missing, err := p.open(sys, block)
+	if err != nil {
 		fmt.Fprintf(p.out, "\nCould not open %s: %s\n", termout.Clean(sys.ID), oneLine(err))
+	}
+	if len(missing) > 0 {
+		id, vars := termout.Clean(sys.ID), strings.Join(missing, " and ")
+		if prov == nil {
+			fmt.Fprintf(p.out, "\n%s needs %s, read from the environment; set them to search for stops.\n", id, vars)
+		} else {
+			fmt.Fprintf(p.out, "\n%s needs %s for live times, read from the environment. Until then, this uses its schedule.\n", id, vars)
+		}
+		printKeySource(p.out, sys)
 	}
 
 	stop, err := p.askStop(ctx, prov)
@@ -101,6 +106,9 @@ func (p prompter) askSystem(ctx context.Context) (directory.System, directory.Bl
 				return directory.System{}, directory.Block{}, err
 			}
 		}
+		if isAddress(words) {
+			return p.askFeeds(ctx, words)
+		}
 		sys, block, err := p.resolve(ctx, words)
 		switch {
 		case err == nil:
@@ -124,13 +132,12 @@ func (p prompter) askSystem(ctx context.Context) (directory.System, directory.Bl
 		}
 		if err != nil || len(res.Systems) == 0 {
 			fmt.Fprintln(p.out, "No systems found; try the city or region, or the country for national railways.")
-			if res.NoTransitland {
-				fmt.Fprintf(p.out, "Set %s to also search Transitland.\n", directory.TransitlandKeyVar)
-			}
-			words = ""
-			continue
+			res.Systems = nil
+		} else {
+			termout.Table(p.out, systemRows(res.Systems, true))
 		}
-		termout.Table(p.out, systemRows(res.Systems, true))
+		// Like a system in the list above.
+		fmt.Fprintf(p.out, "%3d  I have the feed addresses\n", len(res.Systems)+1)
 		if res.More > 0 {
 			fmt.Fprintf(p.out, "  … and %d more; search with more words to narrow them.\n", res.More)
 		}
@@ -147,12 +154,13 @@ func (p prompter) askSystem(ctx context.Context) (directory.System, directory.Bl
 	}
 }
 
-// pickSystem asks for a number from systems. It returns the chosen system,
+// pickSystem asks for a number from systems, or the one after them to give
+// feed addresses. It returns the chosen system,
 // or else, with no ID, the words to search for next: an answer that is not a
 // number, or empty to ask for an agency again.
 func (p prompter) pickSystem(ctx context.Context, systems []directory.System) (sys directory.System, block directory.Block, words string, err error) {
 	for {
-		answer, err := p.line(ctx, fmt.Sprintf("System [1-%d], other words to search, or Enter to start over: ", len(systems)))
+		answer, err := p.line(ctx, fmt.Sprintf("System [1-%d], other words to search, or Enter to start over: ", len(systems)+1))
 		if err != nil {
 			return sys, block, "", err
 		}
@@ -160,9 +168,12 @@ func (p prompter) pickSystem(ctx context.Context, systems []directory.System) (s
 		switch {
 		case !isNumber:
 			return sys, block, answer, nil
-		case n < 1 || n > len(systems):
-			fmt.Fprintf(p.out, "Give a number from 1 to %d.\n", len(systems))
+		case n < 1 || n > len(systems)+1:
+			fmt.Fprintf(p.out, "Give a number from 1 to %d.\n", len(systems)+1)
 			continue
+		case n == len(systems)+1:
+			sys, block, err = p.askFeeds(ctx, "")
+			return sys, block, "", err
 		}
 		row := systems[n-1]
 		found, block, err := p.resolve(ctx, row.ID)

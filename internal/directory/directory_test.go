@@ -436,7 +436,6 @@ func TestBlockTOMLKeepsEveryKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := "[providers.town]\n" +
-		"type = \"gtfsrt\"\n" +
 		"static_url = \"https://example.org/gtfs.zip\"\n" +
 		"realtime_urls = [\"https://example.org/rt.pb\"]\n" +
 		"timetable = false\n"

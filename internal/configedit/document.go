@@ -26,6 +26,9 @@ type section struct {
 	// pos is the section's place in the file.
 	pos   int
 	items []item
+	// start is where the lead begins in the text, and end the end of the
+	// last line that no blank line separates from the header.
+	start, end int
 }
 
 // item is a setting with its comments, or a comment that stands alone.
@@ -39,6 +42,8 @@ type item struct {
 	// empty for a comment.
 	line string
 	kv   keyValue
+	// start is where a comment that stands alone begins in the text.
+	start int
 }
 
 // keyValue is a setting in a section or in an inline table.
@@ -76,21 +81,24 @@ func parseSections(src string) ([]section, error) {
 		}
 		gap := strings.TrimSpace(src[end:first]) == "" && strings.Count(src[end:first], "\n") > 1
 		line := strings.TrimRight(src[first:last], " \t")
-		end = last
 
 		cur := &sections[len(sections)-1]
+		if n.Kind == unstable.KeyValue || !gap && cur.end == end {
+			cur.end = last
+		}
+		end = last
 		if n.Kind == unstable.Comment {
 			if k := len(pending); k > 0 && !gap {
 				pending[k-1].lead = append(pending[k-1].lead, line)
 			} else {
-				pending = append(pending, item{gap: gap, lead: []string{line}})
+				pending = append(pending, item{gap: gap, lead: []string{line}, start: first})
 			}
 			continue
 		}
 		// The comment directly above belongs to what follows it.
 		var lead []string
 		if k := len(pending); k > 0 && !gap {
-			lead, gap = pending[k-1].lead, pending[k-1].gap
+			lead, gap, first = pending[k-1].lead, pending[k-1].gap, pending[k-1].start
 			pending = pending[:k-1]
 		}
 		cur.items = append(cur.items, pending...)
@@ -108,7 +116,7 @@ func parseSections(src string) ([]section, error) {
 		}
 		key, _ := keyOf(src, n)
 		key = foldKey(key)
-		s := section{lead: lead, header: line, trail: trail, key: key, board: -1, pos: len(sections)}
+		s := section{lead: lead, header: line, trail: trail, key: key, board: -1, pos: len(sections), start: first, end: last}
 		if key[0] == "boards" {
 			if len(key) == 1 {
 				boards++
@@ -120,6 +128,52 @@ func parseSections(src string) ([]section, error) {
 	last := &sections[len(sections)-1]
 	last.items = append(last.items, pending...)
 	return sections, p.Error()
+}
+
+// insertProvider returns src with text, a provider section, after the last
+// one, or before the first board when there is none.
+func insertProvider(src, text string) (string, error) {
+	sections, err := parseSections(src)
+	if err != nil {
+		return "", err
+	}
+	at := len(src)
+	if i := slices.IndexFunc(sections, func(s section) bool { return s.board >= 0 }); i >= 0 {
+		at = sections[i].start
+	}
+	for i, s := range sections {
+		if len(s.key) == 0 || s.key[0] != "providers" {
+			continue
+		}
+		at = s.end
+		if i+1 < len(sections) {
+			at = min(at, sections[i+1].start)
+		}
+	}
+	if strings.HasPrefix(src[at:], "\n") {
+		at++
+	}
+	eol := lineEnd(src)
+	return joinBlank(joinBlank(src[:at], text, eol), strings.TrimLeft(src[at:], "\r\n"), eol), nil
+}
+
+// lineEnd is how src ends its lines.
+func lineEnd(src string) string {
+	if strings.Contains(src, "\r\n") {
+		return "\r\n"
+	}
+	return "\n"
+}
+
+// joinBlank joins two parts of a file with a blank line between them.
+func joinBlank(a, b, eol string) string {
+	if a == "" || b == "" {
+		return a + b
+	}
+	for !strings.HasSuffix(a, eol+eol) {
+		a += eol
+	}
+	return a + b
 }
 
 // extent is where the expression n starts, after any indentation or

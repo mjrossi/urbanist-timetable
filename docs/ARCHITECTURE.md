@@ -68,7 +68,7 @@ Mobility Database's feed list, and Transitland lookups of directory IDs.
 | `internal/atomicfile` | replacing a file in one step | none |
 | `internal/linediff` | the lines that differ between two texts | none |
 | `internal/clockout` | the clock `Output`: snapshot → TC002 app → push or expire; cleanup of removed boards | `atomicfile`, `scheduler`, `render`, `awtrix` |
-| `internal/config` | TOML decoding, `${NAME}` expansion, validation, the file as written (`File`), with one block expanded (`File.Provider`), expanding a block from elsewhere (`ExpandSettings`), finding the provider each stop's `system` means (`systems.go`), the format before v0.12 (`legacy.go`), monthly request estimates | `transit`, `catalog`, `render`, `awtrix` |
+| `internal/config` | TOML decoding, `${NAME}` expansion, validation, the file as written (`File`), with one block expanded (`File.Provider`), expanding a block from elsewhere (`ExpandSettings`), finding the provider each stop's `system` means (`systems.go`), the format before v0.12 (`legacy.go`), what each setting does and its default (`settings.go`), monthly request estimates | `transit`, `catalog`, `render`, `awtrix`, `tomlout` |
 | `cmd/urbanist-timetable` | CLI commands and wiring (`wire.go`) | everything |
 
 Rules, from [CLAUDE.md](../CLAUDE.md):

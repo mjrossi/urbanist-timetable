@@ -161,3 +161,29 @@ api_key = "${TRANSITLAND_API_KEY}"
 		})
 	}
 }
+
+func TestBlockForLiveTimesAlone(t *testing.T) {
+	f := decode(t, "[providers.city]\nrealtime_urls = [\"https://city.example/a\"]\n")
+	for url, want := range map[string]bool{"https://city.example/a": true, "https://city.example/b": false} {
+		if _, found := f.BlockFor(map[string]any{"realtime_urls": []any{url}}); found != want {
+			t.Errorf("%s: found %v, want %v", url, found, want)
+		}
+	}
+	// With a schedule as well, it is not the same source.
+	if _, found := f.BlockFor(map[string]any{"static_url": "https://city.example/z", "realtime_urls": []any{"https://city.example/a"}}); found {
+		t.Error("found a block that lacks the schedule")
+	}
+}
+
+// The line of an unknown setting, or one near it, can hold a password.
+func TestUnknownSettingsAreNamedWithoutTheirLines(t *testing.T) {
+	_, err := config.Decode([]byte("[clock]\nurl = \"http://c\"\npassword = \"hunter2\"\nquiet_hour = \"hunter2\"\n[[boards]]\nname = \"a\"\nstopp = \"hunter2\"\n"))
+	if err == nil || strings.Contains(err.Error(), "hunter2") {
+		t.Fatalf("err = %v", err)
+	}
+	for _, want := range []string{"line 4: unknown setting clock.quiet_hour", "line 7: unknown setting boards.stopp"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error lacks %q:\n%v", want, err)
+		}
+	}
+}

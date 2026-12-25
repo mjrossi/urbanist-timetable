@@ -12,13 +12,14 @@ import (
 	"github.com/urfave/cli/v3"
 
 	"github.com/mjrossi/urbanist-timetable/internal/config"
+	"github.com/mjrossi/urbanist-timetable/internal/termout"
 )
 
 func configCommand() *cli.Command {
 	return &cli.Command{
 		Name:  "config",
 		Usage: "create, check or explain the configuration file",
-		Commands: []*cli.Command{addCommand(), tidyCommand(), {
+		Commands: []*cli.Command{addCommand(), showCommand(), tidyCommand(), {
 			// Its flags are not parsed, so any old call gets the explanation.
 			Name:            "init",
 			Hidden:          true,
@@ -37,7 +38,11 @@ func configCommand() *cli.Command {
 			Name:  "validate",
 			Usage: "check the configuration file and build its providers and clock client",
 			Action: func(_ context.Context, c *cli.Command) error {
-				cfg, err := loadConfig(c, warnOn(c))
+				file, err := readConfig(c, warnOn(c))
+				if err != nil {
+					return err
+				}
+				cfg, err := file.Config(os.LookupEnv)
 				if err != nil {
 					return err
 				}
@@ -53,7 +58,14 @@ func configCommand() *cli.Command {
 				w := c.Root().Writer
 				fmt.Fprintf(w, "%s: OK (%d providers, %d boards)\n", c.String("config"), len(cfg.Providers), len(cfg.Boards))
 				if cfg.Clock.URL == "" && len(cfg.Boards) > 0 {
-					fmt.Fprintln(w, "no [clock]: boards show in `departures`; add one for `clock run`")
+					fmt.Fprintln(w, "no clock address: boards show in `departures`; set clock.url for `clock run`")
+				}
+				clockOnly, sections := file.Unused()
+				if len(clockOnly) > 0 {
+					fmt.Fprintln(w, "no effect without a clock address: "+termout.Clean(strings.Join(clockOnly, ", ")))
+				}
+				if len(sections) > 0 {
+					fmt.Fprintln(w, "no board uses "+termout.Clean("providers."+strings.Join(sections, ", providers.")))
 				}
 				writeQuotaUses(w, cfg.QuotaUses(provs))
 				return nil
@@ -65,6 +77,15 @@ func configCommand() *cli.Command {
 // loadConfig loads the whole configuration, for commands that need one. It
 // tells note about a file in the old format.
 func loadConfig(c *cli.Command, note func(msg string)) (*config.Config, error) {
+	file, err := readConfig(c, note)
+	if err != nil {
+		return nil, err
+	}
+	return file.Config(os.LookupEnv)
+}
+
+// readConfig is loadConfig without the checks and the environment.
+func readConfig(c *cli.Command, note func(msg string)) (*config.File, error) {
 	path := c.String("config")
 	file, err := config.Read(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -76,7 +97,7 @@ func loadConfig(c *cli.Command, note func(msg string)) (*config.Config, error) {
 	if file.Old() {
 		note(path + " is written for v0.11 or earlier, which the next version will no longer read: convert it with `urbanist-timetable config tidy`")
 	}
-	return file.Config(os.LookupEnv)
+	return file, nil
 }
 
 // warnOn returns a note function that prints warnings.
