@@ -131,8 +131,9 @@ func (f *File) LongWaits() (LongWaits, error) {
 // ShowTimezone returns the file's show_timezone, for the same reason.
 func (f *File) ShowTimezone() bool { return f.cfg.ShowTimezone }
 
-// Provider returns the settings of the [providers.NAME] block, expanding
-// ${NAME} references in that block only, so a missing variable or a mistake
+// Provider returns the settings of the [providers.NAME] block, with its
+// ${NAME} references expanded and any keys its system needs read from the
+// environment. Only that block is read, so a missing variable or a mistake
 // elsewhere does not stop a query. found is false when there is no such
 // block.
 func (f *File) Provider(name string) (settings map[string]any, found bool, err error) {
@@ -141,7 +142,8 @@ func (f *File) Provider(name string) (settings map[string]any, found bool, err e
 		return nil, false, nil
 	}
 	missing := map[string]bool{}
-	settings = expandTable(raw, expander(os.LookupEnv, missing))
+	settings = withKeys(name, raw, false, os.LookupEnv, missing)
+	settings = expandTable(settings, expander(os.LookupEnv, missing))
 	if err := missingError(missing); err != nil {
 		return nil, false, fmt.Errorf("config: providers.%s: %w", name, err)
 	}
@@ -158,10 +160,13 @@ func (f *File) Config(lookup func(string) (string, bool)) (*Config, error) {
 	if err := c.fillStops(); err != nil {
 		return nil, fmt.Errorf("config: %w", err)
 	}
-	if err := c.expandEnv(lookup); err != nil {
-		return nil, fmt.Errorf("config: %w", err)
+	missing := map[string]bool{}
+	unresolved := c.resolveSystems(lookup, missing)
+	c.expandEnv(lookup, missing)
+	if err := missingError(missing); err != nil {
+		return nil, fmt.Errorf("config: %w", errors.Join(unresolved, err))
 	}
-	if err := c.validate(); err != nil {
+	if err := errors.Join(unresolved, c.validate()); err != nil {
 		return nil, fmt.Errorf("config: %w", err)
 	}
 	return &c, nil

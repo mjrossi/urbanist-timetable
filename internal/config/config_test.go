@@ -157,7 +157,7 @@ func TestInvalid(t *testing.T) {
 		"bad name":                     {strings.Replace(minimal, `name = "metro"`, `name = "my board"`, 1), "name"},
 		"fast poll":                    {withClock("poll_interval = \"5s\""), "clock.poll_interval"},
 		"short life":                   {withClock("lifetime = \"20s\""), "clock.lifetime"},
-		"no provider section":          {strings.Replace(minimal, "[providers.demo]", "", 1), "providers.demo"},
+		"no provider section":          {strings.Replace(minimal, "[providers.demo]", "", 1), `(metro): no verified system or [providers] section is called "demo"`},
 		"bad hours":                    {withClock("active_hours = \"6-23\""), "clock.active_hours: "},
 		"bad quiet hours":              {inClock("quiet_hours = \"23-6\"", minimal), "clock.quiet_hours: "},
 		"all-day quiet hours":          {inClock("quiet_hours = \"00:00-00:00\"", minimal), "clock.quiet_hours: "},
@@ -171,7 +171,7 @@ func TestInvalid(t *testing.T) {
 		"negative rows":                {withClock("max_rows = -1"), "max_rows"},
 		"bad group":                    {withClock("group = \"line\""), "group"},
 		"train needs rows":             {withClock("group = \"train\""), "group"},
-		"fallback no provider section": {minimal + "[boards.fallback]\nsystem = \"nope\"\nstop = \"BC\"\n", "(metro): fallback: no [providers.nope]"},
+		"fallback no provider section": {minimal + "[boards.fallback]\nsystem = \"nope\"\nstop = \"BC\"\n", `(metro): fallback: no verified system or [providers] section is called "nope"`},
 		"fallback missing stop":        {minimal + "[boards.fallback]\nsystem = \"demo\"\n", "(metro): fallback: stop is required"},
 		"fallback is the stop itself":  {minimal + "[boards.fallback]\nsystem = \"demo\"\nstop = \"s1\"\n", "(metro): fallback: is the stop itself"},
 		"nested fallback":              {minimal + "[boards.fallback]\nsystem = \"demo\"\nstop = \"BC\"\n[boards.fallback.fallback]\nsystem = \"demo\"\nstop = \"x\"\n", "fallback"},
@@ -395,7 +395,7 @@ func TestProviderSystem(t *testing.T) {
 	base := strings.Replace(minimal, "%s", "clock.local", 1)
 	tests := map[string]struct{ block, want string }{
 		"unknown system":  {"[providers.x]\nsystem = \"atlantis-metro\"\n", "unknown system"},
-		"missing keys":    {"[providers.metro]\nsystem = \"metro-lisboa\"\n", "client_id and client_secret"},
+		"missing keys":    {"[providers.metro]\nsystem = \"metro-lisboa\"\n", "METRO_LISBOA_CLIENT_ID, METRO_LISBOA_CLIENT_SECRET"},
 		"system and type": {"[providers.x]\nsystem = \"bart\"\ntype = \"gtfsrt\"\n", "not both"},
 	}
 	for name, tt := range tests {

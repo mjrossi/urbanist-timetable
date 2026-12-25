@@ -264,8 +264,7 @@ var envRef = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)\}`)
 
 // expandEnv works on decoded values rather than the raw file so that
 // references in comments are left alone and values need no TOML escaping.
-func (c *Config) expandEnv(lookup func(string) (string, bool)) error {
-	missing := map[string]bool{}
+func (c *Config) expandEnv(lookup func(string) (string, bool), missing map[string]bool) {
 	expand := expander(lookup, missing)
 	c.Clock.URL = expand(c.Clock.URL)
 	c.Clock.Username = expand(c.Clock.Username)
@@ -275,7 +274,6 @@ func (c *Config) expandEnv(lookup func(string) (string, bool)) error {
 		blocks[name] = expandTable(settings, expand)
 	}
 	c.Providers = blocks
-	return missingError(missing)
 }
 
 // expander replaces ${NAME} references through lookup, recording the names
@@ -425,7 +423,7 @@ func (c *Config) validate() error {
 				b.location = loc
 			}
 		}
-		if err := b.validate(c.Providers); err != nil {
+		if err := b.validate(); err != nil {
 			errs = append(errs, boardError(i, *b, err))
 		}
 		if seen[b.Name] {
@@ -467,7 +465,7 @@ func (b *Board) applyDefaults() {
 	}
 }
 
-func (b *Board) validate(providers map[string]map[string]any) error {
+func (b *Board) validate() error {
 	var errs []error
 	if !awtrix.ValidAppName(b.Name) {
 		errs = append(errs, fmt.Errorf("name %q must be 1-32 letters, digits, - or _", b.Name))
@@ -491,19 +489,24 @@ func (b *Board) validate(providers map[string]map[string]any) error {
 		errs = append(errs, errors.New("durations must not be negative"))
 	}
 	for j, s := range b.Stops {
-		label := ""
-		if b.listed {
-			label = fmt.Sprintf("stops[%d]: ", j)
-		}
-		for _, err := range s.validate(providers) {
-			errs = append(errs, fmt.Errorf("%s%w", label, err))
+		for _, err := range s.validate() {
+			errs = append(errs, fmt.Errorf("%s%w", b.stopLabel(j), err))
 		}
 	}
 	return errors.Join(errs...)
 }
 
-func (s Stop) validate(providers map[string]map[string]any) []error {
-	if err := checkSource(s.System, s.ID, providers); err != nil {
+// stopLabel says which stop an error is about, for a board that lists its
+// stops.
+func (b *Board) stopLabel(j int) string {
+	if !b.listed {
+		return ""
+	}
+	return fmt.Sprintf("stops[%d]: ", j)
+}
+
+func (s Stop) validate() []error {
+	if err := checkSource(s.System, s.ID); err != nil {
 		return []error{err}
 	}
 	var errs []error
@@ -511,7 +514,7 @@ func (s Stop) validate(providers map[string]map[string]any) []error {
 		errs = append(errs, errors.New("min_lead must not be negative"))
 	}
 	if fb := s.Fallback; fb != nil {
-		if err := checkSource(fb.System, fb.ID, providers); err != nil {
+		if err := checkSource(fb.System, fb.ID); err != nil {
 			errs = append(errs, fmt.Errorf("fallback: %w", err))
 		} else if fb.System == s.System && fb.ID == s.ID {
 			errs = append(errs, errors.New("fallback: is the stop itself"))
@@ -520,7 +523,7 @@ func (s Stop) validate(providers map[string]map[string]any) []error {
 	return errs
 }
 
-func checkSource(system, stop string, providers map[string]map[string]any) error {
+func checkSource(system, stop string) error {
 	switch {
 	case system == "" && stop == "":
 		return errors.New("system and stop are required")
@@ -528,9 +531,6 @@ func checkSource(system, stop string, providers map[string]map[string]any) error
 		return errors.New("system is required")
 	case stop == "":
 		return errors.New("stop is required")
-	}
-	if _, ok := providers[system]; !ok {
-		return fmt.Errorf("no [providers.%s] section", system)
 	}
 	return nil
 }
