@@ -65,7 +65,7 @@ func addConfig(ctx context.Context, c *cli.Command) error {
 	// A block already in the file is taken to be set up.
 	var missing []string
 	if added != "" {
-		missing = a.system.missing()
+		missing = missingVars(a.system)
 	}
 	if c.Bool("stdout") {
 		if _, err := io.WriteString(c.Root().Writer, src); err != nil {
@@ -94,13 +94,9 @@ func addConfig(ctx context.Context, c *cli.Command) error {
 // encoding the configuration again, which would drop the file's comments.
 // added names the block it added, if any.
 func appendBoard(old []byte, existing *config.File, a boardAnswers) (src, added string, err error) {
-	sys := a.system
-	name, found := findBlock(existing.Blocks(), sys.settings)
+	name, found := findBlock(existing.Blocks(), a.block.Settings())
 	if !found {
-		name = unused(sys.name, slices.Collect(maps.Keys(existing.Blocks())))
-	}
-	if a.system, err = sys.renamed(name); err != nil {
-		return "", "", err
+		name = unused(a.system.BlockName(), slices.Collect(maps.Keys(existing.Blocks())))
 	}
 
 	b := append([]byte(nil), old...)
@@ -109,11 +105,15 @@ func appendBoard(old []byte, existing *config.File, a boardAnswers) (src, added 
 	}
 	b = append(b, '\n')
 	if !found {
-		b = append(b, systemSection(a.system)...)
+		section, err := systemSection(a.system, a.block, name)
+		if err != nil {
+			return "", "", err
+		}
+		b = append(b, section...)
 		b = append(b, '\n')
 		added = name
 	}
-	b = append(b, boardSection(a)...)
+	b = append(b, boardSection(a, name)...)
 
 	src = string(b)
 	if err := checkConfig(src); err != nil {

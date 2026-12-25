@@ -15,6 +15,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/mjrossi/urbanist-timetable/internal/directory"
+	"github.com/mjrossi/urbanist-timetable/pkg/transit/catalog"
 )
 
 // server serves testdata: feeds_v2.csv, a trimmed copy of the Mobility
@@ -441,5 +442,67 @@ func TestBlockTOMLKeepsEveryKey(t *testing.T) {
 		"timetable = false\n"
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("TOML (-want +got):\n%s", diff)
+	}
+}
+
+func TestResolveCatalogSystem(t *testing.T) {
+	tests := map[string]struct {
+		toml     string
+		settings map[string]any
+		needs    []string
+	}{
+		"bart": {
+			toml:     "[providers.home]\nsystem = \"bart\"\n",
+			settings: map[string]any{"system": "bart"},
+		},
+		"metro-lisboa": {
+			toml: "[providers.home]\nsystem = \"metro-lisboa\"\nclient_id = \"${METRO_LISBOA_CLIENT_ID}\"\nclient_secret = \"${METRO_LISBOA_CLIENT_SECRET}\"\n",
+			settings: map[string]any{
+				"system": "metro-lisboa", "client_id": "${METRO_LISBOA_CLIENT_ID}", "client_secret": "${METRO_LISBOA_CLIENT_SECRET}",
+			},
+			needs: []string{"METRO_LISBOA_CLIENT_ID", "METRO_LISBOA_CLIENT_SECRET"},
+		},
+		"tfl": {
+			toml:     "[providers.home]\nsystem = \"tfl\"\n# Optional, once TFL_APP_KEY is set:\n# app_key = \"${TFL_APP_KEY}\"\n",
+			settings: map[string]any{"system": "tfl"},
+		},
+	}
+	for id, tt := range tests {
+		t.Run(id, func(t *testing.T) {
+			// No server: the catalog needs none.
+			sys, b, err := (&directory.Directory{}).Resolve(t.Context(), id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if sys.ID != id || sys.BlockName() != id || sys.InfoURL == "" {
+				t.Errorf("system %+v", sys)
+			}
+			if diff := cmp.Diff(tt.needs, sys.Needs); diff != "" {
+				t.Errorf("needs (-want +got):\n%s", diff)
+			}
+			if diff := cmp.Diff(tt.settings, b.Settings()); diff != "" {
+				t.Errorf("settings (-want +got):\n%s", diff)
+			}
+			got, err := b.TOML("home")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if diff := cmp.Diff(tt.toml, got); diff != "" {
+				t.Errorf("TOML (-want +got):\n%s", diff)
+			}
+		})
+	}
+	if _, _, err := (&directory.Directory{}).Resolve(t.Context(), "nowhere"); !errors.Is(err, catalog.ErrUnknownSystem) {
+		t.Errorf("err = %v, want ErrUnknownSystem", err)
+	}
+}
+
+// A shared feed picked from a search row is named after that row's agency,
+// not after the feed or whichever agency the lookup returned.
+func TestSystemAsRow(t *testing.T) {
+	sys := directory.System{ID: "f-delfi~de", Agency: "Germany (DELFI)", Source: directory.SourceTransitland}
+	got := sys.As(directory.System{ID: "f-delfi~de", Agency: "Berliner Verkehrsbetriebe (BVG)", Name: "Germany (DELFI)", Place: "Berlin, Germany"})
+	if got.BlockName() != "bvg" || got.Title() != "Berliner Verkehrsbetriebe (BVG) Germany (DELFI)" || got.Place != "Berlin, Germany" {
+		t.Errorf("got %+v", got)
 	}
 }

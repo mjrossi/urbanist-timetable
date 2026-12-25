@@ -15,9 +15,9 @@ import (
 	"github.com/urfave/cli/v3"
 
 	"github.com/mjrossi/urbanist-timetable/internal/config"
+	"github.com/mjrossi/urbanist-timetable/internal/directory"
 	"github.com/mjrossi/urbanist-timetable/internal/render"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit"
-	"github.com/mjrossi/urbanist-timetable/pkg/transit/catalog"
 )
 
 // startConfig writes the file `config init --system bart --stop EMBR`
@@ -295,7 +295,7 @@ func TestPrompterForAnotherBoard(t *testing.T) {
 			p := withCatalog(prompter{
 				in:  bufio.NewReader(strings.NewReader(tt.input)),
 				out: &out,
-				open: func(chosenSystem) (transit.Provider, error) {
+				open: func(directory.System, directory.Block) (transit.Provider, error) {
 					return fakeSource{stops: []transit.Stop{{ID: "127", Name: "Times Sq-42 St"}}}, nil
 				},
 				taken:      []string{"times-sq-42-st"},
@@ -356,7 +356,7 @@ func TestGivenAnswers(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if diff := cmp.Diff(tt.want, got, cmp.AllowUnexported(boardAnswers{}, chosenSystem{})); diff != "" {
+			if diff := cmp.Diff(tt.want, got, cmp.AllowUnexported(boardAnswers{})); diff != "" {
 				t.Errorf("answers (-want +got):\n%s", diff)
 			}
 		})
@@ -366,8 +366,7 @@ func TestGivenAnswers(t *testing.T) {
 // The stop search opens the block the board will read, found by its
 // system rather than by its name.
 func TestOpenChosen(t *testing.T) {
-	bart, _ := catalog.Get("bart")
-	sys := catalogChoice(bart)
+	sys, block := resolved(t, "bart")
 	for _, tt := range []struct {
 		name, file, err string
 	}{
@@ -384,7 +383,7 @@ func TestOpenChosen(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, err = openChosen(t.Context(), path, existing, sys, nil)
+			_, err = openChosen(t.Context(), path, existing, sys, block, nil)
 			if tt.err == "" && err != nil || tt.err != "" && (err == nil || !strings.Contains(err.Error(), tt.err)) {
 				t.Errorf("error %v, want %q", err, tt.err)
 			}

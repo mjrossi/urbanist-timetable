@@ -68,7 +68,8 @@ func boardFlags() []cli.Flag {
 // boardAnswers is what a new board holds: its system, its stops, and how it
 // shows on the clock.
 type boardAnswers struct {
-	system chosenSystem
+	system directory.System
+	block  directory.Block
 	stops  []transit.Stop
 	lines  []string
 	board  string
@@ -76,103 +77,10 @@ type boardAnswers struct {
 	layout render.Layout
 }
 
-// chosenSystem is the system a new configuration uses: a catalog entry or a
-// directory result.
-type chosenSystem struct {
-	// source opens the system: its catalog or directory ID.
-	source string
-	// name names its [providers] block, which boards refer to.
-	name    string
-	title   string
-	place   string
-	info    string
-	needs   []string
-	keyInfo string
-	// block is the [providers] block, with any comment before it.
-	block string
-	// settings is the block's settings, before ${NAME} is expanded.
-	settings map[string]any
-	// warning is printed once the system is chosen.
-	warning string
-	// found and foundBlock are the directory's system and block, for as.
-	found      *directory.System
-	foundBlock directory.Block
-}
-
-// as names a directory system after the search row it was picked from. A
-// regional or national feed carries many agencies, and the lookup by ID
-// cannot know which one the person was looking for.
-func (c chosenSystem) as(row directory.System) (chosenSystem, error) {
-	if c.found == nil || row.Agency == "" {
-		return c, nil
-	}
-	sys := *c.found
-	sys.Agency, sys.Name, sys.Place = row.Agency, row.Name, cmp.Or(row.Place, sys.Place)
-	out, err := directoryChoice(sys, c.foundBlock)
-	out.warning = c.warning
-	return out, err
-}
-
-func catalogChoice(sys catalog.System) chosenSystem {
-	c := chosenSystem{
-		source: sys.ID, name: sys.ID, title: sys.Title(), place: sys.City, info: sys.InfoURL,
-		block: providerBlock(sys, sys.ID), settings: map[string]any{"system": sys.ID},
-	}
-	for _, k := range sys.RequiredOptions {
-		c.needs = append(c.needs, sys.EnvName(k))
-	}
-	return c
-}
-
-func directoryChoice(sys directory.System, b directory.Block) (chosenSystem, error) {
-	name := sys.BlockName()
-	text, err := directoryBlock(b, name)
-	if err != nil {
-		return chosenSystem{}, err
-	}
-	return chosenSystem{
-		source: sys.ID, name: name, title: sys.Title(), place: sys.Place,
-		needs: sys.Needs, keyInfo: sys.KeyInfo,
-		block: text, settings: b.Settings(),
-		found: &sys, foundBlock: b,
-	}, nil
-}
-
-func directoryBlock(b directory.Block, name string) (string, error) {
-	text, err := b.TOML(name)
-	if err != nil {
-		return "", err
-	}
-	return "# " + termout.Clean(b.Comment) + "\n" + text, nil
-}
-
-// renamed returns c with its [providers] block named name.
-func (c chosenSystem) renamed(name string) (chosenSystem, error) {
-	if name == c.name {
-		return c, nil
-	}
-	if c.found != nil {
-		text, err := directoryBlock(c.foundBlock, name)
-		if err != nil {
-			return chosenSystem{}, err
-		}
-		c.block = text
-	} else {
-		sys, ok := catalog.Get(c.source)
-		if !ok {
-			return chosenSystem{}, unknownSystemError(c.source)
-		}
-		c.block = providerBlock(sys, name)
-	}
-	c.name = name
-	return c, nil
-}
-
-// missing lists the environment variables the system needs that are not
-// set.
-func (c chosenSystem) missing() []string {
+// missingVars lists the environment variables sys needs that are not set.
+func missingVars(sys directory.System) []string {
 	var out []string
-	for _, v := range c.needs {
+	for _, v := range sys.Needs {
 		if os.Getenv(v) == "" {
 			out = append(out, v)
 		}
@@ -180,28 +88,17 @@ func (c chosenSystem) missing() []string {
 	return out
 }
 
-// resolveChoice finds a system by catalog or directory ID.
-func resolveChoice(ctx context.Context, dir *directory.Directory, id string) (chosenSystem, error) {
-	if sys, ok := catalog.Get(id); ok {
-		return catalogChoice(sys), nil
-	}
-	if !directory.IsID(id) {
-		return chosenSystem{}, unknownSystemError(id)
-	}
-	sys, b, err := dir.Resolve(ctx, id)
+// chooseSystem finds a system for a new board by its ID, and warns when its
+// schedule is large.
+func chooseSystem(ctx context.Context, w io.Writer, dir *directory.Directory, id string) (directory.System, directory.Block, error) {
+	sys, b, err := resolveSystem(ctx, dir, id)
 	if err != nil {
-		return chosenSystem{}, err
+		return sys, b, err
 	}
-	c, err := directoryChoice(sys, b)
-	if err != nil {
-		return chosenSystem{}, err
+	if mb := dir.LargeSchedule(ctx, sys); mb > 0 {
+		fmt.Fprintf(w, "warning: %s's schedule is %d MB, which a small machine such as a NAS may struggle to load\n", id, mb)
 	}
-	if sys.StaticURL != "" {
-		if n, ok := dir.ScheduleSize(ctx, sys.StaticURL); ok && n > directory.LargeSchedule {
-			c.warning = fmt.Sprintf("warning: %s's schedule is %d MB, which a small machine such as a NAS may struggle to load", id, n>>20)
-		}
-	}
-	return c, nil
+	return sys, b, nil
 }
 
 func initConfig(ctx context.Context, c *cli.Command) error {
@@ -225,7 +122,7 @@ func initConfig(ctx context.Context, c *cli.Command) error {
 		if _, err := io.WriteString(c.Root().Writer, src); err != nil {
 			return err
 		}
-		if missing := a.system.missing(); len(missing) > 0 {
+		if missing := missingVars(a.system); len(missing) > 0 {
 			printKeyHint(c.Root().ErrWriter, a.system, missing, "")
 		}
 		return nil
@@ -238,12 +135,12 @@ func initConfig(ctx context.Context, c *cli.Command) error {
 	}
 	w := c.Root().Writer
 	fmt.Fprintf(w, "Saved %s.\n", path)
-	printTry(w, a.system, a.system.missing(), "urbanist-timetable departures")
+	printTry(w, a.system, missingVars(a.system), "urbanist-timetable departures")
 	return nil
 }
 
 // printTry says what to run next, once the missing variables are set.
-func printTry(w io.Writer, sys chosenSystem, missing []string, try string) {
+func printTry(w io.Writer, sys directory.System, missing []string, try string) {
 	if len(missing) > 0 {
 		printKeyHint(w, sys, missing, ", then try: "+try)
 		return
@@ -252,10 +149,10 @@ func printTry(w io.Writer, sys chosenSystem, missing []string, try string) {
 }
 
 // printKeyHint says which variables to set and where to get a key.
-func printKeyHint(w io.Writer, sys chosenSystem, missing []string, then string) {
+func printKeyHint(w io.Writer, sys directory.System, missing []string, then string) {
 	fmt.Fprintf(w, "Set %s in the environment%s\n", strings.Join(missing, " and "), then)
-	if sys.keyInfo != "" {
-		fmt.Fprintf(w, "Get a key at %s\n", termout.Clean(sys.keyInfo))
+	if sys.KeyInfo != "" {
+		fmt.Fprintf(w, "Get a key at %s\n", termout.Clean(sys.KeyInfo))
 	}
 }
 
@@ -276,16 +173,16 @@ func askAnswers(ctx context.Context, c *cli.Command, existing *config.File) (boa
 	p := prompter{
 		in:  bufio.NewReader(c.Root().Reader),
 		out: c.Root().ErrWriter,
-		open: func(sys chosenSystem) (transit.Provider, error) {
-			return openChosen(ctx, path, existing, sys, dir, providerOptions(c)...)
+		open: func(sys directory.System, b directory.Block) (transit.Provider, error) {
+			return openChosen(ctx, path, existing, sys, b, dir, providerOptions(c)...)
 		},
 		find: func(ctx context.Context, words string) (directory.Results, error) {
 			res, err := dir.Search(ctx, words)
 			remember(c, recent.AddSystems(cacheDir(c), systemEntries(res.Systems)))
 			return res, err
 		},
-		resolve: func(ctx context.Context, id string) (chosenSystem, error) {
-			return resolveChoice(ctx, dir, id)
+		resolve: func(ctx context.Context, id string) (directory.System, directory.Block, error) {
+			return chooseSystem(ctx, c.Root().ErrWriter, dir, id)
 		},
 		taken:      existing.BoardNames(),
 		given:      given,
@@ -293,7 +190,7 @@ func askAnswers(ctx context.Context, c *cli.Command, existing *config.File) (boa
 	}
 	a, err := p.ask(ctx)
 	if err == nil {
-		rememberStops(c, a.system.source, stopEntries(a.stops))
+		rememberStops(c, a.system.ID, stopEntries(a.stops))
 	}
 	return a, err
 }
@@ -301,14 +198,14 @@ func askAnswers(ctx context.Context, c *cli.Command, existing *config.File) (boa
 // openChosen opens sys for the stop search. A block in the file for sys is
 // the one the board will read, so it is opened; otherwise sys is opened by
 // its ID, and a block that only shares that name is not used.
-func openChosen(ctx context.Context, path string, existing *config.File, sys chosenSystem, dir *directory.Directory, opts ...providers.Option) (transit.Provider, error) {
-	if name, ok := findBlock(existing.Blocks(), sys.settings); ok {
+func openChosen(ctx context.Context, path string, existing *config.File, sys directory.System, b directory.Block, dir *directory.Directory, opts ...providers.Option) (transit.Provider, error) {
+	if name, ok := findBlock(existing.Blocks(), b.Settings()); ok {
 		return openSource(ctx, path, name, dir, opts...)
 	}
-	if cs, ok := catalog.Get(sys.source); ok {
-		return providers.Open(sys.source, envSettings(cs), opts...)
+	if cs, ok := catalog.Get(sys.ID); ok {
+		return providers.Open(sys.ID, envSettings(cs), opts...)
 	}
-	return openDirectorySystem(ctx, dir, sys.source, opts...)
+	return openDirectorySystem(ctx, dir, sys.ID, opts...)
 }
 
 // givenAnswers reads the board flags other than --system and --stop. They
@@ -342,19 +239,14 @@ func answersFromFlags(ctx context.Context, c *cli.Command, dir *directory.Direct
 	if err != nil {
 		return boardAnswers{}, err
 	}
-	sys, err := resolveChoice(ctx, dir, id)
-	if err != nil {
+	if a.system, a.block, err = chooseSystem(ctx, c.Root().ErrWriter, dir, id); err != nil {
 		return boardAnswers{}, err
 	}
-	if sys.warning != "" {
-		fmt.Fprintln(c.Root().ErrWriter, sys.warning)
-	}
-	a.system = sys
 	for _, s := range dedupe(stops) {
 		a.stops = append(a.stops, transit.Stop{ID: s})
 	}
 	if a.board == "" {
-		a.board = unused(slug(sys.name+"-"+stops[0]), taken)
+		a.board = unused(slug(a.system.BlockName()+"-"+stops[0]), taken)
 	}
 	return a, nil
 }
@@ -403,9 +295,9 @@ var errInputEnded = errors.New("config: input ended before the answers were comp
 type prompter struct {
 	in      *bufio.Reader
 	out     io.Writer
-	open    func(sys chosenSystem) (transit.Provider, error)
+	open    func(sys directory.System, b directory.Block) (transit.Provider, error)
 	find    func(ctx context.Context, words string) (directory.Results, error)
-	resolve func(ctx context.Context, id string) (chosenSystem, error)
+	resolve func(ctx context.Context, id string) (directory.System, directory.Block, error)
 	// taken lists the board names already in use.
 	taken []string
 	// given holds the answers from flags. Its lines when not nil and its
@@ -418,25 +310,21 @@ type prompter struct {
 }
 
 func (p prompter) ask(ctx context.Context) (boardAnswers, error) {
-	sys, err := p.askSystem(ctx)
+	sys, block, err := p.askSystem(ctx)
 	if err != nil {
 		return boardAnswers{}, err
 	}
 	a := p.given
-	a.system = sys
-	// Before the stop search, which downloads the schedule.
-	if sys.warning != "" {
-		fmt.Fprintln(p.out, sys.warning)
-	}
+	a.system, a.block = sys, block
 
 	var prov transit.Provider
-	if missing := sys.missing(); len(missing) > 0 {
-		fmt.Fprintf(p.out, "\n%s needs %s. The file will read them from the environment; set them to search for stops.\n", sys.source, strings.Join(missing, " and "))
-		if sys.keyInfo != "" {
-			fmt.Fprintf(p.out, "Get a key at %s\n", termout.Clean(sys.keyInfo))
+	if missing := missingVars(sys); len(missing) > 0 {
+		fmt.Fprintf(p.out, "\n%s needs %s. The file will read them from the environment; set them to search for stops.\n", sys.ID, strings.Join(missing, " and "))
+		if sys.KeyInfo != "" {
+			fmt.Fprintf(p.out, "Get a key at %s\n", termout.Clean(sys.KeyInfo))
 		}
-	} else if prov, err = p.open(sys); err != nil {
-		fmt.Fprintf(p.out, "\nCould not open %s: %s\n", sys.source, oneLine(err))
+	} else if prov, err = p.open(sys, block); err != nil {
+		fmt.Fprintf(p.out, "\nCould not open %s: %s\n", sys.ID, oneLine(err))
 	}
 
 	stop, err := p.askStop(ctx, prov)
@@ -463,22 +351,22 @@ func (p prompter) ask(ctx context.Context) (boardAnswers, error) {
 	return a, nil
 }
 
-func (p prompter) askSystem(ctx context.Context) (chosenSystem, error) {
+func (p prompter) askSystem(ctx context.Context) (directory.System, directory.Block, error) {
 	fmt.Fprintln(p.out, "Find your transit system by agency or city, such as \"lisbon\" or \"mta\", or give a system ID.")
 	words := ""
 	for {
 		if words == "" {
 			var err error
 			if words, err = p.required(ctx, "Agency or city: "); err != nil {
-				return chosenSystem{}, err
+				return directory.System{}, directory.Block{}, err
 			}
 		}
-		c, err := p.resolve(ctx, words)
+		sys, block, err := p.resolve(ctx, words)
 		switch {
 		case err == nil:
-			return c, nil
+			return sys, block, nil
 		case ctx.Err() != nil:
-			return chosenSystem{}, ctx.Err()
+			return directory.System{}, directory.Block{}, ctx.Err()
 		case directory.IsID(words) && !errors.Is(err, directory.ErrUnknownID):
 			// An ID that exists but could not be looked up, such as
 			// offline: searching for it as words would hide why.
@@ -489,7 +377,7 @@ func (p prompter) askSystem(ctx context.Context) (chosenSystem, error) {
 		fmt.Fprintln(p.out, "Searching…")
 		res, err := p.find(ctx, words)
 		if ctx.Err() != nil {
-			return chosenSystem{}, ctx.Err()
+			return directory.System{}, directory.Block{}, ctx.Err()
 		}
 		for _, problem := range res.Problems {
 			fmt.Fprintf(p.out, "warning: %s\n", oneLine(problem))
@@ -512,47 +400,40 @@ func (p prompter) askSystem(ctx context.Context) (chosenSystem, error) {
 		if hasUnsure(res.Systems) {
 			fmt.Fprintln(p.out, "  "+unsureNote)
 		}
-		chosen, next, err := p.pickSystem(ctx, res.Systems)
-		switch {
-		case err != nil:
-			return chosenSystem{}, err
-		case chosen != nil:
-			return *chosen, nil
+		sys, block, words, err = p.pickSystem(ctx, res.Systems)
+		if err != nil || sys.ID != "" {
+			return sys, block, err
 		}
-		words = next
 	}
 }
 
 // pickSystem asks for a number from systems. It returns the chosen system,
-// or else the words to search for next: an answer that is not a number, or
-// empty to ask for an agency again.
-func (p prompter) pickSystem(ctx context.Context, systems []directory.System) (*chosenSystem, string, error) {
+// or else, with no ID, the words to search for next: an answer that is not a
+// number, or empty to ask for an agency again.
+func (p prompter) pickSystem(ctx context.Context, systems []directory.System) (sys directory.System, block directory.Block, words string, err error) {
 	for {
 		answer, err := p.line(ctx, fmt.Sprintf("System [1-%d], other words to search, or Enter to start over: ", len(systems)))
 		if err != nil {
-			return nil, "", err
+			return sys, block, "", err
 		}
 		n, isNumber := number(answer)
 		switch {
 		case !isNumber:
-			return nil, answer, nil
+			return sys, block, answer, nil
 		case n < 1 || n > len(systems):
 			fmt.Fprintf(p.out, "Give a number from 1 to %d.\n", len(systems))
 			continue
 		}
 		row := systems[n-1]
-		c, err := p.resolve(ctx, row.ID)
-		if err == nil {
-			c, err = c.as(row)
-		}
+		found, block, err := p.resolve(ctx, row.ID)
 		if ctx.Err() != nil {
-			return nil, "", ctx.Err()
+			return sys, block, "", ctx.Err()
 		}
 		if err != nil {
 			fmt.Fprintf(p.out, "Could not use %s: %s\n", row.ID, oneLine(err))
 			continue
 		}
-		return &c, "", nil
+		return found.As(row), block, "", nil
 	}
 }
 
@@ -714,9 +595,13 @@ func renderConfig(a boardAnswers) (string, error) {
 	var b strings.Builder
 	b.WriteString("# Written by `urbanist-timetable config init`.\n")
 	b.WriteString("# `urbanist-timetable config example` explains every setting.\n\n")
-	b.WriteString(systemSection(a.system))
+	section, err := systemSection(a.system, a.block, a.system.BlockName())
+	if err != nil {
+		return "", err
+	}
+	b.WriteString(section)
 	b.WriteString("\n")
-	b.WriteString(boardSection(a))
+	b.WriteString(boardSection(a, a.system.BlockName()))
 	b.WriteString("\n# To show the boards on an AWTRIX NG clock, add its address and run\n")
 	b.WriteString("# `urbanist-timetable clock preview`, then `clock run`:\n")
 	b.WriteString("# [clock]\n")
@@ -736,23 +621,31 @@ func checkConfig(src string) error {
 	return err
 }
 
-// systemSection is the system's [providers] block, after a line naming it.
-func systemSection(sys chosenSystem) string {
-	var b strings.Builder
-	fmt.Fprintf(&b, "# %s", termout.Clean(sys.title))
-	if sys.place != "" {
-		fmt.Fprintf(&b, ", %s", termout.Clean(sys.place))
+// systemSection is the system's [providers] block, named name, after a line
+// naming the system.
+func systemSection(sys directory.System, block directory.Block, name string) (string, error) {
+	text, err := block.TOML(name)
+	if err != nil {
+		return "", err
 	}
-	if sys.info != "" {
-		fmt.Fprintf(&b, ". More: %s", sys.info)
+	var b strings.Builder
+	fmt.Fprintf(&b, "# %s", termout.Clean(sys.Title()))
+	if sys.Place != "" {
+		fmt.Fprintf(&b, ", %s", termout.Clean(sys.Place))
+	}
+	if sys.InfoURL != "" {
+		fmt.Fprintf(&b, ". More: %s", sys.InfoURL)
 	}
 	b.WriteString("\n")
-	b.WriteString(sys.block)
-	return b.String()
+	if block.Comment != "" {
+		fmt.Fprintf(&b, "# %s\n", termout.Clean(block.Comment))
+	}
+	b.WriteString(text)
+	return b.String(), nil
 }
 
-// boardSection is the board, its stops reading from the system's block.
-func boardSection(a boardAnswers) string {
+// boardSection is the board, its stops reading from the block named provider.
+func boardSection(a boardAnswers, provider string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# `urbanist-timetable departures` shows every board; `departures %s`, this one.\n", a.board)
 	b.WriteString("[[boards]]\n")
@@ -767,7 +660,7 @@ func boardSection(a boardAnswers) string {
 	}
 	for _, s := range a.stops {
 		b.WriteString("\n[[boards.stops]]\n")
-		fmt.Fprintf(&b, "provider = %s\n", tomlout.String(a.system.name))
+		fmt.Fprintf(&b, "provider = %s\n", tomlout.String(provider))
 		fmt.Fprintf(&b, "stop = %s", tomlout.String(s.ID))
 		if name := termout.Clean(s.Name); name != "" {
 			fmt.Fprintf(&b, "  # %s", name)
@@ -777,21 +670,6 @@ func boardSection(a boardAnswers) string {
 	}
 	if a.layout != "" {
 		fmt.Fprintf(&b, "\n[boards.clock]\nlayout = %s\n", tomlout.String(string(a.layout)))
-	}
-	return b.String()
-}
-
-// providerBlock is a [providers] block for sys, reading the settings it
-// requires from the environment. Optional settings are commented out,
-// because a ${NAME} that is not set fails the block.
-func providerBlock(sys catalog.System, name string) string {
-	var b strings.Builder
-	fmt.Fprintf(&b, "[providers.%s]\nsystem = %s\n", tomlout.Key(name), tomlout.String(sys.ID))
-	for _, k := range sys.RequiredOptions {
-		fmt.Fprintf(&b, "%s = %s\n", k, tomlout.String("${"+sys.EnvName(k)+"}"))
-	}
-	for _, k := range sys.OptionalOptions {
-		fmt.Fprintf(&b, "# Optional, once %s is set:\n# %s = %s\n", sys.EnvName(k), k, tomlout.String("${"+sys.EnvName(k)+"}"))
 	}
 	return b.String()
 }

@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 
@@ -84,24 +86,68 @@ func showSystem(ctx context.Context, c *cli.Command) error {
 		return newUsageError(c, "give one system ID, such as `systems show bart`")
 	}
 	id := c.Args().First()
-	s, ok := catalog.Get(id)
-	if !ok && directory.IsID(id) {
-		return showDirectorySystem(ctx, c, id)
+	dir := newDirectory(c)
+	sys, block, err := resolveSystem(ctx, dir, id)
+	if err != nil {
+		return err
 	}
-	if !ok {
-		return unknownSystemError(id)
+	text, err := block.TOML(id)
+	if err != nil {
+		return err
 	}
 	w := c.Root().Writer
+	s, verified := catalog.Get(id)
+	if verified {
+		describeVerified(w, s)
+	} else {
+		describeListed(w, sys, block, dir.LargeSchedule(ctx, sys))
+	}
+	fmt.Fprintf(w, "\n%s", text)
+	fmt.Fprintf(w, "\n# Find stop IDs: urbanist-timetable stops search %s <words...>\n", id)
+	if verified {
+		fmt.Fprintf(w, "# Example stop: %s\n", s.SampleStop)
+	}
+	return nil
+}
+
+// describeVerified prints what the catalog records about s, as comments.
+func describeVerified(w io.Writer, s catalog.System) {
 	fmt.Fprintf(w, "# %s, %s (%s)\n", s.Title(), s.City, s.Country)
 	fmt.Fprintf(w, "# Status: %s, last verified %s. Data: %s.\n", s.Status, s.Verified, s.DataLicense)
 	fmt.Fprintf(w, "# More: %s\n", s.InfoURL)
 	for line := range strings.SplitSeq(strings.TrimSpace(s.Notes), "\n") {
 		fmt.Fprintf(w, "# %s\n", line)
 	}
-	fmt.Fprintf(w, "\n%s", providerBlock(s, s.ID))
-	fmt.Fprintf(w, "\n# Find stop IDs: urbanist-timetable stops search %s <words...>\n", s.ID)
-	fmt.Fprintf(w, "# Example stop: %s\n", s.SampleStop)
-	return nil
+}
+
+// describeListed prints what a directory says about sys, as comments.
+// largeMB is the size of a schedule worth a warning, or 0.
+func describeListed(w io.Writer, sys directory.System, b directory.Block, largeMB int64) {
+	fmt.Fprintf(w, "# %s", termout.Clean(sys.Title()))
+	if sys.Place != "" {
+		fmt.Fprintf(w, ", %s", termout.Clean(sys.Place))
+	}
+	fmt.Fprintf(w, " (%s)\n# %s\n", dataLabel(sys.Data, b.Type == "transitland"), termout.Clean(b.Comment))
+	if len(sys.Needs) > 0 {
+		fmt.Fprintf(w, "# Needs %s", strings.Join(sys.Needs, ", "))
+		if sys.KeyInfo != "" {
+			fmt.Fprintf(w, "; get a key at %s", termout.Clean(sys.KeyInfo))
+		}
+		fmt.Fprintln(w)
+	}
+	if largeMB > 0 {
+		fmt.Fprintf(w, "# The schedule is %d MB, which a small machine such as a NAS may struggle to load.\n", largeMB)
+	}
+}
+
+// resolveSystem finds a system by catalog or directory ID, and suggests one
+// for an ID that is neither.
+func resolveSystem(ctx context.Context, dir *directory.Directory, id string) (directory.System, directory.Block, error) {
+	sys, b, err := dir.Resolve(ctx, id)
+	if errors.Is(err, catalog.ErrUnknownSystem) {
+		err = unknownSystemError(id)
+	}
+	return sys, b, err
 }
 
 func unknownSystemError(id string) error {
@@ -148,38 +194,4 @@ func openDirectorySystem(ctx context.Context, dir *directory.Directory, id strin
 		return nil, err
 	}
 	return providers.Open(id, settings, opts...)
-}
-
-// showDirectorySystem prints a directory system's block for `systems show`.
-func showDirectorySystem(ctx context.Context, c *cli.Command, id string) error {
-	dir := newDirectory(c)
-	sys, b, err := dir.Resolve(ctx, id)
-	if err != nil {
-		return err
-	}
-	w := c.Root().Writer
-	fmt.Fprintf(w, "# %s", termout.Clean(sys.Title()))
-	if sys.Place != "" {
-		fmt.Fprintf(w, ", %s", termout.Clean(sys.Place))
-	}
-	fmt.Fprintf(w, " (%s)\n# %s\n", dataLabel(sys.Data, b.Type == "transitland"), termout.Clean(b.Comment))
-	if len(sys.Needs) > 0 {
-		fmt.Fprintf(w, "# Needs %s", strings.Join(sys.Needs, ", "))
-		if sys.KeyInfo != "" {
-			fmt.Fprintf(w, "; get a key at %s", termout.Clean(sys.KeyInfo))
-		}
-		fmt.Fprintln(w)
-	}
-	if sys.StaticURL != "" {
-		if n, ok := dir.ScheduleSize(ctx, sys.StaticURL); ok && n > directory.LargeSchedule {
-			fmt.Fprintf(w, "# The schedule is %d MB, which a small machine such as a NAS may struggle to load.\n", n>>20)
-		}
-	}
-	block, err := b.TOML(id)
-	if err != nil {
-		return err
-	}
-	fmt.Fprintf(w, "\n%s", block)
-	fmt.Fprintf(w, "\n# Find stop IDs: urbanist-timetable stops search %s <words...>\n", id)
-	return nil
 }

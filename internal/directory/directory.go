@@ -1,8 +1,7 @@
-// Package directory finds transit systems beyond the catalog: in the
-// Mobility Database's public feed list and, with an API key, Transitland's
+// Package directory finds transit systems: in the catalog, in the Mobility
+// Database's public feed list and, with an API key, among Transitland's
 // operators. Each result is a system, one schedule with its realtime feeds,
-// whose ID works where a catalog system ID does, and which turns into a
-// provider block.
+// which turns into a provider block.
 //
 // An agency, in these results, is whoever published the data: an
 // authority, an operator, or for national feeds an aggregator.
@@ -63,6 +62,8 @@ type System struct {
 	// KeyInfo is where to get a key, when one is needed and known.
 	KeyInfo string `json:"key_info,omitempty"`
 	License string `json:"license,omitempty"`
+	// InfoURL is a catalog system's page about its data.
+	InfoURL string `json:"-"`
 	// StaticURL is the schedule, when known without further requests.
 	StaticURL string `json:"-"`
 }
@@ -75,20 +76,38 @@ func (s System) Title() string {
 	return s.Agency + " " + s.Name
 }
 
+// As names the system after row, the search result it was picked from. A
+// regional or national feed carries many agencies, and a lookup by ID cannot
+// know which one the person was looking for.
+func (s System) As(row System) System {
+	if s.Source == SourceCatalog || row.Agency == "" {
+		return s
+	}
+	s.Agency, s.Name, s.Place = row.Agency, row.Name, cmp.Or(row.Place, s.Place)
+	return s
+}
+
 // Block is a provider block for a system.
 type Block struct {
-	// System is set for a catalog system, whose block is `system = "ID"`.
+	// System is the ID of a catalog system, which gives the type; Type is
+	// set otherwise.
 	System string
-	// Type and Options are the block otherwise. Strings may hold ${NAME}
-	// references to environment variables.
-	Type    string
+	Type   string
+	// Options are the other settings. Strings may hold ${NAME} references
+	// to environment variables.
 	Options map[string]any
+	// Optional are settings the system works without.
+	Optional []Optional
 	// Comment explains where the block came from.
 	Comment string
 }
 
+// Optional is a setting that can be read from an environment variable.
+type Optional struct{ Key, Var string }
+
 // TOML renders the block as a [providers] table named name, with the usual
-// keys in reading order and any others after them.
+// keys in reading order and any others after them. Optional settings are
+// commented out, because a ${NAME} that is not set fails the block.
 func (b Block) TOML(name string) (string, error) {
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "[providers.%s]\n", tomlout.Key(name))
@@ -103,6 +122,9 @@ func (b Block) TOML(name string) (string, error) {
 			return "", err
 		}
 		fmt.Fprintf(&sb, "%s = %s\n", k, s)
+	}
+	for _, o := range b.Optional {
+		fmt.Fprintf(&sb, "# Optional, once %s is set:\n# %s = %s\n", o.Var, o.Key, tomlout.String("${"+o.Var+"}"))
 	}
 	return sb.String(), nil
 }
@@ -119,12 +141,12 @@ func keyOrder(k string) int {
 
 // Settings is the block as configuration settings.
 func (b Block) Settings() map[string]any {
+	out := map[string]any{}
+	maps.Copy(out, b.Options)
 	if b.System != "" {
-		return map[string]any{"system": b.System}
-	}
-	out := map[string]any{"type": b.Type}
-	for k, v := range b.Options {
-		out[k] = v
+		out["system"] = b.System
+	} else {
+		out["type"] = b.Type
 	}
 	return out
 }
@@ -347,7 +369,7 @@ func sourceOrder(s Source) int {
 }
 
 func catalogSystem(s catalog.System) System {
-	sys := System{ID: s.ID, Agency: s.Agency, Name: s.Name, Place: s.City, Source: SourceCatalog, License: s.DataLicense, Data: DataSchedule}
+	sys := System{ID: s.ID, Agency: s.Agency, Name: s.Name, Place: s.City, Source: SourceCatalog, License: s.DataLicense, InfoURL: s.InfoURL, Data: DataSchedule}
 	if s.Provider != "gtfsrt" || len(asSlice(s.Options["realtime_urls"])) > 0 {
 		sys.Data = DataRealtime
 	}
@@ -355,6 +377,17 @@ func catalogSystem(s catalog.System) System {
 		sys.Needs = append(sys.Needs, s.EnvName(k))
 	}
 	return sys
+}
+
+func catalogBlock(s catalog.System) Block {
+	b := Block{System: s.ID, Options: map[string]any{}}
+	for _, k := range s.RequiredOptions {
+		b.Options[k] = "${" + s.EnvName(k) + "}"
+	}
+	for _, k := range s.OptionalOptions {
+		b.Optional = append(b.Optional, Optional{Key: k, Var: s.EnvName(k)})
+	}
+	return b
 }
 
 func asSlice(v any) []any {
@@ -365,9 +398,16 @@ func asSlice(v any) []any {
 // ErrUnknownID is returned, wrapped, for an ID no directory knows.
 var ErrUnknownID = errors.New("unknown system")
 
-// Resolve returns a directory system and its provider block. Transitland
-// IDs need TransitlandKey.
+// Resolve returns the system with a catalog or directory ID, and its
+// provider block. Transitland IDs need TransitlandKey. An ID in neither shape
+// is a catalog.ErrUnknownSystem.
 func (d *Directory) Resolve(ctx context.Context, id string) (System, Block, error) {
+	if s, ok := catalog.Get(id); ok {
+		return catalogSystem(s), catalogBlock(s), nil
+	}
+	if !IsID(id) {
+		return System{}, Block{}, fmt.Errorf("%w %q", catalog.ErrUnknownSystem, id)
+	}
 	if strings.HasPrefix(id, "f-") {
 		if d.TransitlandKey == "" {
 			return System{}, Block{}, fmt.Errorf("%s is a Transitland feed; set %s to use it", id, TransitlandKeyVar)
@@ -385,30 +425,34 @@ func (d *Directory) Resolve(ctx context.Context, id string) (System, Block, erro
 	return s, b, nil
 }
 
-// ScheduleSize returns the size a HEAD request reports for a schedule URL,
-// or false when the server does not say.
-func (d *Directory) ScheduleSize(ctx context.Context, url string) (int64, bool) {
+// largeSchedule is a schedule size above which a small machine, such as a
+// NAS, may struggle to load it.
+const largeSchedule = 150 << 20
+
+// LargeSchedule returns the size in MB of s's schedule when a small machine
+// may struggle to load it, or 0. It asks the server, and gives 0 when s names
+// no schedule or the server does not say.
+func (d *Directory) LargeSchedule(ctx context.Context, s System) int64 {
+	if s.StaticURL == "" {
+		return 0
+	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodHead, url, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodHead, s.StaticURL, nil)
 	if err != nil {
-		return 0, false
+		return 0
 	}
 	req.Header.Set("User-Agent", userAgent)
 	resp, err := d.client().Do(req)
 	if err != nil {
-		return 0, false
+		return 0
 	}
 	_ = resp.Body.Close()
-	if resp.StatusCode != http.StatusOK || resp.ContentLength <= 0 {
-		return 0, false
+	if resp.StatusCode != http.StatusOK || resp.ContentLength <= largeSchedule {
+		return 0
 	}
-	return resp.ContentLength, true
+	return resp.ContentLength >> 20
 }
-
-// LargeSchedule is a schedule size above which a small machine, such as a
-// NAS, may struggle to load it.
-const LargeSchedule = 150 << 20
 
 const userAgent = "urbanist-timetable"
 
