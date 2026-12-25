@@ -7,6 +7,8 @@ version may break configuration.
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-25
+
 ### Added
 
 - `stops` finds "Times Sq" from "times square" and "Warschauer Str." from
@@ -34,13 +36,6 @@ version may break configuration.
 
 ### Changed
 
-- `departures` shows the stop's own time, and names the zone when it differs
-  from yours: `Harvard  11:49 EST`. Times in `--json` have the stop's UTC
-  offset too. When the zone is unknown, or a board's stops are in several,
-  the time is yours, with its zone.
-- `departures` gives the time of departure for waits of an hour or more, such
-  as `13:04` instead of `75`, or `Sat 08:05` for the first on another day,
-  and says when the next departure is tomorrow.
 - **Breaking:** the search commands are shorter: `agencies lisbon`,
   `stops bart embr` and `systems bart` replace `agencies search`,
   `stops search` and `systems show`. The old spellings name the new ones.
@@ -48,6 +43,13 @@ version may break configuration.
   none, and replaces `config init`. To start over, as `config init --force`
   did, delete the file first. In a new file, the commented `[clock]` block
   is at the top.
+- `departures` shows the stop's own time, and names the zone when it differs
+  from yours: `Harvard  11:49 EST`. Times in `--json` have the stop's UTC
+  offset too. When the zone is unknown, or a board's stops are in several,
+  the time is yours, with its zone.
+- `departures` gives the time of departure for waits of an hour or more, such
+  as `13:04` instead of `75`, or `Sat 08:05` for the first on another day,
+  and says when the next departure is tomorrow.
 - `config add --system --stop` checks the stop and refuses one the system
   does not know. If it cannot check, it warns and saves the board. Lines
   that do not leave from the stop get a note, and at a terminal are asked
@@ -546,7 +548,8 @@ First release: live departures on an AWTRIX NG clock (Ulanzi TC002).
   Metropolitana, Lisbon Metro, NYC Subway and SF BART.
 - Commands: `run`, `preview`, `config validate`, `systems`, `stops search`.
 
-[Unreleased]: https://github.com/mjrossi/urbanist-timetable/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/mjrossi/urbanist-timetable/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/mjrossi/urbanist-timetable/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/mjrossi/urbanist-timetable/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/mjrossi/urbanist-timetable/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/mjrossi/urbanist-timetable/compare/v0.7.0...v0.8.0
