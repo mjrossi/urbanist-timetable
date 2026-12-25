@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -62,9 +61,7 @@ func writeSystemsJSON(w io.Writer, systems []directory.System) error {
 	if systems == nil {
 		systems = []directory.System{}
 	}
-	enc := json.NewEncoder(w)
-	enc.SetIndent("", "  ")
-	return enc.Encode(systems)
+	return termout.WriteJSON(w, systems)
 }
 
 func writeSystems(c *cli.Command, res directory.Results) {
@@ -85,7 +82,7 @@ func writeSystems(c *cli.Command, res directory.Results) {
 		fmt.Fprintln(ew, unsureNote)
 	}
 	if len(res.Systems) > 0 && isTerminal(c.Root().Writer) {
-		fmt.Fprintf(ew, "\nFind a stop: urbanist-timetable stops %s <words...>\n", res.Systems[0].ID)
+		fmt.Fprintf(ew, "\nFind a stop: urbanist-timetable stops %s <words...>\n", termout.Clean(res.Systems[0].ID))
 	}
 }
 

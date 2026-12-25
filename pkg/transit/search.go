@@ -85,8 +85,10 @@ func (n searchName) has(w string) bool {
 	}
 	// German writes the street into the name: "Hermannstr." is
 	// "Hermannstraße".
-	if stem, ok := strings.CutSuffix(w, "strasse"); ok && n.hasWord(func(have string) bool { return strings.HasSuffix(have, stem+"str") }) {
-		return true
+	if stem, ok := strings.CutSuffix(w, "strasse"); ok {
+		if slices.ContainsFunc(append(splitWords(n.folded), splitWords(n.spelledOut())...), func(have string) bool { return strings.HasSuffix(have, stem+"str") }) {
+			return true
+		}
 	}
 	// Only whole words count: "st" is inside too many others.
 	for _, group := range shortForms {
@@ -94,7 +96,12 @@ func (n searchName) has(w string) bool {
 			return n.hasWord(func(have string) bool { return slices.Contains(group, have) })
 		}
 	}
-	return strings.Contains(fold.String(umlauts.Replace(strings.ToLower(n.name))), w)
+	return strings.Contains(n.spelledOut(), w)
+}
+
+// spelledOut is the name folded with its umlauts as two letters.
+func (n searchName) spelledOut() string {
+	return fold.String(umlauts.Replace(strings.ToLower(n.name)))
 }
 
 func (n searchName) hasWord(match func(string) bool) bool {

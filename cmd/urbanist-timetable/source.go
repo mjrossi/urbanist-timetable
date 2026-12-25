@@ -35,7 +35,7 @@ func openSource(ctx context.Context, c *cli.Command, name string) (transit.Provi
 	if errors.As(err, &te) {
 		serr := &sourceError{name: name, configPath: path, hasBlocks: len(file.Blocks()) > 0, err: te.Err}
 		if errors.Is(err, registry.ErrUnknownProvider) {
-			serr.suggestion = closest(name, sourceNames(path, false))
+			serr.suggestion = closest(name, sourceNames(path))
 		}
 		return nil, serr
 	}
@@ -43,13 +43,6 @@ func openSource(ctx context.Context, c *cli.Command, name string) (transit.Provi
 }
 
 // sourceNames lists what can name a source: the file's provider blocks and
-// catalog systems, and with boards the file's boards. Provider types are
-// left out: every one either needs settings or is behind a system.
-func sourceNames(path string, boards bool) []string {
-	es := sources(path, boards)
-	names := make([]string, len(es))
-	for i, e := range es {
-		names[i] = e.ID
-	}
-	return names
-}
+// catalog systems. Provider types are left out: every one either needs
+// settings or is behind a system.
+func sourceNames(path string) []string { return entryIDs(sources(path, false)) }

@@ -215,6 +215,28 @@ func boardsQuery(c *cli.Command, args []string) (query, error) {
 		return query{}, newUsageError(c, "no saved boards in %s; %s, or save boards with `urbanist-timetable config add`", path, departuresUsage)
 	}
 
+	provs, err := newOpener(c, nil).OpenBlocks(blocksFor(cfg, boards))
+	if err != nil {
+		return query{}, err
+	}
+	q := query{list: true}
+	for _, b := range boards {
+		sb, err := boardFor(cfg, b, provs)
+		if err != nil {
+			return query{}, err
+		}
+		perRow := sb.PerRow
+		if c.IsSet("per-row") {
+			perRow = c.Int("per-row")
+		}
+		q.boards, q.perRow = append(q.boards, savedBoard(c, b, sb)), append(q.perRow, perRow)
+	}
+	return q, nil
+}
+
+// blocksFor is the provider blocks that boards read, so a query does not
+// build the others.
+func blocksFor(cfg *config.Config, boards []config.Board) map[string]map[string]any {
 	used := map[string]map[string]any{}
 	for _, b := range boards {
 		for _, s := range b.Stops {
@@ -224,47 +246,31 @@ func boardsQuery(c *cli.Command, args []string) (query, error) {
 			}
 		}
 	}
-	provs, err := newOpener(c, nil).OpenBlocks(used)
-	if err != nil {
-		return query{}, err
-	}
+	return used
+}
 
-	var q query
-	for _, b := range boards {
-		sb, err := boardFor(cfg, b, provs)
-		if err != nil {
-			return query{}, err
-		}
-		fb, perRow := fetch.Board{Name: sb.Name, Stops: sb.Sources, Window: sb.Window}, sb.PerRow
-		if c.IsSet("window") {
-			fb.Window = c.Duration("window")
-		}
-		if c.IsSet("per-row") {
-			perRow = c.Int("per-row")
-		}
-		var blocks []string
-		for i, s := range b.Stops {
-			src := &fb.Stops[i]
-			src.Filter = flagFilter(c, src.Filter)
-			if src.Fallback != nil {
-				src.Fallback.Filter = flagFilter(c, src.Fallback.Filter)
-				if fb.FallbackBlocks == nil {
-					fb.FallbackBlocks = map[string]string{}
-				}
-				fb.FallbackBlocks[src.Fallback.Name] = s.Fallback.Provider
-			}
-			blocks = append(blocks, s.Provider)
-		}
-		fb.Sources = dedupe(blocks)
-		q.boards, q.perRow = append(q.boards, fb), append(q.perRow, perRow)
+// savedBoard is what to fetch for b, built as sb, with the flags that were
+// given in place of its settings.
+func savedBoard(c *cli.Command, b config.Board, sb scheduler.Board) fetch.Board {
+	fb := fetch.Board{Name: sb.Name, Stops: sb.Sources, Window: sb.Window, FallbackBlocks: map[string]string{}}
+	if c.IsSet("window") {
+		fb.Window = c.Duration("window")
 	}
-	q.list = true
-	return q, nil
+	for i, s := range b.Stops {
+		fb.Sources = append(fb.Sources, s.Provider)
+		src := &fb.Stops[i]
+		src.Filter = flagFilter(c, src.Filter)
+		if src.Fallback != nil {
+			src.Fallback.Filter = flagFilter(c, src.Fallback.Filter)
+			fb.FallbackBlocks[src.Fallback.Name] = s.Fallback.Provider
+		}
+	}
+	return fb
 }
 
 // oneArgumentError explains a single argument that names no board.
 func oneArgumentError(c *cli.Command, path, arg string) error {
-	if slices.Contains(sourceNames(path, false), arg) {
+	if slices.Contains(sourceNames(path), arg) {
 		return newUsageError(c, "give one or more stop IDs after %s; find them with `urbanist-timetable stops %s <words>`", arg, arg)
 	}
 	file, _ := config.Read(path)
@@ -275,13 +281,13 @@ func oneArgumentError(c *cli.Command, path, arg string) error {
 // settings.
 func flagFilter(c *cli.Command, f transit.Filter) transit.Filter {
 	if c.IsSet("lines") {
-		f.Lines = c.StringSlice("lines")
+		f.Lines = given(c, "lines")
 	}
 	if c.IsSet("headsigns") {
-		f.Headsigns = c.StringSlice("headsigns")
+		f.Headsigns = given(c, "headsigns")
 	}
 	if c.IsSet("directions") {
-		f.Directions = c.StringSlice("directions")
+		f.Directions = given(c, "directions")
 	}
 	if c.IsSet("min-lead") {
 		f.MinLead = c.Duration("min-lead")
@@ -290,6 +296,12 @@ func flagFilter(c *cli.Command, f transit.Filter) transit.Filter {
 		f.KeepCanceled = c.Bool("canceled")
 	}
 	return f
+}
+
+// given is a list flag's items without empty ones, which match nothing: an
+// unset shell variable gives one.
+func given(c *cli.Command, flag string) []string {
+	return slices.DeleteFunc(slices.Clone(c.StringSlice(flag)), func(s string) bool { return strings.TrimSpace(s) == "" })
 }
 
 // query is what one run of `departures` shows: stops from the command line,
@@ -325,10 +337,13 @@ func (q query) show(ctx context.Context, now time.Time) (string, error) {
 	for i, r := range results {
 		name := q.boards[i].Name
 		for _, err := range r.Warnings {
+			if len(q.boards) > 1 {
+				err = inContext("board "+name, err)
+			}
 			warn(q.warnings, err)
 		}
-		if r.Hidden > 0 && !q.json {
-			noteHidden(q.warnings, name, r)
+		if r.Hidden != nil && !q.json {
+			noteHidden(q.warnings, name, r.Hidden)
 		}
 		if q.answered != nil && len(r.Answered) > 0 {
 			q.answered(r.Answered)
@@ -386,27 +401,27 @@ func unknownStops(ctx context.Context, b fetch.Board, err error) error {
 
 // noteHidden says that the filters hid every departure, and which lines and
 // directions the stops serve, so the filters can be fixed.
-func noteHidden(w io.Writer, board string, r fetch.Result) {
+func noteHidden(w io.Writer, board string, h *fetch.Hidden) {
 	prefix := "note: "
 	if board != "" {
 		prefix += "board " + board + ": "
 	}
-	fmt.Fprintf(w, "%sthe filters hid %d departures; lines here: %s", prefix, r.Hidden, strings.Join(r.HiddenLines, ", "))
+	fmt.Fprintf(w, "%sthe filters hid %d departures; lines here: %s", prefix, h.Count, strings.Join(h.Lines, ", "))
 	switch {
-	case r.ByDirection && len(r.HiddenDirections) > 0:
-		ways := make([]string, len(r.HiddenDirections))
-		for i, d := range r.HiddenDirections {
+	case h.ByDirection && len(h.Directions) > 0:
+		ways := make([]string, len(h.Directions))
+		for i, d := range h.Directions {
 			ways[i] = termout.Clean(d.Name)
 			if len(d.Headsigns) > 0 {
 				ways[i] += " = " + someOf(d.Headsigns)
 			}
 		}
 		fmt.Fprintf(w, "; directions here: %s", strings.Join(ways, "; "))
-	case r.ByDirection:
+	case h.ByDirection:
 		fmt.Fprint(w, "; this source names no directions, so use the stop ID of one platform: `stops` lists them for a station's ID")
 	}
-	if len(r.HiddenHeadsigns) > 0 {
-		fmt.Fprintf(w, "; final stops here: %s", someOf(r.HiddenHeadsigns))
+	if len(h.Headsigns) > 0 {
+		fmt.Fprintf(w, "; final stops here: %s", someOf(h.Headsigns))
 	}
 	fmt.Fprintln(w)
 }
@@ -441,9 +456,9 @@ func watch(ctx context.Context, w io.Writer, start time.Time, tick <-chan time.T
 			fmt.Fprint(w, clearScreen+out)
 		case ctx.Err() != nil:
 		case last != "":
-			fmt.Fprintf(w, "%s%slast updated %s ago: %s\n", clearScreen, last, now.Sub(lastAt).Round(time.Second), termout.Clean(err.Error()))
+			fmt.Fprintf(w, "%s%slast updated %s ago: %s\n", clearScreen, last, now.Sub(lastAt).Round(time.Second), oneLine(err))
 		default:
-			fmt.Fprintf(w, "%serror: %s\n", clearScreen, termout.Clean(err.Error()))
+			fmt.Fprintf(w, "%serror: %s\n", clearScreen, oneLine(err))
 		}
 	}
 	draw(start)

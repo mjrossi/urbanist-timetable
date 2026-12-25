@@ -832,11 +832,18 @@ KM,Kampin metroasema,1,
 MONT,Montgomery,1,
 FR,Fremont,0,
 B1,Mall Street,0,GONE
+A1,Kam bus stop,0,
+R,Rinne,1,
+R1,Rinne,0,R
 `})).provider(t, false)
 	metro := transit.Stop{ID: "KM", Name: "Kampin metroasema", Station: true}
 	tests := map[string][]transit.Stop{
-		"kamppi":      {metro},
-		"kampin":      {metro},
+		"kamppi": {metro},
+		"kampin": {metro},
+		// Stations come first, whatever their names.
+		"kam": {metro, {ID: "A1", Name: "Kam bus stop"}},
+		// One platform tells no directions apart.
+		"rinne":       {{ID: "R", Name: "Rinne"}},
 		"KM":          {metro, {ID: "M1", Name: "Kamppi"}, {ID: "M2", Name: "Kamppi"}},
 		"mall street": {{ID: "B1", Name: "Mall Street"}},
 		"mont":        {{ID: "MONT", Name: "Montgomery"}, {ID: "FR", Name: "Fremont"}},

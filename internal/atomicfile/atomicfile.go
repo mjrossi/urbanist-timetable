@@ -13,6 +13,13 @@ import (
 // it and a rename. The directory must exist. A symbolic link at path is
 // replaced, not followed.
 func Write(path string, b []byte, perm fs.FileMode) error {
+	return WriteIf(path, b, perm, func() error { return nil })
+}
+
+// WriteIf is Write, unless check fails: then path is left alone. check runs
+// last, just before the rename, to leave another writer the least time to
+// come between.
+func WriteIf(path string, b []byte, perm fs.FileMode, check func() error) error {
 	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*")
 	if err != nil {
 		return err
@@ -26,6 +33,9 @@ func Write(path string, b []byte, perm fs.FileMode) error {
 		err = tmp.Sync()
 	}
 	if err := errors.Join(err, tmp.Close()); err != nil {
+		return err
+	}
+	if err := check(); err != nil {
 		return err
 	}
 	return os.Rename(tmp.Name(), path)

@@ -46,6 +46,11 @@ func Run(t *testing.T, p transit.Provider, cases []Case) {
 				t.Fatal("got no departures; mark the case WantEmpty if that is expected")
 			}
 			CheckDepartures(t, c.Query, deps)
+			if z, ok := p.(transit.StopTimezoner); ok {
+				if loc, known := z.StopTimezone(t.Context(), c.Query.StopID, c.Query.Now); known && loc == nil {
+					t.Error("StopTimezone reports a known zone but returns none")
+				}
+			}
 		})
 	}
 

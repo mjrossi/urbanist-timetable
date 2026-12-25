@@ -1,5 +1,6 @@
-// Package fetch gets a board's departures once, for a terminal. The clock's
-// polling, with its cache and backoff, is in package scheduler.
+// Package fetch gets a board's departures once, for a terminal, and checks
+// the stops of a new board. The clock's polling, with its cache and backoff,
+// is in package scheduler.
 package fetch
 
 import (
@@ -42,17 +43,22 @@ type Result struct {
 	Warnings []error
 	// Answered lists the stops that answered, themselves or by fallback.
 	Answered []string
-	// Hidden is how many departures the filters left out, when that left
-	// none, and HiddenLines the lines they were on.
-	Hidden      int
-	HiddenLines []string
+	// Hidden is what the filters left out, when that left nothing to show.
+	Hidden *Hidden
+}
+
+// Hidden is the departures that filters left out, and what the filters could
+// have asked for instead.
+type Hidden struct {
+	Count int
+	// Lines are the lines the departures were on.
+	Lines []string
 	// ByDirection reports that a filter asked for directions, and
-	// HiddenDirections the ones it could have asked for, if any.
-	ByDirection      bool
-	HiddenDirections []Direction
-	// HiddenHeadsigns are the destinations a headsign filter could have
-	// asked for.
-	HiddenHeadsigns []string
+	// Directions the ones it could have asked for, if any.
+	ByDirection bool
+	Directions  []Direction
+	// Headsigns are the destinations a headsign filter could have asked for.
+	Headsigns []string
 }
 
 // Direction is a direction as its source names it, which can be a bare
@@ -83,24 +89,33 @@ func All(ctx context.Context, now time.Time, log *slog.Logger, boards []Board) [
 }
 
 func (b Board) fetch(ctx context.Context, now time.Time, log *slog.Logger) Result {
-	r := Result{Board: termout.Board{Name: b.Name, At: now, Window: b.Window}}
-	sources := slices.Clone(b.Sources)
-	var (
-		failed   []error
-		unknown  int
-		hidden   int
-		narrowed bool
-		seen     []transit.Departure
-	)
 	results := make([]stopResult, len(b.Stops))
-	// shown is the source that answered for each stop, for the title; a
-	// stop that failed keeps only its ID.
-	shown := make([]scheduler.Source, len(b.Stops))
 	var wg sync.WaitGroup
 	for i, s := range b.Stops {
 		wg.Go(func() { results[i] = b.fetchStop(ctx, now, log, s) })
 	}
 	wg.Wait()
+	r, shown := b.merge(now, results)
+	if r.Err != nil {
+		return r
+	}
+	r.Board.Title = title(ctx, now, b.Name, shown)
+	if len(r.Board.Departures) == 0 {
+		r.Board.Next = next(ctx, now, log, shown)
+		r.explainHidden(now, shown, results)
+	}
+	r.setClock(ctx, now, shown)
+	return r
+}
+
+// merge combines what the stops answered. shown is the source that answered
+// for each stop; a stop that failed keeps only its ID.
+func (b Board) merge(now time.Time, results []stopResult) (r Result, shown []scheduler.Source) {
+	r.Board = termout.Board{Name: b.Name, At: now, Window: b.Window}
+	shown = make([]scheduler.Source, len(b.Stops))
+	sources := slices.Clone(b.Sources)
+	var failed []error
+	unknown := 0
 	for i, s := range b.Stops {
 		deps, err := results[i].deps, results[i].err
 		shown[i] = scheduler.Source{StopID: s.StopID}
@@ -129,32 +144,46 @@ func (b Board) fetch(ctx context.Context, now time.Time, log *slog.Logger) Resul
 		}
 		shown[i] = s
 		r.Answered = append(r.Answered, b.Stops[i].StopID)
-		kept := s.Filter.Apply(now, deps)
-		hidden += len(deps) - len(kept)
-		narrowed = narrowed || s.Filter.Narrows()
-		seen = append(seen, deps...)
-		r.Board.Departures = append(r.Board.Departures, kept...)
+		r.Board.Departures = append(r.Board.Departures, s.Filter.Apply(now, deps)...)
 	}
 	r.Board.Source = strings.Join(unique(sources), ", ")
 	if len(failed) == len(b.Stops) {
 		r.Err = errors.Join(failed...)
 		r.UnknownStops = unknown == len(b.Stops)
-		return r
+		return r, shown
 	}
 	if len(failed) > 0 {
 		r.Board.Partial = true
 		r.Board.Problems = append(r.Board.Problems, failed...)
 		r.Warnings = append(r.Warnings, failed...)
 	}
-	r.Board.Title = title(ctx, now, b.Name, shown)
-	if len(r.Board.Departures) == 0 {
-		r.Board.Next = next(ctx, now, log, shown)
-		if narrowed && hidden > 0 {
-			r.Hidden, r.HiddenLines = hidden, termout.LineNames(seen)
-			r.ByDirection = slices.ContainsFunc(shown, func(s scheduler.Source) bool { return len(s.Filter.Directions) > 0 })
-			r.HiddenDirections, r.HiddenHeadsigns = alternatives(now, shown, results)
+	return r, shown
+}
+
+// explainHidden records what the stops' filters left out of a board they
+// left empty.
+func (r *Result) explainHidden(now time.Time, shown []scheduler.Source, results []stopResult) {
+	var (
+		hidden   []transit.Departure
+		narrowed bool
+	)
+	for i, s := range shown {
+		if s.Provider != nil {
+			hidden = append(hidden, results[i].deps...)
+			narrowed = narrowed || s.Filter.Narrows()
 		}
 	}
+	if !narrowed || len(hidden) == 0 {
+		return
+	}
+	h := &Hidden{Count: len(hidden), Lines: termout.LineNames(hidden)}
+	h.ByDirection = slices.ContainsFunc(shown, func(s scheduler.Source) bool { return len(s.Filter.Directions) > 0 })
+	h.Directions, h.Headsigns = alternatives(now, shown, results)
+	r.Hidden = h
+}
+
+// setClock puts the board's time in its stops' zone.
+func (r *Result) setClock(ctx context.Context, now time.Time, shown []scheduler.Source) {
 	times := []time.Time{now}
 	if !r.Board.Next.IsZero() {
 		times = append(times, r.Board.Next)
@@ -165,7 +194,6 @@ func (b Board) fetch(ctx context.Context, now time.Time, log *slog.Logger) Resul
 	loc, ok := timezone(ctx, times, shown)
 	r.Board.At = now.In(loc)
 	r.Board.ShowZone = !ok || !sameClock(loc, now.Location(), times)
-	return r
 }
 
 // alternatives lists what the direction and headsign filters of stops could

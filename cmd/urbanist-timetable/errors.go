@@ -171,13 +171,17 @@ func printError(w io.Writer, err error) {
 		}
 	}
 	if h := hint(err); h != "" {
-		fmt.Fprintln(w, "hint: "+h)
+		fmt.Fprintln(w, "hint: "+termout.Clean(h))
 	}
 }
 
 // oneLine is err explained on one line.
 func oneLine(err error) string {
-	return strings.Join(explain(err), "; ")
+	lines := explain(err)
+	for i := range len(lines) - 1 {
+		lines[i] = strings.TrimSuffix(lines[i], ".")
+	}
+	return strings.Join(lines, "; ")
 }
 
 // errorLines splits err into its non-empty lines without control
@@ -209,9 +213,9 @@ func hint(err error) string {
 	case errors.As(err, &noConfig):
 		return "create one with `urbanist-timetable config add`, or see `urbanist-timetable config example`"
 	case errors.As(err, &keys):
-		h := "see `urbanist-timetable systems " + keys.System.ID + "`"
-		if keys.System.InfoURL != "" {
-			h = "get a key at " + keys.System.InfoURL + " and set the variable; " + h
+		h := "see `urbanist-timetable systems " + keys.ID + "`"
+		if keys.KeyURL != "" {
+			h = "get a key at " + keys.KeyURL + " and set the variable; " + h
 		}
 		return h
 	case errors.As(err, &missing):
