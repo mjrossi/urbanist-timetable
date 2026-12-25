@@ -13,6 +13,7 @@ import (
 
 	"github.com/urfave/cli/v3"
 
+	"github.com/mjrossi/urbanist-timetable/internal/atomicfile"
 	"github.com/mjrossi/urbanist-timetable/internal/config"
 )
 
@@ -145,9 +146,8 @@ func sameSystem(a, b map[string]any) bool {
 	return false
 }
 
-// replaceFile writes b to the file at path through a temporary file and a
-// rename, so a failed write leaves the old file whole. A symbolic link is
-// followed, and the file keeps its permissions.
+// replaceFile writes b to the file at path, following a symbolic link and
+// keeping the file's permissions.
 func replaceFile(path string, b []byte) error {
 	target, err := filepath.EvalSymlinks(path)
 	if err != nil {
@@ -157,20 +157,5 @@ func replaceFile(path string, b []byte) error {
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(target), "."+filepath.Base(target)+".*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	_, err = tmp.Write(b)
-	if err == nil {
-		err = tmp.Chmod(fi.Mode().Perm())
-	}
-	if err == nil {
-		err = tmp.Sync()
-	}
-	if err := errors.Join(err, tmp.Close()); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), target)
+	return atomicfile.Write(target, b, fi.Mode().Perm())
 }

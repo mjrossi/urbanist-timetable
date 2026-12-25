@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+
+	"github.com/mjrossi/urbanist-timetable/internal/atomicfile"
 )
 
 const fileName = "recent.json"
@@ -110,8 +112,6 @@ func prepend(old, es []Entry, n int) []Entry {
 	return out[:min(len(out), n)]
 }
 
-// save writes r through a temporary file, so a reader never sees half of
-// it.
 func save(dir string, r Recent) error {
 	b, err := json.Marshal(r)
 	if err != nil {
@@ -120,16 +120,7 @@ func save(dir string, r Recent) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(dir, ".recent-*")
-	if err != nil {
-		return err
-	}
-	defer func() { _ = os.Remove(tmp.Name()) }()
-	_, err = tmp.Write(b)
-	if err := errors.Join(err, tmp.Close()); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), filepath.Join(dir, fileName))
+	return atomicfile.Write(filepath.Join(dir, fileName), b, 0o600)
 }
 
 // Clear deletes the file in dir, returning the bytes freed.

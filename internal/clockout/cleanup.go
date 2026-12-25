@@ -8,9 +8,10 @@ import (
 	"io/fs"
 	"log/slog"
 	"os"
-	"path/filepath"
 	"slices"
 	"time"
+
+	"github.com/mjrossi/urbanist-timetable/internal/atomicfile"
 )
 
 // Forgetter removes apps, and the places they keep, from the clock.
@@ -140,31 +141,14 @@ func readState(path string) (cleanupState, error) {
 	return s, nil
 }
 
-// writeState replaces the file in one step and flushes it first, so a crash
-// or power loss leaves the old or the new state. The old one is safe: its
-// cleanup is repeated.
+// writeState replaces the file in one step, so a crash or power loss leaves
+// the old or the new state. The old one is safe: its cleanup is repeated.
 func writeState(path string, s cleanupState) error {
 	b, err := json.MarshalIndent(s, "", "  ")
 	if err != nil {
 		return fmt.Errorf("state: %w", err)
 	}
-	f, err := os.CreateTemp(filepath.Dir(path), ".state-*")
-	if err != nil {
-		return fmt.Errorf("state: %w", err)
-	}
-	defer func() { _ = os.Remove(f.Name()) }()
-	if _, err := f.Write(append(b, '\n')); err != nil {
-		_ = f.Close()
-		return fmt.Errorf("state: %w", err)
-	}
-	if err := f.Sync(); err != nil {
-		_ = f.Close()
-		return fmt.Errorf("state: %w", err)
-	}
-	if err := f.Close(); err != nil {
-		return fmt.Errorf("state: %w", err)
-	}
-	if err := os.Rename(f.Name(), path); err != nil {
+	if err := atomicfile.Write(path, append(b, '\n'), 0o600); err != nil {
 		return fmt.Errorf("state: %w", err)
 	}
 	return nil

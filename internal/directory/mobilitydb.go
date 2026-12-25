@@ -16,6 +16,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/mjrossi/urbanist-timetable/internal/atomicfile"
 )
 
 // DefaultMobilityDBURL is the Mobility Database's list of every feed,
@@ -136,25 +138,15 @@ func (d *Directory) fetchMDB(ctx context.Context, u string, since time.Time) (b 
 	}
 }
 
-// saveFile writes b to path through a temporary file, setting its time to
-// now. Failing to save only costs a download next time.
+// saveFile writes b to path, setting its time to now. Failing to save only
+// costs a download next time.
 func saveFile(dir, path string, b []byte, now time.Time) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return
 	}
-	tmp, err := os.CreateTemp(dir, ".download-*")
-	if err != nil {
-		return
+	if atomicfile.Write(path, b, 0o600) == nil {
+		_ = os.Chtimes(path, now, now)
 	}
-	defer func() { _ = os.Remove(tmp.Name()) }()
-	if _, err := tmp.Write(b); err != nil {
-		_ = tmp.Close()
-		return
-	}
-	if tmp.Close() != nil || os.Chtimes(tmp.Name(), now, now) != nil {
-		return
-	}
-	_ = os.Rename(tmp.Name(), path)
 }
 
 // ClearCache deletes the saved Mobility Database list and Transitland
