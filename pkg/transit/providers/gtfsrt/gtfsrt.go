@@ -433,11 +433,17 @@ func (p *Provider) StopTimezone(ctx context.Context, id string, now time.Time) (
 	if st == nil {
 		return nil, false
 	}
-	// GTFS has a platform use its station's zone, whatever its own says.
-	for _, stop := range []string{st.stops[id].parent, id} {
-		if loc, ok := st.stopZones[stop]; ok {
-			return loc, true
+	// GTFS has a platform or boarding area use its station's zone, or the
+	// agency's if that names none, whatever its own row says.
+	for range 2 {
+		parent := st.stops[id].parent
+		if _, ok := st.stops[parent]; !ok || parent == "" {
+			break
 		}
+		id = parent
+	}
+	if loc, ok := st.stopZones[id]; ok {
+		return loc, true
 	}
 	return st.loc, st.zoned
 }

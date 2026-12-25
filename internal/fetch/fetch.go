@@ -147,9 +147,6 @@ func (b Board) fetch(ctx context.Context, now time.Time, log *slog.Logger) Resul
 		r.Warnings = append(r.Warnings, failed...)
 	}
 	r.Board.Title = title(ctx, now, b.Name, shown)
-	loc, ok := timezone(ctx, now, shown)
-	r.Board.At = now.In(loc)
-	r.Board.ShowZone = !ok || offset(now, loc) != offset(now, now.Location())
 	if len(r.Board.Departures) == 0 {
 		r.Board.Next = next(ctx, now, log, shown)
 		if narrowed && hidden > 0 {
@@ -158,6 +155,16 @@ func (b Board) fetch(ctx context.Context, now time.Time, log *slog.Logger) Resul
 			r.HiddenDirections, r.HiddenHeadsigns = alternatives(now, shown, results)
 		}
 	}
+	times := []time.Time{now}
+	if !r.Board.Next.IsZero() {
+		times = append(times, r.Board.Next)
+	}
+	for _, d := range r.Board.Departures {
+		times = append(times, d.Time())
+	}
+	loc, ok := timezone(ctx, times, shown)
+	r.Board.At = now.In(loc)
+	r.Board.ShowZone = !ok || !sameClock(loc, now.Location(), times)
 	return r
 }
 
@@ -276,9 +283,11 @@ func title(ctx context.Context, now time.Time, board string, stops []scheduler.S
 	return t
 }
 
-// timezone is the zone of the stops that answered. ok is false, with now's
-// own zone, when one of theirs is unknown or their clocks differ.
-func timezone(ctx context.Context, now time.Time, stops []scheduler.Source) (loc *time.Location, ok bool) {
+// timezone is the zone of the stops that answered. ok is false, with the
+// reader's own zone, when one of theirs is unknown or their clocks differ at
+// any of times, the first of which is now on the reader's clock.
+func timezone(ctx context.Context, times []time.Time, stops []scheduler.Source) (loc *time.Location, ok bool) {
+	now := times[0]
 	for _, s := range stops {
 		if s.Provider == nil {
 			continue
@@ -288,7 +297,7 @@ func timezone(ctx context.Context, now time.Time, stops []scheduler.Source) (loc
 			return now.Location(), false
 		}
 		l, ok := zoner.StopTimezone(ctx, s.StopID, now)
-		if !ok || loc != nil && offset(now, l) != offset(now, loc) {
+		if !ok || loc != nil && !sameClock(l, loc, times) {
 			return now.Location(), false
 		}
 		if loc == nil {
@@ -301,10 +310,13 @@ func timezone(ctx context.Context, now time.Time, stops []scheduler.Source) (loc
 	return loc, true
 }
 
-// offset is how many seconds loc's clocks are ahead of UTC at t.
-func offset(t time.Time, loc *time.Location) int {
-	_, secs := t.In(loc).Zone()
-	return secs
+// sameClock reports whether clocks in a and b agree at each of times.
+func sameClock(a, b *time.Location, times []time.Time) bool {
+	return !slices.ContainsFunc(times, func(t time.Time) bool {
+		_, inA := t.In(a).Zone()
+		_, inB := t.In(b).Zone()
+		return inA != inB
+	})
 }
 
 // unique drops repeats, keeping the first of each.

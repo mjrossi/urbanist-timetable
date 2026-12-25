@@ -42,7 +42,8 @@ func departuresCommand() *cli.Command {
 			"With --static or --realtime there is no source. Flags replace a board's\n" +
 			"settings, including those of stops' fallbacks. Times marked * are\n" +
 			"timetabled, without a live prediction. Times are the stop's own, with\n" +
-			"the zone named where it differs from yours. The --json shape may change\n" +
+			"the zone named where it differs from yours. A board whose stops are in\n" +
+			"different zones shows your time, with your zone named. The --json shape may change\n" +
 			"before 1.0.\n\n" +
 			"   urbanist-timetable departures\n" +
 			"   urbanist-timetable departures mta-subway 127N\n" +
@@ -141,8 +142,9 @@ func departures(ctx context.Context, c *cli.Command) error {
 
 // longWaits is the flag or its variable, else the configuration's setting.
 func longWaits(c *cli.Command) (config.LongWaits, error) {
-	if c.IsSet("long-waits") {
-		return config.LongWaits(c.String("long-waits")), nil
+	// An empty variable, as Compose passes for an unset one, counts as set.
+	if v := c.String("long-waits"); c.IsSet("long-waits") && v != "" {
+		return config.LongWaits(v), nil
 	}
 	// Queries that need the file have reported any error reading it.
 	file, _ := config.Read(c.String("config"))

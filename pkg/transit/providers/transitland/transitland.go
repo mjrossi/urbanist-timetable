@@ -265,12 +265,10 @@ func (p *Provider) fetch(ctx context.Context, key string, now time.Time, span ti
 		p.names[key] = name
 		p.mu.Unlock()
 	}
-	if z := resp.Stops[0].Timezone; z != "" {
-		if loc, err := time.LoadLocation(z); err == nil {
-			p.mu.Lock()
-			p.zones[key] = loc
-			p.mu.Unlock()
-		}
+	if loc, ok := upstream.Zone(resp.Stops[0].Timezone); ok {
+		p.mu.Lock()
+		p.zones[key] = loc
+		p.mu.Unlock()
 	}
 	lists := resp.lists()
 	p.learnOffset(key, lists, now)
@@ -353,20 +351,14 @@ func (p *Provider) StopName(_ context.Context, id string, _ time.Time) (string, 
 }
 
 // StopTimezone implements transit.StopTimezoner from departures answers,
-// without a request, as StopName does. For a stop whose answers name no
-// zone, it is the offset from UTC their times have.
+// without a request, as StopName does. Where they name none, the offset
+// learned for requests cannot stand in: it is a service day's, so it is an
+// hour off around a clock change.
 func (p *Provider) StopTimezone(_ context.Context, id string, _ time.Time) (*time.Location, bool) {
-	key := p.stopKey(id)
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if loc, ok := p.zones[key]; ok {
-		return loc, true
-	}
-	offset, ok := p.offsets[key]
-	if !ok {
-		return nil, false
-	}
-	return time.FixedZone("", int(offset.ahead/time.Second)), true
+	loc, ok := p.zones[p.stopKey(id)]
+	return loc, ok
 }
 
 // StopLines implements transit.StopLiner with a day of departures from

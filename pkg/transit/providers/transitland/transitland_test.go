@@ -1113,19 +1113,22 @@ func TestStopLinesLateAtNight(t *testing.T) {
 }
 
 func TestStopTimezoneFromDepartures(t *testing.T) {
-	var zoner transit.StopTimezoner
 	p := newProvider(t, newServer(t), transitland.Config{Feed: feed})
-	zoner = p
-	// HC's answer names no zone, but its times show the offset.
-	for stop, want := range map[string]string{"QUIET": "10:04 CST", "HC": "10:04 -0600"} {
+	var zoner transit.StopTimezoner = p
+	// HC's answer names no zone.
+	for stop, want := range map[string]string{"QUIET": "America/Chicago", "HC": ""} {
 		if _, ok := zoner.StopTimezone(t.Context(), stop, now); ok {
 			t.Errorf("%s: a zone before any fetch; it would cost a request", stop)
 		}
 		if _, err := p.Departures(t.Context(), query(stop, time.Hour)); err != nil {
 			t.Fatal(err)
 		}
-		if loc, ok := zoner.StopTimezone(t.Context(), stop, now); !ok || now.In(loc).Format("15:04 MST") != want {
-			t.Errorf("%s: zone %v, %v; want the time to read %s", stop, loc, ok, want)
+		got := ""
+		if loc, ok := zoner.StopTimezone(t.Context(), stop, now); ok {
+			got = loc.String()
+		}
+		if got != want {
+			t.Errorf("%s: zone %q, want %q", stop, got, want)
 		}
 	}
 }

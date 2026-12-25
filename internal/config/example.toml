@@ -10,8 +10,8 @@
 timezone = "Europe/Lisbon"
 
 # How `departures` writes waits of an hour or more: "time", the default, gives
-# the time of departure, such as 13:04, and "minutes" gives 75. The clock
-# always shows minutes.
+# the time of departure, such as 13:04, and "minutes" gives 75. The clock's
+# layouts always show waits in minutes.
 # long_waits = "minutes"
 
 # Optional night mode: every board is hidden, whatever its active_hours say,

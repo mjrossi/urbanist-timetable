@@ -663,17 +663,19 @@ func TestLongWaitsSetting(t *testing.T) {
 	const inMinutes = "long_waits = \"minutes\"\n"
 	tests := map[string]struct {
 		file, env string
+		emptyEnv  bool
 		args      []string
 		want      string
 	}{
-		"default":            {"", "", nil, "15* 09:15*"},
-		"file":               {inMinutes, "", nil, "15* 75*"},
-		"variable over file": {inMinutes, "time", nil, "15* 09:15*"},
-		"flag over variable": {"", "time", []string{"--long-waits", "minutes"}, "15* 75*"},
+		"default":            {"", "", false, nil, "15* 09:15*"},
+		"file":               {inMinutes, "", false, nil, "15* 75*"},
+		"variable over file": {inMinutes, "time", false, nil, "15* 09:15*"},
+		"empty variable":     {inMinutes, "", true, nil, "15* 75*"},
+		"flag over variable": {"", "time", false, []string{"--long-waits", "minutes"}, "15* 75*"},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			if tt.env != "" {
+			if tt.env != "" || tt.emptyEnv {
 				t.Setenv("TIMETABLE_LONG_WAITS", tt.env)
 			}
 			for _, query := range [][]string{{"home"}, {"demo", "x"}} {

@@ -25,7 +25,7 @@ type departuresResponse struct {
 
 type wireStop struct {
 	StopName string `json:"stop_name"`
-	// Timezone is empty for feeds that leave it to the agency.
+	// Timezone can be empty, as stop_timezone can in GTFS.
 	Timezone   string          `json:"stop_timezone"`
 	Departures []wireDeparture `json:"departures"`
 	// Children are a station's platforms; a station's departures are

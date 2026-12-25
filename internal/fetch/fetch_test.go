@@ -159,3 +159,38 @@ func TestBoardsShowTheStopsTime(t *testing.T) {
 		})
 	}
 }
+
+// later is a zoned source with one departure ten hours away.
+type later struct{ zoned }
+
+func (later) Departures(_ context.Context, q transit.Query) ([]transit.Departure, error) {
+	d := transit.Departure{Line: transit.Line{ID: "1"}, StopID: q.StopID, Scheduled: time.Date(2026, 11, 1, 15, 0, 0, 0, time.UTC), Status: transit.StatusScheduled}
+	if !q.Contains(d.Scheduled) {
+		return nil, nil
+	}
+	return []transit.Departure{d}, nil
+}
+
+// Phoenix and Los Angeles have the same clock until the night of
+// 2026-11-01.
+func TestClocksThatPartBeforeTheDeparture(t *testing.T) {
+	phoenix, err := time.LoadLocation("America/Phoenix")
+	if err != nil {
+		t.Fatal(err)
+	}
+	evening := time.Date(2026, 10, 31, 22, 0, 0, 0, phoenix)
+	stop := func(id string) scheduler.Source { return scheduler.Source{Provider: later{}, StopID: id} }
+	for _, window := range []time.Duration{time.Hour, 12 * time.Hour} {
+		both := []scheduler.Source{stop("America/Los_Angeles"), stop("America/Phoenix")}
+		for _, stops := range [][]scheduler.Source{both[:1], both} {
+			b := fetch.All(t.Context(), evening, slog.New(slog.DiscardHandler), []fetch.Board{{Stops: stops, Window: window}})[0].Board
+			want := "America/Los_Angeles"
+			if len(stops) == 2 {
+				want = "America/Phoenix"
+			}
+			if got := b.At.Location().String(); got != want || !b.ShowZone {
+				t.Errorf("window %s, %d stops: zone %s, shown %v; want %s, shown", window, len(stops), got, b.ShowZone, want)
+			}
+		}
+	}
+}

@@ -147,8 +147,9 @@ func newTextTable(rows []transit.Row, at time.Time, minutesOnly bool) textTable 
 		if r.Direction != "" && ways[route{r.Line.ID, r.Headsign}] > 1 {
 			c.headsign = strings.TrimSpace(c.headsign + " (" + Clean(r.Direction) + ")")
 		}
+		day := date(at)
 		for i, d := range r.Departures {
-			m := waitText(d, at, minutesOnly)
+			m := waitText(d, at, &day, minutesOnly)
 			switch {
 			case d.Status == transit.StatusCanceled:
 				m += "x"
@@ -170,29 +171,45 @@ func newTextTable(rows []transit.Row, at time.Time, minutesOnly bool) textTable 
 	return t
 }
 
-func waitText(d transit.Departure, at time.Time, minutesOnly bool) string {
+// waitText is the wait for d: in minutes, or from an hour on as its time.
+// day is the date the row has reached; a time on another date names its day
+// and moves day on, so that a row reads "23:30 Sat 08:05 08:35".
+func waitText(d transit.Departure, at time.Time, day *time.Time, minutesOnly bool) string {
+	t := d.Time().In(at.Location())
 	m := d.MinutesUntil(at)
-	switch t := d.Time().In(at.Location()); {
-	case minutesOnly || m < 60:
+	// Where clocks go back in between, a time can read as a shorter wait.
+	_, before := at.Zone()
+	_, after := t.Zone()
+	if minutesOnly || m < 60 || m+(after-before)/60 < 60 {
 		return strconv.Itoa(m)
-	case m < 24*60:
+	}
+	if date(t).Equal(*day) {
 		return t.Format("15:04")
-	default:
+	}
+	*day = date(t)
+	if day.Sub(date(at)) < 7*24*time.Hour {
 		return t.Format("Mon 15:04")
 	}
+	return t.Format("Jan 2 15:04")
 }
 
 // nextText is next's time, with its day unless that is at's.
 func nextText(next, at time.Time) string {
 	next = next.In(at.Location())
 	clock := next.Format("15:04")
-	switch next.Format(time.DateOnly) {
-	case at.Format(time.DateOnly):
+	switch date(next).Sub(date(at)) {
+	case 0:
 		return clock
-	case at.AddDate(0, 0, 1).Format(time.DateOnly):
+	case 24 * time.Hour:
 		return clock + " tomorrow"
 	}
 	return clock + " on " + next.Format("Monday")
+}
+
+// date is t's calendar date as a time in UTC, where every day has 24 hours.
+func date(t time.Time) time.Time {
+	y, m, d := t.Date()
+	return time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
 }
 
 // colored draws name on color with a readable foreground, or returns it

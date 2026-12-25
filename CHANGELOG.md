@@ -19,6 +19,8 @@ version may break configuration.
   `transit.Stop` has a `Station` field.
 - `long_waits = "minutes"` in the configuration, `--long-waits minutes` or
   `TIMETABLE_LONG_WAITS=minutes` keeps waits of an hour or more in minutes.
+  Earlier versions refuse a file with this key, so remove it before going
+  back to one.
 - `transit.StopTimezoner` in the library: providers that know a stop's time
   zone.
 - `departures --json` lists each board's upstream errors in `problems`,
@@ -37,7 +39,8 @@ version may break configuration.
   offset too. When the zone is unknown, or a board's stops are in several,
   the time is yours, with its zone.
 - `departures` gives the time of departure for waits of an hour or more, such
-  as `13:04` instead of `75`, and says when the next departure is tomorrow.
+  as `13:04` instead of `75`, or `Sat 08:05` for the first on another day,
+  and says when the next departure is tomorrow.
 - **Breaking:** the search commands are shorter: `agencies lisbon`,
   `stops bart embr` and `systems bart` replace `agencies search`,
   `stops search` and `systems show`. The old spellings name the new ones.

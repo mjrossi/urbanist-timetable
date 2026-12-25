@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/mjrossi/urbanist-timetable/pkg/transit"
+	"github.com/mjrossi/urbanist-timetable/pkg/transit/internal/upstream"
 )
 
 // static is the part of a GTFS schedule feed kept in memory: line names and
@@ -115,7 +116,7 @@ func parseStatic(r io.ReaderAt, size int64) (*static, error) {
 		if z := r.get("stop_timezone"); z != "" {
 			loc, seen := zoneNames[z]
 			if !seen {
-				loc, _ = time.LoadLocation(z)
+				loc, _ = upstream.Zone(z)
 				zoneNames[strings.Clone(z)] = loc
 			}
 			if loc != nil {
@@ -156,7 +157,7 @@ func parseStatic(r io.ReaderAt, size int64) (*static, error) {
 		return nil, err
 	}
 	for _, z := range zones {
-		if loc, err := time.LoadLocation(z); z != "" && err == nil {
+		if loc, ok := upstream.Zone(z); ok {
 			s.loc, s.zoned = loc, true
 			break
 		}
