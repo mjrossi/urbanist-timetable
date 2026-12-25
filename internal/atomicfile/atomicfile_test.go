@@ -1,6 +1,7 @@
 package atomicfile_test
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -51,4 +52,20 @@ func onlyFile(t *testing.T, dir, name string) {
 	if len(es) != 1 || es[0].Name() != name {
 		t.Errorf("directory holds %v, want only %s", es, name)
 	}
+}
+
+func TestWriteIfAFailedCheckLeavesTheFile(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "f.txt")
+	if err := os.WriteFile(path, []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stop := errors.New("changed")
+	if err := atomicfile.WriteIf(path, []byte("new"), 0o600, func() error { return stop }); !errors.Is(err, stop) {
+		t.Errorf("err = %v, want the check's", err)
+	}
+	if b, _ := os.ReadFile(path); string(b) != "old" {
+		t.Errorf("read %q, want old", b)
+	}
+	onlyFile(t, dir, "f.txt")
 }

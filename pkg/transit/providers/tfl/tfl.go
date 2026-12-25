@@ -118,6 +118,14 @@ type Provider struct {
 	names    map[string]*upstream.Cache[string]
 }
 
+// A method that does not match its interface would turn a feature off.
+var (
+	_ transit.Provider      = (*Provider)(nil)
+	_ transit.StopSearcher  = (*Provider)(nil)
+	_ transit.StopNamer     = (*Provider)(nil)
+	_ transit.StopTimezoner = (*Provider)(nil)
+)
+
 // Register adds the provider to r.
 func Register(r *registry.Registry) {
 	registry.RegisterConfig(r, Name, func(cfg Config) (*Provider, error) { return New(cfg, nil) })
@@ -524,6 +532,5 @@ func (p *Provider) get(ctx context.Context, path string, params url.Values, v an
 
 // StopTimezone implements transit.StopTimezoner: every stop is in London.
 func (p *Provider) StopTimezone(context.Context, string, time.Time) (*time.Location, bool) {
-	loc, err := time.LoadLocation("Europe/London")
-	return loc, err == nil
+	return upstream.Zone("Europe/London")
 }

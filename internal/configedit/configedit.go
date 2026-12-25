@@ -102,7 +102,7 @@ func systemSection(sys directory.System, block directory.Block, name string) (st
 		fmt.Fprintf(&b, ", %s", termout.Clean(sys.Place))
 	}
 	if sys.InfoURL != "" {
-		fmt.Fprintf(&b, ". More: %s", sys.InfoURL)
+		fmt.Fprintf(&b, ". More: %s", termout.Clean(sys.InfoURL))
 	}
 	b.WriteString("\n")
 	if block.Comment != "" {
@@ -196,10 +196,11 @@ func Replace(path, old, src string) error {
 	if err != nil {
 		return err
 	}
-	if b, err := os.ReadFile(target); err != nil {
+	return atomicfile.WriteIf(target, []byte(src), fi.Mode().Perm(), func() error {
+		b, err := os.ReadFile(target)
+		if err == nil && string(b) != old {
+			return ErrChanged
+		}
 		return err
-	} else if string(b) != old {
-		return ErrChanged
-	}
-	return atomicfile.Write(target, []byte(src), fi.Mode().Perm())
+	})
 }

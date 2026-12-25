@@ -56,6 +56,12 @@ type Provider struct {
 	lines []line
 }
 
+// A method that does not match its interface would turn a feature off.
+var (
+	_ transit.Provider      = (*Provider)(nil)
+	_ transit.StopTimezoner = (*Provider)(nil)
+)
+
 // Register adds the demo provider to r.
 func Register(r *registry.Registry) {
 	registry.RegisterConfig(r, Name, New)

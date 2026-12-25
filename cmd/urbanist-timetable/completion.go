@@ -92,7 +92,8 @@ func completeSources(withBoards bool) func(c *cli.Command) []recent.Entry {
 	}
 }
 
-// sources is what sourceNames lists, with catalog systems' titles.
+// sources is what sourceNames lists, with catalog systems' titles, after the
+// file's boards when withBoards is set.
 func sources(path string, withBoards bool) []recent.Entry {
 	file, _ := config.Read(path)
 	var es []recent.Entry
@@ -144,8 +145,9 @@ func bare(ids []string) []recent.Entry {
 
 // systemIDs lists the catalog's system IDs, or nothing when the catalog
 // cannot be read.
-func systemIDs() []string {
-	es := catalogSystems()
+func systemIDs() []string { return entryIDs(catalogSystems()) }
+
+func entryIDs(es []recent.Entry) []string {
 	ids := make([]string, len(es))
 	for i, e := range es {
 		ids[i] = e.ID

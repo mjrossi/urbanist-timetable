@@ -69,9 +69,16 @@ version may break configuration.
   error that mixes a server's answer with another failure ends with a
   "To fix:" line. In the library, hints such as "check api_key" moved from
   the error text to `Problem.Hint`.
-- A warning or error for several stops names the board on every line.
+- With several boards, every warning and error names its board.
 - `clock preview` shows, and with `--push` sends, the other boards when one
   board's sources all fail. It still ends with an error naming that board.
+
+### Fixed
+
+- An empty `--lines`, `--headsigns` or `--directions`, such as from an unset
+  shell variable, is ignored instead of hiding every departure.
+- Control characters in system IDs from a directory no longer reach the
+  terminal.
 
 ## [0.10.0] - 2026-12-04
 

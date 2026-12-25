@@ -34,16 +34,18 @@ type TypeError struct {
 func (e *TypeError) Error() string { return e.Err.Error() }
 func (e *TypeError) Unwrap() error { return e.Err }
 
-// MissingKeysError is a catalog system whose keys are not in the
+// MissingKeysError is a system whose keys are not in the
 // environment.
 type MissingKeysError struct {
-	System catalog.System
-	Vars   []string
+	ID   string
+	Vars []string
+	// KeyURL is where to get a key, if known.
+	KeyURL string
 	Err    error
 }
 
 func (e *MissingKeysError) Error() string {
-	return fmt.Sprintf("%s needs %s in the environment", e.System.ID, strings.Join(e.Vars, " and "))
+	return fmt.Sprintf("%s needs %s in the environment", e.ID, strings.Join(e.Vars, " and "))
 }
 func (e *MissingKeysError) Unwrap() error { return e.Err }
 
@@ -67,7 +69,7 @@ func (o Opener) Open(ctx context.Context, file *config.File, name string) (trans
 			for i, k := range missing.Options {
 				vars[i] = sys.EnvName(k)
 			}
-			return nil, &MissingKeysError{System: sys, Vars: vars, Err: err}
+			return nil, &MissingKeysError{ID: sys.ID, Vars: vars, KeyURL: sys.InfoURL, Err: err}
 		}
 		return p, err
 	}
@@ -117,8 +119,9 @@ func (o Opener) openDirectory(ctx context.Context, id string) (transit.Provider,
 	}
 	settings, err := config.ExpandSettings(id, b.Settings(), sys.Needs)
 	if err != nil {
-		if sys.KeyInfo != "" {
-			return nil, fmt.Errorf("%w (get a key: %s)", err, sys.KeyInfo)
+		var missing *config.MissingEnvError
+		if errors.As(err, &missing) {
+			return nil, &MissingKeysError{ID: id, Vars: missing.Names, KeyURL: sys.KeyInfo, Err: err}
 		}
 		return nil, err
 	}

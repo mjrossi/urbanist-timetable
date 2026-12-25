@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -277,6 +278,15 @@ func TestSharedNameLinesAsksOnlyAboutRepeatedNames(t *testing.T) {
 	if len(got) != 2 {
 		t.Errorf("lines %v", got)
 	}
+	asked = nil
+	many := make([]transit.Stop, maxLinedStops+1)
+	for i := range many {
+		many[i] = transit.Stop{ID: strconv.Itoa(i), Name: "Hub"}
+	}
+	sharedNameLines(t.Context(), linerSource{asked: &asked}, many)
+	if len(asked) != maxLinedStops {
+		t.Errorf("asked about %d stops, want at most %d", len(asked), maxLinedStops)
+	}
 	if got := sharedNameLines(t.Context(), fakeSource{}, stops); got != nil {
 		t.Errorf("a provider without StopLines gave %v", got)
 	}
@@ -357,4 +367,35 @@ func (bigStation) SearchStops(context.Context, string) ([]transit.Stop, error) {
 		stops = append(stops, transit.Stop{ID: fmt.Sprintf("P%d", i)})
 	}
 	return stops, nil
+}
+
+func TestNextStepsCleanTheStopID(t *testing.T) {
+	var out bytes.Buffer
+	writeNextSteps(&out, "nyc", "times", []transit.Stop{{ID: "1\x1b]0;x\x07", Station: true}})
+	if got := out.String(); !strings.Contains(got, "stops nyc 1") || strings.ContainsAny(got, "\x1b\x07") {
+		t.Errorf("output %q", got)
+	}
+}
+
+// meteredSource counts searches against a quota.
+type meteredSource struct {
+	fakeSource
+	searches *int
+}
+
+func (s meteredSource) SearchStops(context.Context, string) ([]transit.Stop, error) {
+	*s.searches++
+	return nil, nil
+}
+
+func (meteredSource) Quota() transit.Quota { return transit.Quota{} }
+
+func TestLookUpSpendsNoQuota(t *testing.T) {
+	searches := 0
+	p := meteredSource{searches: &searches}
+	var _ transit.Metered = p
+	(&unknownStopsError{stops: []string{"x"}}).lookUp(t.Context(), p)
+	if searches != 0 {
+		t.Errorf("%d searches, want none", searches)
+	}
 }

@@ -81,6 +81,9 @@ func TestSomeStopsFail(t *testing.T) {
 	if diff := cmp.Diff([]string{"stop B: unknown stop"}, texts(r.Warnings)); diff != "" {
 		t.Errorf("warnings (-want +got):\n%s", diff)
 	}
+	if diff := cmp.Diff([]string{"stop B: unknown stop"}, texts(r.Board.Problems)); diff != "" {
+		t.Errorf("the board's problems (-want +got):\n%s", diff)
+	}
 
 	r = one(t, fetch.Board{Stops: []scheduler.Source{bad}})
 	if !errors.Is(r.Err, transit.ErrUnknownStop) || !r.UnknownStops || r.Answered != nil {
@@ -90,15 +93,42 @@ func TestSomeStopsFail(t *testing.T) {
 
 func TestFiltersThatHideEverything(t *testing.T) {
 	r := one(t, fetch.Board{Stops: []scheduler.Source{{Provider: answers{}, StopID: "A", Filter: transit.Filter{Lines: []string{"9"}}}}})
-	if r.Hidden != 1 || !slices.Equal(r.HiddenLines, []string{"1"}) {
-		t.Errorf("hidden %d on %v, want 1 on line 1", r.Hidden, r.HiddenLines)
+	if r.Hidden == nil || r.Hidden.Count != 1 || !slices.Equal(r.Hidden.Lines, []string{"1"}) {
+		t.Fatalf("hidden %+v, want 1 on line 1", r.Hidden)
 	}
-	if r.ByDirection {
+	if r.Hidden.ByDirection {
 		t.Error("ByDirection without a direction filter")
 	}
 	r = one(t, fetch.Board{Stops: []scheduler.Source{{Provider: answers{}, StopID: "A", Filter: transit.Filter{Directions: []string{"up"}}}}})
-	if r.Hidden != 1 || !r.ByDirection {
-		t.Errorf("hidden %d, by direction %v", r.Hidden, r.ByDirection)
+	if r.Hidden == nil || r.Hidden.Count != 1 || !r.Hidden.ByDirection {
+		t.Errorf("hidden %+v, want 1 by direction", r.Hidden)
+	}
+}
+
+func TestCheckStops(t *testing.T) {
+	check := func(ids string, p transit.Provider) fetch.StopCheck {
+		var stops []transit.Stop
+		for _, id := range ids {
+			stops = append(stops, transit.Stop{ID: string(id)})
+		}
+		c, err := fetch.CheckStops(t.Context(), p, now, time.Hour, stops, []string{"1", "9"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	if c := check("AB", answers{}); !slices.Equal(c.AbsentLines, []string{"9"}) || c.Unchecked != nil || c.UnknownErr != nil {
+		t.Errorf("complete answers: %+v", c)
+	}
+	if c := check("AB", answers{transit.ErrUnknownStop}); c.Unknown != "A" || !errors.Is(c.UnknownErr, transit.ErrUnknownStop) {
+		t.Errorf("unknown stops: %+v", c)
+	}
+	if c := check("A", answers{errors.New("down")}); !slices.Equal(texts(c.Unchecked), []string{"could not check stop A: down"}) {
+		t.Errorf("a failure: %+v", c)
+	}
+	// Lines may be missing from a partial answer, but its stop exists.
+	if c := check("A", answers{&transit.PartialError{Err: errors.New("late")}}); c.AbsentLines != nil || c.Unchecked != nil {
+		t.Errorf("a partial answer: %+v", c)
 	}
 }
 
@@ -115,12 +145,12 @@ func (twoWays) Departures(_ context.Context, q transit.Query) ([]transit.Departu
 func TestHiddenAlternatives(t *testing.T) {
 	r := one(t, fetch.Board{Stops: []scheduler.Source{{Provider: twoWays{}, StopID: "A", Filter: transit.Filter{Lines: []string{"R"}, Directions: []string{"inbound"}}}}})
 	want := []fetch.Direction{{Name: "0", Headsigns: []string{"Ashmont", "Braintree"}}, {Name: "1", Headsigns: []string{"Alewife"}}}
-	if diff := cmp.Diff(want, r.HiddenDirections); diff != "" {
+	if diff := cmp.Diff(want, r.Hidden.Directions); diff != "" {
 		t.Errorf("directions (-want +got):\n%s", diff)
 	}
 	r = one(t, fetch.Board{Stops: []scheduler.Source{{Provider: twoWays{}, StopID: "A", Filter: transit.Filter{Headsigns: []string{"Natick"}}}}})
-	if diff := cmp.Diff([]string{"Alewife", "Arlington", "Ashmont", "Braintree"}, r.HiddenHeadsigns); diff != "" || r.HiddenDirections != nil {
-		t.Errorf("directions %v, headsigns (-want +got):\n%s", r.HiddenDirections, diff)
+	if diff := cmp.Diff([]string{"Alewife", "Arlington", "Ashmont", "Braintree"}, r.Hidden.Headsigns); diff != "" || r.Hidden.Directions != nil {
+		t.Errorf("directions %v, headsigns (-want +got):\n%s", r.Hidden.Directions, diff)
 	}
 }
 
@@ -192,5 +222,26 @@ func TestClocksThatPartBeforeTheDeparture(t *testing.T) {
 				t.Errorf("window %s, %d stops: zone %s, shown %v; want %s, shown", window, len(stops), got, b.ShowZone, want)
 			}
 		}
+	}
+}
+
+// in is a source whose only departure is that long after now.
+type in time.Duration
+
+func (d in) Departures(_ context.Context, q transit.Query) ([]transit.Departure, error) {
+	at := now.Add(time.Duration(d))
+	if !q.Contains(at) {
+		return nil, nil
+	}
+	return []transit.Departure{{Line: transit.Line{ID: "1"}, StopID: q.StopID, Scheduled: at, Status: transit.StatusScheduled}}, nil
+}
+
+func TestNextIsTheSoonestOfAllStops(t *testing.T) {
+	var stops []scheduler.Source
+	for _, wait := range []time.Duration{5 * time.Hour, 3 * time.Hour, 4 * time.Hour} {
+		stops = append(stops, scheduler.Source{Provider: in(wait), StopID: "A"})
+	}
+	if got, want := one(t, fetch.Board{Stops: stops}).Board.Next, now.Add(3*time.Hour); !got.Equal(want) {
+		t.Errorf("next %v, want %v", got, want)
 	}
 }

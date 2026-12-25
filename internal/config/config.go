@@ -286,8 +286,15 @@ func missingError(missing map[string]bool) error {
 	if len(missing) == 0 {
 		return nil
 	}
-	names := slices.Sorted(maps.Keys(missing))
-	return fmt.Errorf("environment variables not set: %s", strings.Join(names, ", "))
+	return &MissingEnvError{Names: slices.Sorted(maps.Keys(missing))}
+}
+
+// MissingEnvError lists variables that ${NAME} references name and the
+// environment lacks.
+type MissingEnvError struct{ Names []string }
+
+func (e *MissingEnvError) Error() string {
+	return "environment variables not set: " + strings.Join(e.Names, ", ")
 }
 
 // expandTable returns a copy of m with every string in it expanded.

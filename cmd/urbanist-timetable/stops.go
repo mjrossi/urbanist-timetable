@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"io"
 	"slices"
 	"strings"
 
@@ -66,12 +67,17 @@ func writeStops(ctx context.Context, c *cli.Command, source, search string, p tr
 	}
 	termout.Stops(w, stops, false, sharedNameLines(ctx, p, stops))
 	if isTerminal(w) {
-		fmt.Fprintf(c.Root().ErrWriter, "\nnext: urbanist-timetable departures %s <ID>\n", source)
-		if i := slices.IndexFunc(stops, func(s transit.Stop) bool { return s.Station }); i >= 0 && !strings.EqualFold(stops[i].ID, search) {
-			fmt.Fprintf(c.Root().ErrWriter, "for one direction: urbanist-timetable stops %s %s lists that station's platforms, often one each way\n", source, stops[i].ID)
-		}
+		writeNextSteps(c.Root().ErrWriter, source, search, stops)
 	}
 	return nil
+}
+
+// writeNextSteps prints the commands that use stops, found by search.
+func writeNextSteps(w io.Writer, source, search string, stops []transit.Stop) {
+	fmt.Fprintf(w, "\nnext: urbanist-timetable departures %s <ID>\n", source)
+	if i := slices.IndexFunc(stops, func(s transit.Stop) bool { return s.Station }); i >= 0 && !strings.EqualFold(stops[i].ID, search) {
+		fmt.Fprintf(w, "for one direction: urbanist-timetable stops %s %s lists that station's platforms, often one each way\n", source, termout.Clean(stops[i].ID))
+	}
 }
 
 // maxLinedStops caps the stops sharedNameLines asks about: each can cost

@@ -324,6 +324,84 @@ func TestWatch(t *testing.T) {
 	}
 }
 
+func TestWatchExplainsProblems(t *testing.T) {
+	problem := func(host string) error {
+		return &transit.Problem{Title: "Unauthorized", Status: 401, Instance: "https://" + host + "/x", Hint: "check api_key"}
+	}
+	start := time.Date(2026, 11, 25, 8, 0, 0, 0, time.UTC)
+	for _, worked := range []bool{false, true} {
+		tick := make(chan time.Time)
+		shows := 0
+		ctx, cancel := context.WithCancel(t.Context())
+		var out bytes.Buffer
+		done := make(chan error)
+		go func() {
+			done <- watch(ctx, &out, start, tick, func(context.Context, time.Time) (string, error) {
+				if shows++; worked && shows == 1 {
+					return "board\n", nil
+				}
+				return "", errors.Join(inContext("board one", problem("a.example")), inContext("board two", problem("b.example")))
+			})
+		}()
+		tick <- start.Add(time.Minute)
+		tick <- start.Add(2 * time.Minute)
+		// Taking another tick means that the draw before it is done.
+		tick <- start.Add(3 * time.Minute)
+		cancel()
+		<-done
+		last := strings.Split(out.String(), clearScreen)[3]
+		if strings.Count(last, "Check api_key") != 2 || !strings.Contains(last, "; board two: ") {
+			t.Errorf("worked before %v: %q, want each board's advice, set apart", worked, last)
+		}
+		if worked && !strings.Contains(last, "last updated 2m0s ago") {
+			t.Errorf("age in %q, want it from the last good output", last)
+		}
+	}
+}
+
+func TestOneLineSeparatesSentences(t *testing.T) {
+	err := errors.Join(&usageError{msg: "first."}, &usageError{msg: "second."})
+	if got := oneLine(err); got != "first; second." {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestSomeOf(t *testing.T) {
+	names := []string{"a", "b", "c", "d", "e", "f", "g\x1b"}
+	if got := someOf(names[:6]); got != "a, b, c, d, e, f" {
+		t.Errorf("six names: %q", got)
+	}
+	if got := someOf(names); got != "a, b, c, d, e, f and 1 more" {
+		t.Errorf("seven names: %q", got)
+	}
+	if got := someOf(names[6:]); got != "g" {
+		t.Errorf("control characters kept: %q", got)
+	}
+}
+
+func TestWarningsNameTheirBoard(t *testing.T) {
+	stop := scheduler.Source{Provider: failing{err: errors.New("no alerts"), partial: true}, StopID: "s"}
+	board := func(name string) fetch.Board {
+		return fetch.Board{Name: name, Window: time.Hour, Stops: []scheduler.Source{stop}}
+	}
+	for _, tt := range []struct {
+		boards []fetch.Board
+		want   string
+	}{
+		{[]fetch.Board{board("one")}, "warning: stop s: partial result: no alerts\n"},
+		{[]fetch.Board{board("one"), board("two")}, "warning: board one: stop s: partial result: no alerts\nwarning: board two: stop s: partial result: no alerts\n"},
+	} {
+		var warnings bytes.Buffer
+		q := query{boards: tt.boards, perRow: make([]int, len(tt.boards)), warnings: &warnings, log: slog.New(slog.DiscardHandler)}
+		if _, err := q.show(t.Context(), time.Date(2026, 11, 25, 8, 0, 0, 0, time.UTC)); err != nil {
+			t.Fatal(err)
+		}
+		if diff := cmp.Diff(tt.want, warnings.String()); diff != "" {
+			t.Errorf("%d boards (-want +got):\n%s", len(tt.boards), diff)
+		}
+	}
+}
+
 // failing answers with err, or with departures and err when partial.
 type failing struct {
 	err     error
