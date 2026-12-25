@@ -55,8 +55,9 @@ type keyValue struct {
 	// keys and value are the key and value as written.
 	keys  []string
 	value string
-	// start and stop are where value is in the text.
-	start, stop int
+	// from is where the key begins in the text, and start and stop are where
+	// value is.
+	from, start, stop int
 	// trail is the comment beside the setting.
 	trail string
 	// table holds the settings of a value that is an inline table, and
@@ -276,6 +277,9 @@ func newKeyValue(src string, n *unstable.Node) keyValue {
 	kv := keyValue{}
 	kv.key, kv.keys = keyOf(src, n)
 	kv.key = foldKey(kv.key)
+	if it := n.Key(); it.Next() {
+		kv.from = int(it.Node().Raw.Offset)
+	}
 	kv.start, kv.stop = valueSpan(src, n)
 	kv.value = src[kv.start:kv.stop]
 	v := n.Value()

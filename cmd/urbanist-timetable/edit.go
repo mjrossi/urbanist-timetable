@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -118,8 +119,23 @@ func (e *editor) save(ctx context.Context, w io.Writer, board string, stdout boo
 		return &notSavedError{e.path, err}
 	}
 	fmt.Fprintf(w, "Saved %s.\n", e.path)
+	before, _ := config.Decode([]byte(old))
+	unset := slices.DeleteFunc(unsetIn(e.file()), func(v string) bool { return slices.Contains(unsetIn(before), v) })
+	if len(unset) > 0 {
+		fmt.Fprintf(w, "Set %s in the environment: without it, commands that use the file fail.\n", strings.Join(unset, " and "))
+	}
 	if e.file().HasClock() {
 		fmt.Fprintln(w, "A running `clock run` reads it when it is restarted.")
+	}
+	return nil
+}
+
+// unsetIn lists the variables that file reads and the environment lacks.
+func unsetIn(file *config.File) []string {
+	_, err := file.Config(os.LookupEnv)
+	var missing *config.MissingEnvError
+	if errors.As(err, &missing) {
+		return missing.Names
 	}
 	return nil
 }

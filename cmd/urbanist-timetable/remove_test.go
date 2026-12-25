@@ -117,6 +117,7 @@ func TestConfigRemoveErrors(t *testing.T) {
 		"two boards":         {src, []string{"home", "bart", "--yes"}, "give the name of a board", "--help"},
 		"unknown":            {src, []string{"--yes", "hom"}, `did you mean "home"?`, "--help"},
 		"without a terminal": {src, []string{"home"}, "--yes", "--help"},
+		"a syntax error":     {"x = = 1\n" + src, []string{"home", "--yes"}, "fix ", ""},
 		"the old format":     {"timezone = \"UTC\"\n" + src, []string{"home", "--yes"}, configedit.ErrOldFormat.Error(), "config tidy"},
 	} {
 		t.Run(name, func(t *testing.T) {

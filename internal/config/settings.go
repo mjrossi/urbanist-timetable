@@ -119,10 +119,52 @@ func (s Setting) Parse(answer string) (value string, err error) {
 
 // parseText takes the quotes off a string written as in a file.
 func parseText(s string) (string, error) {
-	if len(s) < 2 || s[0] != '"' || s[len(s)-1] != '"' {
-		return s, nil
+	if strings.HasPrefix(s, `"`) || len(s) > 1 && s[0] == '\'' && s[len(s)-1] == '\'' {
+		return parseTOML[string](s)
 	}
-	return parseTOML[string](s)
+	return s, nil
+}
+
+// splitAnswer splits s at sep, but not within quotes. A quote opens where a
+// name can start; an apostrophe there, as in 's-Hertogenbosch, only when one
+// also ends the name.
+func splitAnswer(s string, sep byte) []string {
+	var parts []string
+	start, names := 0, true
+	for i := 0; i < len(s); i++ {
+		switch {
+		case names && (s[i] == '"' || s[i] == '\''):
+			if n := quoted(s[i:]); n > 0 {
+				i += n - 1
+			}
+			names = false
+		case s[i] == sep:
+			parts = append(parts, strings.TrimSpace(s[start:i]))
+			start, names = i+1, true
+		case s[i] == ',' || s[i] == '=':
+			names = true
+		case s[i] != ' ' && s[i] != '\t':
+			names = false
+		}
+	}
+	return append(parts, strings.TrimSpace(s[start:]))
+}
+
+// quoted is the length of the quoted name that s starts with, or 0.
+func quoted(s string) int {
+	for i := 1; i < len(s); i++ {
+		if s[0] == '"' && s[i] == '\\' {
+			i++
+			continue
+		}
+		if s[i] != s[0] {
+			continue
+		}
+		if rest := strings.TrimLeft(s[i+1:], " \t"); rest == "" || rest[0] == ',' || rest[0] == '=' {
+			return i + 1
+		}
+	}
+	return 0
 }
 
 func parseList(s string) ([]string, error) {
@@ -130,8 +172,8 @@ func parseList(s string) ([]string, error) {
 		return parseTOML[[]string](s)
 	}
 	var out []string
-	for part := range strings.SplitSeq(s, ",") {
-		part, err := parseText(strings.TrimSpace(part))
+	for _, part := range splitAnswer(s, ',') {
+		part, err := parseText(part)
 		if err != nil {
 			return nil, err
 		}
@@ -150,15 +192,13 @@ func parseLabels(s string) (map[string]string, error) {
 		return parseTOML[map[string]string](s)
 	}
 	out := map[string]string{}
-	for pair := range strings.SplitSeq(s, ",") {
-		name, short, ok := strings.Cut(pair, "=")
-		name, short = strings.TrimSpace(name), strings.TrimSpace(short)
-		if !ok || name == "" || short == "" {
+	for _, pair := range splitAnswer(s, ',') {
+		names := splitAnswer(pair, '=')
+		if len(names) != 2 || names[0] == "" || names[1] == "" {
 			return nil, errors.New("give each as NAME = SHORTER NAME, with commas between them")
 		}
-		var err, shortErr error
-		name, err = parseText(name)
-		short, shortErr = parseText(short)
+		name, err := parseText(names[0])
+		short, shortErr := parseText(names[1])
 		if err := errors.Join(err, shortErr); err != nil {
 			return nil, err
 		}

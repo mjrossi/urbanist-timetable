@@ -4,6 +4,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/mjrossi/urbanist-timetable/internal/tomlout"
 )
 
 const hidden = "(hidden)"
@@ -23,6 +25,17 @@ var (
 // kept. It returns "" when src cannot be read.
 func Mask(src string) string {
 	out, err := rewriteKeys(src, func(key []string, _, value edit, text string) []edit {
+		if slices.Equal(key, []string{"clock", "url"}) && !strings.Contains(text, "://") {
+			// The clock's address works without a scheme.
+			host := text
+			if i := strings.IndexAny(text, "/?#"); i >= 0 {
+				host = text[:i]
+			}
+			if at := strings.LastIndexByte(host, '@'); at >= 0 {
+				value.text = tomlout.String(hidden + text[at:])
+				return []edit{value}
+			}
+		}
 		if key[0] == "boards" || !isSecret(key) || !isLiteral(text) {
 			return nil
 		}

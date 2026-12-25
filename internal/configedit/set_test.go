@@ -13,6 +13,8 @@ import (
 
 const harvard = "[[boards]]\nname = \"a\"\nsystem = \"mbta\"\nstop = \"place-harsq\"  # Harvard\n"
 
+const manyLines = "clock = {\n  layout = \"rows\", # keep me\n  # About the font.\n  font = \"big\", # big one\n  max_rows = 1 # one\n}\n"
+
 func TestSet(t *testing.T) {
 	const two = "[[boards]]\nname = \"a\"\nsystem = \"mbta\"\n\n[[boards.stops]]\nstop = \"1\"\n\n[[boards.stops]]\nstop = \"2\"\n\n" + "[[boards]]\nname = \"b\"\nsystem = \"bart\"\nstop = \"EMBR\"\n"
 	board := func(key, value string) configedit.Change {
@@ -77,6 +79,24 @@ func TestSet(t *testing.T) {
 		"a stop without its name": {harvard, []configedit.Change{board("stop", `"70067"`)}, strings.Replace(harvard, "\"place-harsq\"  # Harvard", `"70067"`, 1)},
 		"the same stop":           {harvard, []configedit.Change{board("stop", `"place-harsq"`)}, harvard},
 
+		"another fallback stop": {
+			harvard + "\n[boards.fallback]\nsystem = \"mbta\"\nstop = \"2\" # Park\n",
+			[]configedit.Change{{Stop: -1, Key: "fallback.stop", Value: `"70061"`, Comment: "Alewife"}},
+			harvard + "\n[boards.fallback]\nsystem = \"mbta\"\nstop = \"70061\"  # Alewife\n",
+		},
+		"out of a clock on many lines": {
+			harvard + manyLines, []configedit.Change{board("clock.font", "")}, harvard + "clock = {\n  layout = \"rows\", # keep me\n  max_rows = 1 # one\n}\n",
+		},
+		"the last of many lines": {
+			harvard + manyLines, []configedit.Change{board("clock.max_rows", "")}, harvard + "clock = {\n  layout = \"rows\", # keep me\n  # About the font.\n  font = \"big\", # big one\n}\n",
+		},
+		"into a clock on many lines": {
+			harvard + manyLines, []configedit.Change{board("clock.overflow", `"clip"`)}, harvard + "clock = {\n  layout = \"rows\", # keep me\n  # About the font.\n  font = \"big\", # big one\n  max_rows = 1, # one\n  overflow = \"clip\",\n}\n",
+		},
+		"out of a clock with a comment inside": {
+			harvard + "clock = { layout = \"rows\", font = \"big\", # both\n}\n", []configedit.Change{board("clock.font", "")}, harvard + "\n[boards.clock]\n# both\nlayout = \"rows\"\n",
+		},
+
 		"a fallback":          {harvard, []configedit.Change{board("fallback.system", `"mbta"`), board("fallback.stop", `"70067"`)}, harvard + "fallback = { system = \"mbta\", stop = \"70067\" }\n"},
 		"no fallback":         {harvard + "fallback = { system = \"mbta\", stop = \"70067\" }\n", []configedit.Change{board("fallback", "")}, harvard},
 		"no fallback section": {harvard + "\n[boards.fallback]\n# mine\nsystem = \"mbta\"\nstop = \"70067\"\n", []configedit.Change{board("fallback", "")}, harvard},
@@ -125,7 +145,7 @@ var samples = map[string]string{
 // written, and nothing else changes.
 func TestSetEverySetting(t *testing.T) {
 	const listed = "\n[[boards.stops]]\nstop = \"1\"\n\n[[boards.stops]]\nsystem = \"mbta\"\nstop = \"2\"\n"
-	clocks := map[string]string{"none": "", "one line": "clock = { font = \"small\" }\n", "dotted": "clock.font = \"small\"\n", "section": "\n[boards.clock] # c\n# d\nfont = \"small\"\n"}
+	clocks := map[string]string{"none": "", "one line": "clock = { font = \"small\" }\n", "dotted": "clock.font = \"small\"\n", "many lines": "clock = {\n  # d\n  font = \"small\", # c\n}\n", "section": "\n[boards.clock] # c\n# d\nfont = \"small\"\n"}
 	fallbacks := map[string]string{
 		"one line": "fallback = { system = \"mbta\", stop = \"3\" }\n", "dotted": "fallback.system = \"mbta\"\nfallback.stop = \"3\"\n", "section": "\n[boards.fallback]\nsystem = \"mbta\"\nstop = \"3\"\n",
 	}
@@ -218,10 +238,10 @@ func TestSetErrors(t *testing.T) {
 	if _, err := configedit.Set("timezone = \"UTC\"\n"+harvard, configedit.Change{Stop: -1, Key: "window", Value: `"60m"`}); !errors.Is(err, configedit.ErrOldFormat) {
 		t.Errorf("old format: err = %v", err)
 	}
-	for key, value := range map[string]string{"clock.password": `"hunter2"`, "clock.url": `"http://me:hunter2@c"`} {
-		_, err := configedit.Set(harvard, configedit.Change{Board: -1, Stop: -1, Key: key, Value: value})
+	for _, secret := range [][2]string{{"clock.password", `"hunter2"`}, {"clock.url", `"http://me:hunter2@c"`}, {"clock.url", `"me:hunter2@c/x"`}, {"clock.url", `"me:hunter\u0032@c"`}} {
+		_, err := configedit.Set(harvard, configedit.Change{Board: -1, Stop: -1, Key: secret[0], Value: secret[1]})
 		if !errors.Is(err, configedit.ErrSecret) || strings.Contains(err.Error(), "hunter2") {
-			t.Errorf("%s: err = %v", key, err)
+			t.Errorf("%s: err = %v", secret, err)
 		}
 	}
 }

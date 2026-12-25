@@ -244,6 +244,11 @@ func TestSettingParse(t *testing.T) {
 		{"lines", "1, 2,A", `["1", "2", "A"]`},
 		{"lines", `["1", "2"]`, `["1", "2"]`},
 		{"headsigns", `["Wakefield, 241 St"]`, `["Wakefield, 241 St"]`},
+		{"headsigns", `"Alewife, Inbound", Braintree`, `["Alewife, Inbound", "Braintree"]`},
+		{"headsigns", `'Alewife'`, `["Alewife"]`},
+		{"headsigns", `St. John's, 's-Hertogenbosch, 't Loo`, `["St. John's", "'s-Hertogenbosch", "'t Loo"]`},
+		{"clock.next_text", `'Soon'`, `"Soon"`},
+		{"clock.labels", `"Foo, Bar" = "F=B", Baz = B`, `{ Baz = "B", "Foo, Bar" = "F=B" }`},
 		{"per_row", "4", "4"},
 		{"keep_canceled", "Yes", "true"},
 		{"keep_canceled", "true", "true"},
@@ -261,6 +266,7 @@ func TestSettingParse(t *testing.T) {
 		}
 	}
 	for key, answer := range map[string]string{
+		"directions": `"North`, "clock.next_text": `"Soon`, "fallback.lines": `"1" x, 2`,
 		"clock.layout": "columns", "per_row": "three", "keep_canceled": "perhaps", "window": "90", "clock.labels": "Alewife", "lines": `["1"`, "headsigns": " , ",
 	} {
 		if got, err := settingNamed(t, key).Parse(answer); err == nil || strings.Contains(err.Error(), "\n") {

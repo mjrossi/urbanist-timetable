@@ -126,7 +126,7 @@ func TestConfigEdit(t *testing.T) {
 		"the whole file": {
 			answers: "3\nlong_waits\nminutes\npassword\nhunter2\nCLOCK_PASSWORD\nclock.url\nnot a url\nhttp://me:hunter2@c\n\n\ny\n",
 			want:    strings.Replace(change("# Mine.\n", "long_waits = \"minutes\"\n\n# Mine.\n"), `"hunter2"`, `"${CLOCK_PASSWORD}"`, 1),
-			says:    []string{"name of the variable", `Now clock.password = "${CLOCK_PASSWORD}"`},
+			says:    []string{"name of the variable", `Now clock.password = "${CLOCK_PASSWORD}"`, "Set CLOCK_PASSWORD in the environment"},
 		},
 		"no at the end":    {board: "harvard", answers: "per_row\n2\n\nn\n", want: editFileText, says: []string{"Nothing was saved."}},
 		"the input ends":   {board: "harvard", answers: "per_row\n2\n", want: editFileText},

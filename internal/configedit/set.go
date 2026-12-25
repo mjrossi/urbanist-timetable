@@ -3,6 +3,7 @@ package configedit
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -170,7 +171,10 @@ func (c Change) apply(src string) (string, error) {
 	// A table of labels can be written as a section, so what is there goes
 	// before the new one is written.
 	for {
-		out, found := p.remove(key)
+		out, found, err := c.remove(p, key)
+		if err != nil {
+			return "", err
+		}
 		if !found {
 			break
 		}
@@ -197,7 +201,7 @@ func (p place) replace(key []string, c Change) (string, bool) {
 			full := slices.Concat(s.rel, it.kv.key)
 			if slices.Equal(full, key) {
 				after := p.src[it.kv.stop:]
-				if c.Key == "stop" && c.Value != it.kv.value {
+				if key[len(key)-1] == "stop" && c.Value != it.kv.value {
 					rest := p.src[it.kv.stop:it.end]
 					end := strings.TrimSuffix(rest, "\r")
 					after = beside(c.Comment) + rest[len(end):] + p.src[it.end:]
@@ -225,10 +229,10 @@ func beside(comment string) string {
 }
 
 // remove takes out one place where the setting, or part of it, is written.
-func (p place) remove(key []string) (string, bool) {
+func (c Change) remove(p place, key []string) (out string, found bool, err error) {
 	for _, s := range p.parts {
 		if len(s.rel) > 0 && startsWith(s.rel, key) {
-			return cutLines(p.src, s.start, p.endOf(s.section)), true
+			return cutLines(p.src, s.start, p.endOf(s.section)), true, nil
 		}
 		for _, it := range s.items {
 			if !it.isSetting() {
@@ -242,15 +246,57 @@ func (p place) remove(key []string) (string, bool) {
 			switch {
 			case startsWith(full, key), len(rest) == 0 && len(it.kv.table) > 0:
 				if len(s.rel) > 0 && len(s.items) == 1 && len(s.headerComments()) == 0 {
-					return cutLines(p.src, s.start, p.endOf(s.section)), true
+					return cutLines(p.src, s.start, p.endOf(s.section)), true, nil
 				}
-				return cutLines(p.src, it.start, it.end), true
-			case len(rest) < len(it.kv.table):
-				return p.src[:it.kv.start] + inlineTable(rest) + p.src[it.kv.stop:], true
+				return cutLines(p.src, it.start, it.end), true, nil
+			case len(rest) == len(it.kv.table):
+			case len(it.kv.inside) == 0:
+				return p.src[:it.kv.start] + inlineTable(rest) + p.src[it.kv.stop:], true, nil
+			default:
+				i := slices.IndexFunc(it.kv.table, func(kv keyValue) bool { return startsWith(slices.Concat(full, kv.key), key) })
+				if start, stop, ok := p.ownLines(it.kv.table[i]); ok {
+					return p.src[:start] + p.src[stop:], true, nil
+				}
+				out, err = c.unpackTable(p, full[0], it)
+				return out, true, err
 			}
 		}
 	}
-	return "", false
+	return "", false, nil
+}
+
+var (
+	afterSetting = regexp.MustCompile(`^[ \t]*,?[ \t]*(#[^\n]*)?\r?\n`)
+	commentLine  = regexp.MustCompile(`^[ \t]*#`)
+)
+
+// ownLines is where the lines of a setting in an inline table are, with the
+// comments above and beside it. ok is false if it shares a line.
+func (p place) ownLines(kv keyValue) (start, stop int, ok bool) {
+	start = strings.LastIndexByte(p.src[:kv.from], '\n') + 1
+	after := afterSetting.FindString(p.src[kv.stop:])
+	if start == 0 || strings.TrimSpace(p.src[start:kv.from]) != "" || after == "" {
+		return 0, 0, false
+	}
+	for start > 0 {
+		above := strings.LastIndexByte(p.src[:start-1], '\n') + 1
+		if !commentLine.MatchString(p.src[above:start]) {
+			break
+		}
+		start = above
+	}
+	return start, kv.stop + len(after), true
+}
+
+// unpackTable writes the inline table it as a section, where its settings
+// have room for comments.
+func (c Change) unpackTable(p place, table string, it item) (string, error) {
+	text := p.tableSection(table, it.unpack())
+	p, err := c.find(cutLines(p.src, it.start, it.end))
+	if err != nil {
+		return "", err
+	}
+	return p.insertAfterHome(text), nil
 }
 
 // endOf is where s ends, before the comments that belong to what follows it.
@@ -300,13 +346,23 @@ func (c Change) insertInTable(p place, key []string) (string, error) {
 		if len(it.kv.inside) == 0 && fits(table+" = "+value) && (table != "clock" || len(settings) <= maxInline) {
 			return p.src[:it.kv.start] + value + p.src[it.kv.stop:], nil
 		}
-		text := p.tableSection(table, it.unpack())
-		out := cutLines(p.src, it.start, it.end)
-		p, err := c.find(out)
+		if n := len(it.kv.table); n > 0 && len(it.kv.inside) > 0 {
+			last := it.kv.table[n-1]
+			if _, stop, ok := p.ownLines(last); ok {
+				rest := p.src[last.stop:stop]
+				if !strings.HasPrefix(strings.TrimLeft(rest, " \t"), ",") {
+					rest = "," + rest
+				}
+				indent := p.src[strings.LastIndexByte(p.src[:last.from], '\n')+1 : last.from]
+				line := indent + key[1] + " = " + c.Value + "," + lineEnd(p.src)
+				return p.src[:last.stop] + rest + line + p.src[stop:], nil
+			}
+		}
+		out, err := c.unpackTable(p, table, it)
 		if err != nil {
 			return "", err
 		}
-		return c.apply(p.insertAfterHome(text))
+		return c.apply(out)
 	}
 	if value := inlineTable([]keyValue{add}); !below && !inFile && fits(table+" = "+value) {
 		return p.insert(home, key[:1], value, inFile), nil

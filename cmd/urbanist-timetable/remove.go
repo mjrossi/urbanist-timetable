@@ -36,9 +36,15 @@ func removeCommand() *cli.Command {
 			if err != nil {
 				return err
 			}
-			// A mistake in the file is no reason to stop: the board may have it.
-			file, _ := config.Decode([]byte(old))
-			if names := file.BoardNames(); !slices.Contains(names, name) {
+			// A mistake in the file is no reason to stop when the board is
+			// found: it may have the mistake.
+			file, err := config.Decode([]byte(old))
+			names := file.BoardNames()
+			switch {
+			case slices.Contains(names, name):
+			case err != nil:
+				return fmt.Errorf("fix %s first: %w", path, err)
+			default:
 				return newUsageError(c, "no board named %q in %s%s", name, path, didYouMean(name, names))
 			}
 			if c.Bool("stdout") {
