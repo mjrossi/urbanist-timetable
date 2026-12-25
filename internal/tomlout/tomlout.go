@@ -1,5 +1,5 @@
 // Package tomlout writes TOML values for files the tool generates, such as
-// `config init` output and `systems show` blocks, whose strings may come
+// `config add` output and `systems` blocks, whose strings may come
 // from directories the user did not write.
 package tomlout
 

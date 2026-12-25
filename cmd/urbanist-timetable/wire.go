@@ -10,28 +10,7 @@ import (
 	"github.com/mjrossi/urbanist-timetable/internal/scheduler"
 	"github.com/mjrossi/urbanist-timetable/pkg/awtrix"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit"
-	"github.com/mjrossi/urbanist-timetable/pkg/transit/catalog"
-	"github.com/mjrossi/urbanist-timetable/pkg/transit/providers"
 )
-
-// buildProviders constructs each configured provider once, so boards that
-// share a provider share its caches and connections.
-func buildProviders(blocks map[string]map[string]any, opts ...providers.Option) (map[string]transit.Provider, error) {
-	reg := providers.Registry(opts...)
-	out := make(map[string]transit.Provider, len(blocks))
-	for name, raw := range blocks {
-		typ, opts, err := catalog.Resolve(name, raw)
-		if err != nil {
-			return nil, fmt.Errorf("providers.%s: %w", name, err)
-		}
-		p, err := reg.Build(typ, opts)
-		if err != nil {
-			return nil, fmt.Errorf("providers.%s: %w", name, err)
-		}
-		out[name] = p
-	}
-	return out, nil
-}
 
 func newClock(cfg *config.Config) (*awtrix.Client, error) {
 	var opts []awtrix.Option
@@ -76,14 +55,14 @@ func boardFor(cfg *config.Config, b config.Board, provs map[string]transit.Provi
 	return sb, nil
 }
 
-func newRunners(cfg *config.Config, provs map[string]transit.Provider, out scheduler.Output, log *slog.Logger, now func() time.Time) ([]*scheduler.Runner, error) {
+func newRunners(cfg *config.Config, provs map[string]transit.Provider, out scheduler.Output, log *slog.Logger) ([]*scheduler.Runner, error) {
 	runners := make([]*scheduler.Runner, 0, len(cfg.Boards))
 	for _, b := range cfg.Boards {
 		sb, err := boardFor(cfg, b, provs)
 		if err != nil {
 			return nil, err
 		}
-		runners = append(runners, scheduler.NewRunner(sb, out, log, now))
+		runners = append(runners, scheduler.NewRunner(sb, out, log, nil))
 	}
 	return runners, nil
 }

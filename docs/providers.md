@@ -54,8 +54,8 @@ an agency needs only a configuration block.
 Let the tool write it:
 
 ```bash
-urbanist-timetable agencies search <agency or city>
-urbanist-timetable systems show <id>     # prints the block, with ${NAME} for any key
+urbanist-timetable agencies <agency or city>
+urbanist-timetable systems <id>     # prints the block, with ${NAME} for any key
 ```
 
 The IDs from the search, such as `mdb-2929`, also work directly as a
@@ -70,7 +70,7 @@ urbanist-timetable departures --static https://example.org/gtfs.zip \
 
 | Setting | Meaning |
 |---|---|
-| `static_url` | The GTFS schedule zip. Gives line names and colors, stop names, destinations and the timetable. Needed for `stops search`. |
+| `static_url` | The GTFS schedule zip. Gives line names and colors, stop names, destinations and the timetable. Needed for `stops`. |
 | `realtime_urls` | GTFS-Realtime TripUpdates feeds. Agencies that split their network, like the New York subway, list several. |
 | `timetable` | `false` shows only trips a feed predicts. Default `true`. |
 | `headers` | Sent with every request, for feeds that need a key: `headers = { "X-Api-Key" = "${MY_KEY}" }`. |
@@ -85,14 +85,14 @@ Either URL may be left out:
 - **Schedule only**, for an agency that publishes no TripUpdates: every
   time is from the timetable, so delays and cancellations do not show.
 - **Realtime only:** lines show as bare route IDs and destinations as stop
-  IDs, and `stops search` cannot work.
+  IDs, and `stops` cannot work.
 
 ### Stops
 
-Stop IDs are the schedule's `stop_id`s; `stops search` finds them by name.
+Stop IDs are the schedule's `stop_id`s; `stops` finds them by name.
 A station ID covers all its platforms, and a platform ID, such as the New
 York subway's `127N`, narrows to one direction. Where several stops share
-a name, `stops search` lists the lines leaving each and where they go.
+a name, `stops` lists the lines leaving each and where they go.
 
 ### When realtime and schedule disagree
 
@@ -126,7 +126,7 @@ set `timetable = false`, as the `mta-subway` system does.
   seconds for HSL), and the result is saved, so later runs are quick.
 - Realtime feeds are fetched at most every 15 seconds; boards on the same
   block share each fetch.
-- Schedules up to 512 MB are read. `systems show` and `config init` warn
+- Schedules up to 512 MB are read. `systems ID` and `config add` warn
   about ones over 150 MB, which a small machine such as a NAS may
   struggle with: routes, stops, trips and the calendar are held in memory.
 - A key in `headers` goes only to the host it was first sent to; a
@@ -160,13 +160,13 @@ client_secret = "${METRO_LISBOA_CLIENT_SECRET}"
 ```
 
 Station IDs are two letters, such as `BC` for Baixa/Chiado;
-`stops search metro-lisboa chiado` finds them. Every time is a live
+`stops metro-lisboa chiado` finds them. Every time is a live
 prediction: the API has no timetable. Lines are Azul, Amarela, Verde and
 Vermelha. Data CC BY 4.0, © Metropolitano de Lisboa.
 
 The API's gateway can be down for days. Metro's GTFS schedule, `tld-716`,
 uses the same station IDs, so it makes a good
-[fallback](./clock.md#a-fallback-for-each-stop): `systems show tld-716`
+[fallback](./clock.md#a-fallback-for-each-stop): `systems tld-716`
 prints its block. There the lines are `Az`, `Am`, `Vd` and `Vm`.
 
 ## carrismetropolitana
@@ -179,7 +179,7 @@ area, from the operator's open API. No key is needed:
 ```
 
 or `system = "carris-metropolitana"`. Stop IDs are six digits, such as
-`060001`, and each side of a road usually has its own; `stops search
+`060001`, and each side of a road usually has its own; `stops
 carris-metropolitana <words>` finds them. Times are scheduled, with the
 prediction where the bus reports one. Data CC BY 4.0, © Carris
 Metropolitana.
@@ -211,12 +211,12 @@ app_key = "${TFL_APP_KEY}"   # optional
 
 Stations have IDs such as `940GZZLUOXC` (Oxford Circus Underground) or
 `910GBONDST` (Bond Street, Elizabeth line). Each bus stop serves one
-direction and has an ID such as `490013766E`; `stops search tfl
+direction and has an ID such as `490013766E`; `stops tfl
 trafalgar square` lists them with their letter and direction, as in
 "Charing Cross Stn / Trafalgar Square (Stop E, towards Aldwych)". The
 five-digit code on a bus stop's sign, for texting, finds it too: `stops
-search tfl 50435`. IDs starting `490G` name a group of bus stops, which
-has no arrivals of its own; `stops search tfl <group ID>` lists its
+tfl 50435`. IDs starting `490G` name a group of bus stops, which
+has no arrivals of its own; `stops tfl <group ID>` lists its
 stops. Every time is a live prediction: the API has no timetable. Trains
 ending their trip at the stop are left out.
 

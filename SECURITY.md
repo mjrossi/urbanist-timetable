@@ -11,8 +11,8 @@ rather than in a public issue.
 Urbanist Timetable runs in two ways: as a service for the clock on a home
 network, usually in Docker on a NAS, and as a command in a user's terminal.
 Either way it reads at most one configuration file (and writes one only
-for `config init`), calls transit APIs, the Mobility Database and
-Transitland (for `agencies search` and directory system IDs) and, for the
+for `config add`), calls transit APIs, the Mobility Database and
+Transitland (for `agencies` and directory system IDs) and, for the
 clock, the clock itself, caches GTFS schedules, the Mobility Database's
 public feed list and Transitland lookups on disk, and listens on no
 ports.
@@ -30,7 +30,7 @@ ports.
   integrity.
 - **The Mobility Database and Transitland, to name agencies' feeds.** A
   directory ID such as `mdb-2929` fetches the URLs the directory gives for
-  it, and `systems show` sends a HEAD request to its schedule. The
+  it, and `systems ID` sends a HEAD request to its schedule. The
   Mobility Database is edited by its community, so nothing else in its
   data is trusted: see `${NAME}` below.
 
@@ -45,7 +45,7 @@ Feed and API contents. They are decoded defensively:
 | GTFS-Realtime feed | 64 MB; hand-written protobuf decoder that skips unknown fields and rejects malformed lengths |
 | Carris Metropolitana JSON | 32 MB |
 | Metro de Lisboa JSON | 4 MB; token response 64 KB |
-| Transitland JSON | 16 MB; 8 MB for `agencies search` |
+| Transitland JSON | 16 MB; 8 MB for `agencies` |
 | Clock API replies (app list, device state) | 1 MB decoded |
 | Clock error bodies | 64 KB |
 
@@ -68,7 +68,7 @@ interpreted.
   - `gtfsrt` names URLs without credentials or query strings (`redact`);
   - cached `gtfsrt` schedules are named by a SHA-256 of their URL and hold
     only the zip and its ETag and Last-Modified, never the URL or headers;
-  - `transitland`, and `agencies search`, send the Transitland key in the
+  - `transitland`, and `agencies`, send the Transitland key in the
     `apikey` header, never the URL, so request errors cannot carry it;
   - blocks written for directory systems hold `${NAME}` references, never
     key values. Directory data that holds `${` itself is dropped, and a
@@ -86,7 +86,7 @@ interpreted.
     go only to the host first asked: on a redirect to another host, or from
     https to http, they and `Referer` are dropped
     (`upstream.KeepHeadersOnHost`, and `directory`'s own client for
-    `agencies search`). A `gtfsrt` block sends its `headers` to each of its
+    `agencies`). A `gtfsrt` block sends its `headers` to each of its
     feeds, so a directory block whose key header would reach several hosts
     says so in its comment;
   - a `transit.Problem` names the URL that answered and, after a redirect,

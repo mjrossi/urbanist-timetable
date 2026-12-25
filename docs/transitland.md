@@ -7,15 +7,15 @@ merged. Data via Transitland.
 Prefer an agency's own feeds where you can: they have no quota. Where that
 is awkward (a feed behind a key, realtime that Transitland merges from a
 regional feed, or a schedule zip too large for your NAS), `transitland`
-serves the agency from one API. `systems show` picks for you: it writes a
+serves the agency from one API. `systems ID` picks for you: it writes a
 `gtfsrt` block when Transitland lists keyless feed URLs, so departures
 spend no quota, and a `transitland` block otherwise. Looking up a
 Transitland ID takes two or more requests, saved for a week in the cache
 directory.
 
-In `agencies search` (with `TRANSITLAND_API_KEY` set), `realtime?` marks a
+In `agencies` results (with `TRANSITLAND_API_KEY` set), `realtime?` marks a
 Transitland result whose agency publishes predictions, which Transitland
-does not always pass on; `systems show` says which way a system is read,
+does not always pass on; `systems ID` says which way a system is read,
 and `departures` shows which times are live.
 
 ## What you need
@@ -45,12 +45,12 @@ have been run through this provider:
 | Comboios de Portugal | `f-eyc-cp` | Schedule only | |
 | MBTA, Boston | `f-drt-mbta` | Live and schedule | Trips added in realtime lack a destination |
 
-For another agency, find its feed's Onestop ID with `agencies search` (with
+For another agency, find its feed's Onestop ID with `agencies` (with
 `TRANSITLAND_API_KEY` set) or on its Transitland page, then look up the
 stop:
 
 ```bash
-urbanist-timetable stops search carris rossio
+urbanist-timetable stops carris rossio
 ```
 
 Here `carris` is the name of your provider block. Some agency feeds answer

@@ -20,6 +20,15 @@ version may break configuration.
 
 ### Changed
 
+- **Breaking:** the search commands are shorter: `agencies lisbon`,
+  `stops bart embr` and `systems bart` replace `agencies search`,
+  `stops search` and `systems show`. The old spellings name the new ones.
+- **Breaking:** `config add` creates the configuration file when there is
+  none, and replaces `config init`. To start over, as `config init --force`
+  did, delete the file first. In a new file, the commented `[clock]` block
+  is at the top.
+- `config add` saves nothing if the file was changed while it was asking its
+  questions, instead of overwriting the change.
 - When a server refuses or fails a request, `departures` says which one
   and what to do, below the board and in its warnings, such as
   "gtfspublic.metrarr.com refused access (403 Forbidden). Check the key

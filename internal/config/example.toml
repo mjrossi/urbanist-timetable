@@ -25,17 +25,17 @@ url = "http://awtrixng-a1b2c3.local"
 # Each [providers.NAME] block configures one data source. Boards refer to
 # it by NAME. NAME is also the provider type unless the block sets `type`,
 # so one type can serve several agencies. Find stop IDs with:
-#   urbanist-timetable stops search <NAME> <words...>
+#   urbanist-timetable stops <NAME> <words...>
 #
-# A system: find your agency's with `urbanist-timetable agencies search
-# <agency or city>`, then `urbanist-timetable systems show <id>` prints the
-# block to paste here. Verified systems, listed by `urbanist-timetable systems`,
+# A system: find your agency's with `urbanist-timetable agencies <agency
+# or city>`, then `urbanist-timetable systems <id>` prints the block to
+# paste here. Verified systems, listed by `urbanist-timetable systems`,
 # take a block this short:
 # [providers.nyc]
 # system = "mta-subway"
 #
 # Any other agency with a GTFS schedule, GTFS-Realtime TripUpdates, or both
-# works through the generic provider (`agencies search` finds feed URLs in
+# works through the generic provider (`agencies` finds feed URLs in
 # https://mobilitydatabase.org/ for you). Timetabled trips show at their
 # scheduled time until a feed predicts them. A station ID covers all its
 # platforms; a platform ID (such as "127S") narrows to one direction.

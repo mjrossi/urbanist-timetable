@@ -1,0 +1,282 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/go-cmp/cmp"
+
+	"github.com/mjrossi/urbanist-timetable/internal/configedit"
+	"github.com/mjrossi/urbanist-timetable/internal/directory"
+	"github.com/mjrossi/urbanist-timetable/pkg/transit"
+	"github.com/mjrossi/urbanist-timetable/pkg/transit/catalog"
+)
+
+// fakeSource searches a fixed list of stops and has one line at each.
+type fakeSource struct{ stops []transit.Stop }
+
+func (f fakeSource) SearchStops(_ context.Context, search string) ([]transit.Stop, error) {
+	var out []transit.Stop
+	for _, s := range f.stops {
+		if strings.Contains(strings.ToLower(s.Name), strings.ToLower(search)) {
+			out = append(out, s)
+		}
+	}
+	return out, nil
+}
+
+func (f fakeSource) Departures(_ context.Context, q transit.Query) ([]transit.Departure, error) {
+	return []transit.Departure{
+		{Line: transit.Line{ID: "2", ShortName: "2"}, StopID: q.StopID, Scheduled: q.Now.Add(time.Minute)},
+		{Line: transit.Line{ID: "1", ShortName: "1"}, StopID: q.StopID, Scheduled: q.Now.Add(2 * time.Minute)},
+	}, nil
+}
+
+func TestPrompterAsksForEverything(t *testing.T) {
+	// A search with no match (99), a system ID, a stop search with no
+	// match, an empty answer to the stop list (search again), then
+	// choices.
+	input := "99\nmta-subway\nnowhere\ntimes\n\ntimes\n2\n1, 2\nmy board\n\n"
+	var out bytes.Buffer
+	var opened string
+	p := withCatalog(prompter{
+		in:  bufio.NewReader(strings.NewReader(input)),
+		out: &out,
+		open: func(sys directory.System, _ directory.Block) (transit.Provider, error) {
+			opened = sys.ID
+			return fakeSource{stops: []transit.Stop{{ID: "127", Name: "Times Sq-42 St"}, {ID: "R16", Name: "Times Sq-42 St"}}}, nil
+		},
+	})
+	a, err := p.ask(t.Context())
+	if err != nil {
+		t.Fatalf("%v; prompts:\n%s", err, out.String())
+	}
+	if opened != "mta-subway" || a.System.ID != "mta-subway" {
+		t.Errorf("opened %q, system %q", opened, a.System.ID)
+	}
+	want := configedit.Board{System: a.System, Block: a.Block, Stops: []transit.Stop{{ID: "R16", Name: "Times Sq-42 St"}}, Lines: []string{"1", "2"}, Name: "times-sq-42-st"}
+	if diff := cmp.Diff(want, a); diff != "" {
+		t.Errorf("answers (-want +got):\n%s", diff)
+	}
+	for _, s := range []string{"No systems found", "No stops found", "Lines here now: 1, 2.", "Use 1-32 letters"} {
+		if !strings.Contains(out.String(), s) {
+			t.Errorf("prompts lack %q:\n%s", s, out.String())
+		}
+	}
+}
+
+func TestPrompterWithoutKeysAsksForAStopID(t *testing.T) {
+	t.Setenv("METRO_LISBOA_CLIENT_ID", "")
+	t.Setenv("METRO_LISBOA_CLIENT_SECRET", "")
+	var out bytes.Buffer
+	p := withCatalog(prompter{
+		in:  bufio.NewReader(strings.NewReader("metro-lisboa\nMP\n\nmp\n")),
+		out: &out,
+		open: func(directory.System, directory.Block) (transit.Provider, error) {
+			t.Error("opened a source that lacks its keys")
+			return nil, errors.New("no")
+		},
+	})
+	a, err := p.ask(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Stops[0].ID != "MP" || a.Name != "mp" || !strings.Contains(out.String(), "needs METRO_LISBOA_CLIENT_ID and METRO_LISBOA_CLIENT_SECRET") {
+		t.Errorf("answers %+v, prompts:\n%s", a, out.String())
+	}
+}
+
+func TestPrompterStopsWhenInputEnds(t *testing.T) {
+	p := withCatalog(prompter{in: bufio.NewReader(strings.NewReader("mta-subway\n")), out: &bytes.Buffer{}, open: func(directory.System, directory.Block) (transit.Provider, error) {
+		return fakeSource{}, nil
+	}})
+	if _, err := p.ask(t.Context()); !errors.Is(err, errInputEnded) {
+		t.Errorf("err = %v, want errInputEnded", err)
+	}
+}
+
+func TestPrompterStopsWhenCanceled(t *testing.T) {
+	t.Run("while reading", func(t *testing.T) {
+		// A pipe nobody writes to blocks like a terminal waiting for input.
+		r, w := io.Pipe()
+		t.Cleanup(func() { _ = w.Close() })
+		ctx, cancel := context.WithCancel(t.Context())
+		p := withCatalog(prompter{in: bufio.NewReader(r), out: &bytes.Buffer{}, open: func(directory.System, directory.Block) (transit.Provider, error) {
+			return fakeSource{}, nil
+		}})
+		done := make(chan error, 1)
+		go func() {
+			_, err := p.ask(ctx)
+			done <- err
+		}()
+		cancel()
+		select {
+		case err := <-done:
+			if !errors.Is(err, context.Canceled) {
+				t.Errorf("err = %v, want context.Canceled", err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("ask did not return after cancel")
+		}
+	})
+	t.Run("while searching", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		p := withCatalog(prompter{in: bufio.NewReader(strings.NewReader("mta-subway\ntimes\ntimes\n")), out: &bytes.Buffer{}, open: func(directory.System, directory.Block) (transit.Provider, error) {
+			return cancelingSource{cancel: cancel}, nil
+		}})
+		if _, err := p.ask(ctx); !errors.Is(err, context.Canceled) {
+			t.Errorf("err = %v, want context.Canceled", err)
+		}
+	})
+}
+
+// cancelingSource cancels its context when searched, as Ctrl-C during a
+// search does.
+type cancelingSource struct {
+	fakeSource
+	cancel context.CancelFunc
+}
+
+func (s cancelingSource) SearchStops(ctx context.Context, _ string) ([]transit.Stop, error) {
+	s.cancel()
+	return nil, ctx.Err()
+}
+
+func TestPrompterPicksFromASearch(t *testing.T) {
+	// A search, a number out of range (asked again), other words (a new
+	// search), then a pick.
+	input := "lisbon\n9\nlisbon\n1\ncais\n1\n\n\n"
+	var out bytes.Buffer
+	p := withCatalog(prompter{in: bufio.NewReader(strings.NewReader(input)), out: &out, open: func(directory.System, directory.Block) (transit.Provider, error) {
+		return fakeSource{stops: []transit.Stop{{ID: "060001", Name: "Cais do Sodré"}}}, nil
+	}})
+	a, err := p.ask(t.Context())
+	if err != nil {
+		t.Fatalf("%v; prompts:\n%s", err, out.String())
+	}
+	if a.System.ID != "carris-metropolitana" || !strings.Contains(out.String(), "  2  Metro de Lisboa") || !strings.Contains(out.String(), "Give a number from 1 to") {
+		t.Errorf("chose %q; prompts:\n%s", a.System.ID, out.String())
+	}
+}
+
+// The interactive path through the directories: a search, a Mobility
+// Database pick that needs a key, and the block written for it.
+func TestPrompterPicksADirectorySystem(t *testing.T) {
+	fakeDirectories(t)
+	t.Setenv("CALTRAIN_API_KEY", "")
+	dir := &directory.Directory{MobilityDBURL: directoryURLs.mobilityDB}
+	var out bytes.Buffer
+	p := prompter{
+		in:  bufio.NewReader(strings.NewReader("san mateo\n1\n70011\n\n\n")),
+		out: &out,
+		open: func(directory.System, directory.Block) (transit.Provider, error) {
+			t.Error("opened a source that lacks its key")
+			return nil, errors.New("no")
+		},
+		find:    dir.Search,
+		resolve: dir.Resolve,
+	}
+	a, err := p.ask(t.Context())
+	if err != nil {
+		t.Fatalf("%v; prompts:\n%s", err, out.String())
+	}
+	if a.System.ID != "mdb-54" || a.System.BlockName() != "caltrain" || a.Stops[0].ID != "70011" {
+		t.Errorf("answers %+v", a)
+	}
+	for _, want := range []string{"Searching…", "  1  Caltrain  mdb-54", "mdb-54 needs CALTRAIN_API_KEY", "Set TRANSITLAND_API_KEY to also search Transitland"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("prompts lack %q:\n%s", want, out.String())
+		}
+	}
+	src, _, err := configedit.Append(configedit.Header, a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(src, "[providers.caltrain]") || !strings.Contains(src, "${CALTRAIN_API_KEY}") {
+		t.Errorf("config:\n%s", src)
+	}
+}
+
+// A directory ID that cannot be looked up says why, rather than being
+// searched for as words.
+func TestPrompterReportsAFailedLookup(t *testing.T) {
+	var out bytes.Buffer
+	p := prompter{
+		in:  bufio.NewReader(strings.NewReader("mdb-54\n")),
+		out: &out,
+		find: func(context.Context, string) (directory.Results, error) {
+			t.Error("searched for an ID whose lookup failed")
+			return directory.Results{}, nil
+		},
+		resolve: func(context.Context, string) (directory.System, directory.Block, error) {
+			return directory.System{}, directory.Block{}, errors.New("mobility database: offline")
+		},
+	}
+	if _, err := p.ask(t.Context()); !errors.Is(err, errInputEnded) {
+		t.Errorf("err = %v", err)
+	}
+	if !strings.Contains(out.String(), "Could not use mdb-54: mobility database: offline") {
+		t.Errorf("prompts:\n%s", out.String())
+	}
+}
+
+// withCatalog gives p a system search and lookup over the catalog alone, so
+// a test needs no directory.
+func withCatalog(p prompter) prompter {
+	p.find = func(_ context.Context, words string) (directory.Results, error) {
+		all, err := catalog.All()
+		if err != nil {
+			return directory.Results{}, err
+		}
+		var res directory.Results
+		for _, s := range all {
+			if transit.MatchesSearch(strings.Join([]string{s.ID, s.Agency, s.Name, s.City}, " "), words) {
+				res.Systems = append(res.Systems, directory.System{ID: s.ID, Agency: s.Agency, Name: s.Name, Place: s.City, Source: directory.SourceCatalog})
+			}
+		}
+		return res, nil
+	}
+	p.resolve = func(ctx context.Context, id string) (directory.System, directory.Block, error) {
+		if directory.IsID(id) {
+			return directory.System{}, directory.Block{}, unknownSystemError(id)
+		}
+		return (&directory.Directory{}).Resolve(ctx, id)
+	}
+	return p
+}
+
+// linerSource records which stops it is asked for lines about.
+type linerSource struct {
+	fakeSource
+	asked *[]string
+}
+
+func (s linerSource) StopLines(_ context.Context, ids []string, _ time.Time) (map[string][]transit.StopLine, error) {
+	*s.asked = append(*s.asked, ids...)
+	out := map[string][]transit.StopLine{}
+	for _, id := range ids {
+		out[id] = []transit.StopLine{{Line: transit.Line{ID: "L" + id, ShortName: "L" + id}}}
+	}
+	return out, nil
+}
+
+func TestSharedNameLinesAsksOnlyAboutRepeatedNames(t *testing.T) {
+	var asked []string
+	stops := []transit.Stop{{ID: "1", Name: "Pike St"}, {ID: "2", Name: "Market"}, {ID: "3", Name: "PIKE ST"}}
+	got := sharedNameLines(t.Context(), linerSource{asked: &asked}, stops)
+	if diff := cmp.Diff([]string{"1", "3"}, asked); diff != "" {
+		t.Errorf("asked (-want +got):\n%s", diff)
+	}
+	if len(got) != 2 {
+		t.Errorf("lines %v", got)
+	}
+	if got := sharedNameLines(t.Context(), fakeSource{}, stops); got != nil {
+		t.Errorf("a provider without StopLines gave %v", got)
+	}
+}

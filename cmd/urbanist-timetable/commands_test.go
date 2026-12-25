@@ -13,15 +13,13 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/google/go-cmp/cmp"
-
 	"github.com/mjrossi/urbanist-timetable/internal/config"
 	"github.com/mjrossi/urbanist-timetable/internal/render"
+	"github.com/mjrossi/urbanist-timetable/internal/source"
 	"github.com/mjrossi/urbanist-timetable/pkg/awtrix"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit/catalog"
@@ -71,8 +69,8 @@ func TestSystemsCommands(t *testing.T) {
 		want []string
 	}{
 		"list":              {[]string{"systems"}, []string{"Verified systems", "bart", "optional TFL_APP_KEY", "Show how to configure one"}},
-		"show":              {[]string{"systems", "show", "bart"}, []string{"[providers.bart]\nsystem = \"bart\"\n", "# Example stop: "}},
-		"show optional key": {[]string{"systems", "show", "tfl"}, []string{"system = \"tfl\"\n# Optional, once TFL_APP_KEY is set:\n# app_key = \"${TFL_APP_KEY}\"\n"}},
+		"show":              {[]string{"systems", "bart"}, []string{"[providers.bart]\nsystem = \"bart\"\n", "# Example stop: "}},
+		"show optional key": {[]string{"systems", "tfl"}, []string{"system = \"tfl\"\n# Optional, once TFL_APP_KEY is set:\n# app_key = \"${TFL_APP_KEY}\"\n"}},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -87,7 +85,7 @@ func TestSystemsCommands(t *testing.T) {
 			}
 		})
 	}
-	if _, err := runCLI(t, demoConfig, "systems", "show", "nowhere"); err == nil || !strings.Contains(err.Error(), `unknown system "nowhere"`) {
+	if _, err := runCLI(t, demoConfig, "systems", "nowhere"); err == nil || !strings.Contains(err.Error(), `unknown system "nowhere"`) {
 		t.Errorf("err = %v, want unknown system", err)
 	}
 }
@@ -104,7 +102,7 @@ func TestStopsSearchPrintsMatches(t *testing.T) {
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			out, err := runCLI(t, src, "stops", "search", "carrismetropolitana", tt.search)
+			out, err := runCLI(t, src, "stops", "carrismetropolitana", tt.search)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -113,11 +111,11 @@ func TestStopsSearchPrintsMatches(t *testing.T) {
 			}
 		})
 	}
-	out, err := runCLI(t, src, "stops", "search", "--json", "carrismetropolitana", "cais")
+	out, err := runCLI(t, src, "stops", "--json", "carrismetropolitana", "cais")
 	if want := "[\n  {\n    \"id\": \"010001\",\n    \"name\": \"Cais do Sodré\"\n  }\n]\n"; err != nil || out != want {
 		t.Errorf("--json: %q, %v; want %q", out, err, want)
 	}
-	if _, err := runCLI(t, src, "stops", "search", "demo", "x"); err == nil || !strings.Contains(err.Error(), "cannot search stops") {
+	if _, err := runCLI(t, src, "stops", "demo", "x"); err == nil || !strings.Contains(err.Error(), "cannot search stops") {
 		t.Errorf("err = %v, want the provider to lack search", err)
 	}
 }
@@ -202,48 +200,6 @@ func TestConfigValidateBuildsClock(t *testing.T) {
 	_, err := validateConfig(t, src)
 	if err == nil || !strings.Contains(err.Error(), "clock url") {
 		t.Errorf("err = %v, want a clock url error", err)
-	}
-}
-
-func TestOpenSource(t *testing.T) {
-	dir := t.TempDir()
-	missing := filepath.Join(dir, "missing.toml")
-	if _, err := openSource(t.Context(), missing, "hsl", nil); err != nil {
-		t.Errorf("without a config file: %v", err)
-	}
-
-	unrelated := filepath.Join(dir, "config.toml")
-	if err := os.WriteFile(unrelated, []byte("[clock]\nurl = \"${TT_TEST_UNSET_CLOCK}\"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := openSource(t.Context(), unrelated, "hsl", nil); err != nil {
-		t.Errorf("an unset variable outside the block stopped the query: %v", err)
-	}
-
-	t.Setenv("METRO_LISBOA_CLIENT_ID", "id")
-	t.Setenv("METRO_LISBOA_CLIENT_SECRET", "secret")
-	if _, err := openSource(t.Context(), missing, "metro-lisboa", nil); err != nil {
-		t.Errorf("keys from the environment: %v", err)
-	}
-	t.Setenv("METRO_LISBOA_CLIENT_SECRET", "")
-	var me *catalog.MissingOptionsError
-	if _, err := openSource(t.Context(), missing, "metro-lisboa", nil); !errors.As(err, &me) || !slices.Equal(me.Options, []string{"client_secret"}) {
-		t.Errorf("err = %v, want client_secret missing", err)
-	}
-}
-
-func TestEnvSettingsOptional(t *testing.T) {
-	sys, ok := catalog.Get("tfl")
-	if !ok {
-		t.Fatal("tfl missing")
-	}
-	t.Setenv("TFL_APP_KEY", "")
-	if diff := cmp.Diff(map[string]any{"system": "tfl"}, envSettings(sys)); diff != "" {
-		t.Errorf("without the key (-want +got):\n%s", diff)
-	}
-	t.Setenv("TFL_APP_KEY", "k")
-	if diff := cmp.Diff(map[string]any{"system": "tfl", "app_key": "k"}, envSettings(sys)); diff != "" {
-		t.Errorf("with the key (-want +got):\n%s", diff)
 	}
 }
 
@@ -384,7 +340,7 @@ stop = "f-x:1"
 			if err != nil {
 				t.Fatal(err)
 			}
-			provs, err := buildProviders(cfg.Providers)
+			provs, err := source.Opener{}.OpenBlocks(cfg.Providers)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -437,7 +393,7 @@ func TestHint(t *testing.T) {
 		want string
 	}{
 		"unknown system": {fmt.Errorf("providers.x: %w", fmt.Errorf("%w %q", catalog.ErrUnknownSystem, "atlantis")), "run `urbanist-timetable systems`"},
-		"missing keys":   {errors.Join(errors.New("other"), &catalog.MissingOptionsError{System: "metro-lisboa", Options: []string{"client_id"}}), "run `urbanist-timetable systems show metro-lisboa`"},
+		"missing keys":   {errors.Join(errors.New("other"), &catalog.MissingOptionsError{System: "metro-lisboa", Options: []string{"client_id"}}), "run `urbanist-timetable systems metro-lisboa`"},
 		"refused": {
 			fmt.Errorf("stop search: schedule: gtfsrt: GET http://example.org/gtfs.zip: %w", &net.OpError{Op: "dial", Net: "tcp", Err: errors.New("connection refused")}),
 			noAnswerHint,

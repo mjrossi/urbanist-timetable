@@ -1,0 +1,158 @@
+package config_test
+
+import (
+	"errors"
+	"io/fs"
+	"maps"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/google/go-cmp/cmp"
+
+	"github.com/mjrossi/urbanist-timetable/internal/config"
+)
+
+const fileSrc = `[clock]
+url = "http://clock.local"
+password = "${TT_UNSET}"
+[providers.b]
+type = "gtfsrt"
+realtime_urls = ["${TT_FEED}"]
+[providers.b.headers]
+key = "${TT_FEED}"
+[providers.a]
+system = "atlantis"
+[[boards]]
+name = "home"
+[[boards]]
+name = "work"
+`
+
+func decode(t *testing.T, src string) *config.File {
+	t.Helper()
+	f, err := config.Decode([]byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+// fileSrc is no valid configuration, but it can still be described.
+func TestFileDescribesWhatIsWritten(t *testing.T) {
+	f := decode(t, fileSrc)
+	if diff := cmp.Diff([]string{"home", "work"}, f.BoardNames()); diff != "" {
+		t.Errorf("boards (-want +got):\n%s", diff)
+	}
+	if diff := cmp.Diff([]string{"a", "b"}, slices.Sorted(maps.Keys(f.Blocks()))); diff != "" {
+		t.Errorf("blocks (-want +got):\n%s", diff)
+	}
+	if !f.HasClock() {
+		t.Error("clock not seen")
+	}
+	if decode(t, "[providers.a]\nsystem = \"bart\"\n").HasClock() {
+		t.Error("a clock where there is none")
+	}
+}
+
+func TestFileProviderReadsOnlyItsBlock(t *testing.T) {
+	t.Setenv("TT_FEED", "https://feed.example")
+	f := decode(t, fileSrc)
+	got, found, err := f.Provider("b")
+	if err != nil || !found {
+		t.Fatalf("b: found %v, err %v", found, err)
+	}
+	want := map[string]any{"type": "gtfsrt", "realtime_urls": []any{"https://feed.example"}, "headers": map[string]any{"key": "https://feed.example"}}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("b (-want +got):\n%s", diff)
+	}
+	// The file still holds what is written, not the secrets.
+	raw := map[string]any{"type": "gtfsrt", "realtime_urls": []any{"${TT_FEED}"}, "headers": map[string]any{"key": "${TT_FEED}"}}
+	if diff := cmp.Diff(raw, f.Blocks()["b"]); diff != "" {
+		t.Errorf("expanding changed the file (-want +got):\n%s", diff)
+	}
+	if _, found, err := f.Provider("a"); err != nil || !found {
+		t.Errorf("a: found %v, err %v; resolving it is left to the caller", found, err)
+	}
+	if _, found, err := f.Provider("c"); err != nil || found {
+		t.Errorf("c: found %v, err %v", found, err)
+	}
+	if _, _, err := decode(t, "[providers.b]\nkey = \"${TT_UNSET}\"\n").Provider("b"); err == nil || !strings.Contains(err.Error(), "TT_UNSET") {
+		t.Errorf("unset variable in the block: err = %v", err)
+	}
+}
+
+func TestFileConfigLeavesTheFileAlone(t *testing.T) {
+	const src = "[providers.p]\nsystem = \"bart\"\napi_key = \"${K}\"\n[[boards]]\nname = \"b\"\n[[boards.stops]]\nprovider = \"p\"\nstop = \"EMBR\"\n"
+	f := decode(t, src)
+	for _, key := range []string{"one", "two"} {
+		c, err := f.Config(func(string) (string, bool) { return key, true })
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := c.Providers["p"]["api_key"]; got != key {
+			t.Errorf("api_key %v, want %s", got, key)
+		}
+	}
+}
+
+func TestReadGivesWhatItCan(t *testing.T) {
+	f, err := config.Decode([]byte("colck = 1\n" + fileSrc))
+	if err == nil || !strings.Contains(err.Error(), "colck") {
+		t.Errorf("unknown key: err = %v", err)
+	}
+	if diff := cmp.Diff([]string{"home", "work"}, f.BoardNames()); diff != "" {
+		t.Errorf("boards beside an unknown key (-want +got):\n%s", diff)
+	}
+	for _, bad := range []string{"timezone = 5\n" + fileSrc, fileSrc + "window = \"30x\"\n[[boards]]\nname = \"last\"\n"} {
+		f, err := config.Decode([]byte(bad))
+		if err == nil {
+			t.Errorf("no error for an invalid value in:\n%s", bad)
+		}
+		if names := f.BoardNames(); len(names) < 2 || names[0] != "home" || strings.Contains(bad, "last") && names[len(names)-1] != "last" || len(f.Blocks()) != 2 {
+			t.Errorf("beside an invalid value: boards %q, %d blocks", names, len(f.Blocks()))
+		}
+	}
+	if f, err := config.Decode([]byte("not toml ][")); err == nil || f.BoardNames() != nil || len(f.Blocks()) > 0 {
+		t.Errorf("broken file: %+v, %v", f, err)
+	}
+	f, err = config.Read(filepath.Join(t.TempDir(), "missing.toml"))
+	if !errors.Is(err, fs.ErrNotExist) || f == nil || f.BoardNames() != nil {
+		t.Errorf("missing file: %+v, %v", f, err)
+	}
+}
+
+func TestBlockFor(t *testing.T) {
+	f := decode(t, `[providers.metro]
+system = "metro-lisboa"
+client_id = "${ID}"
+[providers.carris]
+type = "gtfsrt"
+static_url = "https://example.com/carris.zip"
+[providers.cp]
+type = "transitland"
+feed = "f-eyc-cp"
+api_key = "${TRANSITLAND_API_KEY}"
+`)
+	tests := []struct {
+		name     string
+		settings map[string]any
+		want     string
+	}{
+		{"catalog system", map[string]any{"system": "metro-lisboa"}, "metro"},
+		{"same schedule", map[string]any{"type": "gtfsrt", "static_url": "https://example.com/carris.zip", "realtime_urls": []any{"x"}}, "carris"},
+		{"same feed", map[string]any{"type": "transitland", "feed": "f-eyc-cp"}, "cp"},
+		{"another schedule", map[string]any{"type": "gtfsrt", "static_url": "https://example.com/other.zip"}, ""},
+		{"same URL, another type", map[string]any{"type": "transitland", "static_url": "https://example.com/carris.zip"}, ""},
+		{"another system", map[string]any{"system": "bart"}, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, ok := f.BlockFor(tt.settings)
+			if got != tt.want || ok != (tt.want != "") {
+				t.Errorf("BlockFor = %q, %v; want %q", got, ok, tt.want)
+			}
+		})
+	}
+}

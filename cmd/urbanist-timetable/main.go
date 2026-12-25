@@ -2,9 +2,9 @@
 // terminal or on an AWTRIX NG clock.
 //
 //	urbanist-timetable departures mta-subway 127N
-//	urbanist-timetable agencies search lisbon
-//	urbanist-timetable stops search carris-metropolitana cais sodre
-//	urbanist-timetable systems show mta-subway
+//	urbanist-timetable agencies lisbon
+//	urbanist-timetable stops carris-metropolitana cais sodre
+//	urbanist-timetable systems mta-subway
 //	urbanist-timetable config validate
 //	urbanist-timetable clock run
 //	urbanist-timetable clock preview --board metro
@@ -60,11 +60,10 @@ func newRootCommand() *cli.Command {
 		Usage:   "show public transit departures in a terminal or on a pixel clock",
 		Version: version,
 		Description: "Getting started:\n\n" +
-			"   urbanist-timetable agencies search mta               # find your agency's system\n" +
-			"   urbanist-timetable stops search mta-subway times sq  # find a stop ID in it\n" +
-			"   urbanist-timetable departures mta-subway 127N        # its next departures\n" +
-			"   urbanist-timetable config init                       # save stops to show by default\n" +
-			"   urbanist-timetable config add                        # and another board",
+			"   urbanist-timetable agencies mta                # find your agency's system\n" +
+			"   urbanist-timetable stops mta-subway times sq   # find a stop ID in it\n" +
+			"   urbanist-timetable departures mta-subway 127N  # its next departures\n" +
+			"   urbanist-timetable config add                  # save a stop to show by default",
 		EnableShellCompletion:           true,
 		ConfigureShellCompletionCommand: showCompletionCommand,
 		Flags: []cli.Flag{

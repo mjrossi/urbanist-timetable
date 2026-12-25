@@ -121,7 +121,7 @@ func TestDeparturesWithoutStops(t *testing.T) {
 		want string
 	}{
 		"no boards":       {"[providers.demo]\n", []string{"departures"}, "no saved boards in "},
-		"a source":        {boardsConfig, []string{"departures", "demo"}, "give one or more stop IDs after demo; find them with `urbanist-timetable stops search demo <words>`"},
+		"a source":        {boardsConfig, []string{"departures", "demo"}, "give one or more stop IDs after demo; find them with `urbanist-timetable stops demo <words>`"},
 		"a system":        {boardsConfig, []string{"departures", "bart"}, "after bart"},
 		"a board typo":    {boardsConfig, []string{"departures", "gren"}, `no board named "gren" in `},
 		"typo suggestion": {boardsConfig, []string{"departures", "gren"}, `did you mean "green"?`},
@@ -139,7 +139,7 @@ func TestDeparturesWithoutStops(t *testing.T) {
 		t.Setenv("TIMETABLE_CONFIG", missing)
 		cmd := newRootCommand()
 		err := cmd.Run(t.Context(), []string{"urbanist-timetable", "departures"})
-		if err == nil || !strings.Contains(err.Error(), "does not exist") || !strings.Contains(err.Error(), "config init") {
+		if err == nil || !strings.Contains(err.Error(), "does not exist") || !strings.Contains(err.Error(), "config add") {
 			t.Errorf("err = %v", err)
 		}
 	})

@@ -47,7 +47,7 @@ Part of the Urbanist family with *The Urbanist Lexicon* (mjrossi.com) and
 ## Layout
 
 - `cmd/urbanist-timetable/` — thin urfave/cli wrapper: `departures`,
-  `stops search`, `systems [show]`, `agencies search`, `config init|add|example|validate`, `cache clear`,
+  `stops`, `systems`, `agencies`, `config add|example|validate`, `cache clear`,
   `clock run`, `clock preview`, `completion`. No business logic.
 - `pkg/transit/` — the importable core: model, `Provider`, `Filter`,
   `Group`.
@@ -68,9 +68,15 @@ Part of the Urbanist family with *The Urbanist Lexicon* (mjrossi.com) and
 - `internal/fold/` — lowercase, unaccented text, shared by stop search
   and board names.
 - `internal/tomlout/` — TOML values for generated files, such as
-  `config init` output and directory blocks.
-- `internal/directory/` — systems beyond the catalog, from the Mobility
-  Database and Transitland: `agencies search` and directory system IDs.
+  `config add` output and `systems` blocks.
+- `internal/directory/` — systems by search or ID, from the catalog, the
+  Mobility Database and Transitland, and their provider blocks.
+- `internal/source/` — opening the provider a name refers to: a config
+  block, a system or a provider type.
+- `internal/configedit/` — adding a board to the configuration file.
+- `internal/fetch/` — one fetch of a board's departures for the terminal,
+  with fallbacks.
+- `internal/atomicfile/` — replacing a file in one step.
 - `internal/recent/` — the systems and stops searches found, kept in the
   cache directory for shell completion.
 - `internal/scheduler/` — polling, active and quiet hours, backoff,
@@ -89,9 +95,9 @@ Part of the Urbanist family with *The Urbanist Lexicon* (mjrossi.com) and
 mise pins Go, just, golangci-lint and GoReleaser: `mise install`, then
 `just` lists the commands. The `go` line in `go.mod` is the oldest Go that
 importers may use, and CI's `oldest-go` job builds with it; mise pins the
-newer version used for development. `just ci` runs what CI runs, apart from
-`just release-check`, which checks the GoReleaser config. After an intended layout
-change, `just golden` rewrites the renderer's golden files; review the
+newer version used for development. `just ci` runs CI's checks except
+`just release-check` (the GoReleaser config), the `oldest-go` job and the
+Docker build (`just docker-build`). After an intended layout change, `just golden` rewrites the renderer's golden files; review the
 diff.
 
 ## Go conventions

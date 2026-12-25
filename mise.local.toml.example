@@ -9,7 +9,7 @@
 [env]
 # Metro de Lisboa API: consumer key and secret of an application subscribed
 # to EstadoServicoML at https://api.metrolisboa.pt/store/. These names are
-# the ones `urbanist-timetable systems show metro-lisboa` prints and
+# the ones `urbanist-timetable systems metro-lisboa` prints and
 # `just catalog-check` reads.
 # METRO_LISBOA_CLIENT_ID = ""
 # METRO_LISBOA_CLIENT_SECRET = ""

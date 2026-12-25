@@ -23,10 +23,13 @@ func agencyShort(agency string) string {
 	return strings.Join(words[:min(len(words), 2)], " ")
 }
 
-// BlockName names the system's [providers] block after its agency, as its
-// key variable is, or after its ID when the agency's name has no Latin
-// letters or digits.
+// BlockName names the system's [providers] block: after its ID for a catalog
+// system; otherwise after its agency, as its key variable is, or its ID when
+// the agency's name has no Latin letters or digits.
 func (s System) BlockName() string {
+	if s.Source == SourceCatalog {
+		return s.ID
+	}
 	return cmp.Or(fold.Slug(s.shortName(), '-', 32), s.ID)
 }
 

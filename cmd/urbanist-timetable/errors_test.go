@@ -16,6 +16,8 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/mjrossi/urbanist-timetable/internal/recent"
+
+	"github.com/mjrossi/urbanist-timetable/pkg/transit/catalog"
 )
 
 func TestPrintErrorPutsJoinedErrorsOnTheirOwnLines(t *testing.T) {
@@ -74,11 +76,27 @@ func TestMistakesGetAHint(t *testing.T) {
 			wantHint: "run `urbanist-timetable --help`",
 		},
 		"unknown subcommand": {
-			args: []string{"stops", "serch"}, wantErr: `did you mean "search"?`,
-			wantHint: "run `urbanist-timetable stops --help`",
+			args: []string{"config", "ad"}, wantErr: `did you mean "add"?`,
+			wantHint: "run `urbanist-timetable config --help`",
 		},
-		"system without show": {
-			args: []string{"systems", "bart"}, wantErr: "did you mean `systems show bart`?",
+		"agencies search": {
+			args: []string{"agencies", "search", "new", "york"}, wantErr: "`agencies search` is now `agencies`: use `agencies new york`",
+			wantHint: "run `urbanist-timetable agencies --help`",
+		},
+		"agencies search without words": {
+			args: []string{"agencies", "search"}, wantErr: "use `agencies <agency or city>`",
+		},
+		"stops search": {
+			args: []string{"stops", "search", "bart", "embr"}, wantErr: "`stops search` is now `stops`: use `stops bart embr`",
+		},
+		"systems show": {
+			args: []string{"systems", "show", "bart"}, wantErr: "`systems show` is now `systems`: use `systems bart`",
+		},
+		"config init": {
+			args: []string{"config", "init"}, wantErr: "`config init` is now `config add`",
+		},
+		"config init with flags": {
+			args: []string{"config", "init", "--system", "bart", "--force"}, wantErr: "`config init` is now `config add`",
 		},
 		"bad flag value": {
 			args: []string{"departures", "--window", "1x", "demo", "s1"}, wantErr: `invalid value "1x" for --window:`,
@@ -87,16 +105,19 @@ func TestMistakesGetAHint(t *testing.T) {
 		"unknown flag": {
 			args: []string{"departures", "--line", "1", "demo", "s1"}, wantErr: "unknown flag --line; did you mean --lines?",
 		},
-		"show without an ID": {
-			args: []string{"systems", "show"}, wantErr: "give one system ID",
-			wantHint: "run `urbanist-timetable systems show --help`",
+		"two systems": {
+			args: []string{"systems", "bart", "tfl"}, wantErr: "give one system ID",
+			wantHint: "run `urbanist-timetable systems --help`",
 		},
-		"show a typo": {
-			args: []string{"systems", "show", "brat"}, wantErr: `unknown system "brat"; did you mean "bart"?`,
+		"agencies without words": {
+			args: []string{"agencies"}, wantErr: "agencies lisbon",
+		},
+		"system typo": {
+			args: []string{"systems", "brat"}, wantErr: `unknown system "brat"; did you mean "bart"?`,
 			wantHint: "run `urbanist-timetable systems`",
 		},
-		"search without words": {
-			args: []string{"stops", "search", "demo"}, wantErr: "stops search mta-subway times sq",
+		"stops without words": {
+			args: []string{"stops", "demo"}, wantErr: "stops mta-subway times sq",
 		},
 		"unknown source": {
 			args: []string{"departures", "brat", "EMBR"}, wantErr: `unknown provider "brat"`,
@@ -138,7 +159,7 @@ func TestExplicitConfigMustExist(t *testing.T) {
 		cmd := newRootCommand()
 		var out bytes.Buffer
 		cmd.Writer, cmd.ErrWriter = &out, &out
-		return cmd.Run(t.Context(), []string{"urbanist-timetable", "--config", missing, "stops", "search", "demo", "x"})
+		return cmd.Run(t.Context(), []string{"urbanist-timetable", "--config", missing, "stops", "demo", "x"})
 	}
 	var nc *noConfigError
 	if err := run(); !errors.As(err, &nc) {
@@ -163,7 +184,7 @@ func TestCommandsNeedingAConfigSayHowToMakeOne(t *testing.T) {
 		if want := "no configuration file at " + missing; err == nil || err.Error() != want {
 			t.Errorf("%v: err = %v, want %q", args, err, want)
 		}
-		if !strings.Contains(hint(err), "config init") {
+		if !strings.Contains(hint(err), "config add") {
 			t.Errorf("%v: hint %q", args, hint(err))
 		}
 	}
@@ -200,14 +221,15 @@ func TestCompletion(t *testing.T) {
 		notWant []string
 	}{
 		"departures":        {[]string{"departures"}, []string{"metro", "demo", "cm", "bart:BART", "mdb-2929:Some Agency"}, []string{"gtfsrt", "carrismetropolitana"}},
-		"search":            {[]string{"stops", "search"}, []string{"demo", "bart:BART", "mdb-2929:Some Agency"}, []string{"metro"}},
-		"show":              {[]string{"systems", "show"}, []string{"bart:BART", "mdb-2929:Some Agency"}, []string{"demo"}},
+		"stops":             {[]string{"stops"}, []string{"demo", "bart:BART", "mdb-2929:Some Agency"}, []string{"metro"}},
+		"systems":           {[]string{"systems"}, []string{"bart:BART", "mdb-2929:Some Agency"}, []string{"demo"}},
 		"stop":              {[]string{"departures", "bart"}, []string{"MONT:Montgomery St", "EMBR:Embarcadero"}, []string{"bart:BART", "help"}},
 		"stop typed":        {[]string{"departures", "bart", "MONT"}, []string{"EMBR:Embarcadero"}, []string{"MONT:Montgomery St"}},
 		"stop with a colon": {[]string{"departures", "bart"}, nil, []string{"de", "de:1:2"}},
 		"no stops known":    {[]string{"departures", "demo"}, nil, []string{"demo", "help"}},
 		"after a board":     {[]string{"departures", "metro"}, nil, []string{"x1"}},
 		"board flag":        {[]string{"clock", "preview", "--board"}, []string{"metro"}, []string{"demo"}},
+		"config":            {[]string{"config"}, []string{"add:add a board to the configuration file, creating it when there is none"}, []string{"init"}},
 		"system flag":       {[]string{"config", "add", "--system"}, []string{"bart:BART", "mdb-2929:Some Agency"}, []string{"metro"}},
 		"stop flag":         {[]string{"config", "add", "--system", "bart", "--stop"}, []string{"MONT:Montgomery St"}, nil},
 	}
@@ -253,8 +275,8 @@ func TestSearchesFeedCompletion(t *testing.T) {
 		return out
 	}
 
-	run("agencies", "search", "caltrain")
-	run("stops", "search", "carrismetropolitana", "cais")
+	run("agencies", "caltrain")
+	run("stops", "carrismetropolitana", "cais")
 	if out := run("departures", "--generate-shell-completion"); !strings.Contains(out, "\nmdb-") {
 		t.Errorf("sources %q lack the searched agency's system", out)
 	}
@@ -320,5 +342,19 @@ func TestConfigExample(t *testing.T) {
 	out, _, err := runCLIOut(t, "", "config", "example")
 	if err != nil || !strings.Contains(out, "[[boards]]") {
 		t.Errorf("err = %v, output starts %.80q", err, out)
+	}
+}
+
+func TestASystemNeedsNoConfigFile(t *testing.T) {
+	t.Setenv("TIMETABLE_CONFIG", filepath.Join(t.TempDir(), "missing.toml"))
+	t.Setenv("METRO_LISBOA_CLIENT_ID", "")
+	t.Setenv("METRO_LISBOA_CLIENT_SECRET", "")
+	cmd := newRootCommand()
+	cmd.Writer, cmd.ErrWriter = &bytes.Buffer{}, &bytes.Buffer{}
+	// The missing keys are reported before anything is requested.
+	err := cmd.Run(t.Context(), []string{"urbanist-timetable", "stops", "metro-lisboa", "x"})
+	var me *catalog.MissingOptionsError
+	if !errors.As(err, &me) {
+		t.Errorf("err = %v, want the system opened and its keys missing", err)
 	}
 }

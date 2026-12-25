@@ -1,0 +1,109 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"strings"
+
+	"github.com/urfave/cli/v3"
+
+	"github.com/mjrossi/urbanist-timetable/internal/config"
+)
+
+func configCommand() *cli.Command {
+	return &cli.Command{
+		Name:  "config",
+		Usage: "create, check or explain the configuration file",
+		Commands: []*cli.Command{addCommand(), {
+			// Its flags are not parsed, so any old call gets the explanation.
+			Name:            "init",
+			Hidden:          true,
+			SkipFlagParsing: true,
+			Action: func(_ context.Context, c *cli.Command) error {
+				return &usageError{msg: "`config init` is now `config add`, which creates the file when there is none", command: c.Root().Name + " config add"}
+			},
+		}, {
+			Name:  "example",
+			Usage: "print an example configuration that explains every setting",
+			Action: func(_ context.Context, c *cli.Command) error {
+				_, err := io.WriteString(c.Root().Writer, config.Example())
+				return err
+			},
+		}, {
+			Name:  "validate",
+			Usage: "check the configuration file and build its providers and clock client",
+			Action: func(_ context.Context, c *cli.Command) error {
+				cfg, err := loadConfig(c)
+				if err != nil {
+					return err
+				}
+				provs, err := newOpener(c, nil).OpenBlocks(cfg.Providers)
+				if err != nil {
+					return err
+				}
+				if cfg.Clock.URL != "" {
+					if _, err := newClock(cfg); err != nil {
+						return err
+					}
+				}
+				w := c.Root().Writer
+				fmt.Fprintf(w, "%s: OK (%d providers, %d boards)\n", c.String("config"), len(cfg.Providers), len(cfg.Boards))
+				if cfg.Clock.URL == "" && len(cfg.Boards) > 0 {
+					fmt.Fprintln(w, "no [clock]: boards show in `departures`; add one for `clock run`")
+				}
+				writeQuotaUses(w, cfg.QuotaUses(provs))
+				return nil
+			},
+		}},
+	}
+}
+
+// loadConfig loads the whole configuration, for commands that need one.
+func loadConfig(c *cli.Command) (*config.Config, error) {
+	path := c.String("config")
+	cfg, err := config.Load(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, &noConfigError{path: path, err: err}
+	}
+	return cfg, err
+}
+
+// queryConfig returns the configuration path for commands that work
+// without a file. A path given with --config must exist; TIMETABLE_CONFIG
+// may name one that does not, as the Docker image does by default.
+func queryConfig(c *cli.Command) (string, error) {
+	path := c.String("config")
+	if !c.IsSet("config") || os.Getenv("TIMETABLE_CONFIG") == path {
+		return path, nil
+	}
+	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
+		return "", &noConfigError{path: path, err: err}
+	}
+	return path, nil
+}
+
+// writeQuotaUses prints the estimate for each quota. Going over is a
+// warning, not an error: the configuration is valid, and the estimate is
+// approximate.
+func writeQuotaUses(w io.Writer, uses []config.QuotaUse) {
+	for _, u := range uses {
+		names := "providers." + strings.Join(u.Providers, ", providers.")
+		fmt.Fprintf(w, "%s: about %d requests a month, quota %d\n", names, u.Requests, u.Quota)
+		if u.Over() {
+			fmt.Fprintf(w, "warning: %s would exceed the monthly quota; raise refresh_interval or narrow active_hours\n", names)
+		}
+	}
+}
+
+func filterBoards(boards []config.Board, name string) []config.Board {
+	for _, b := range boards {
+		if b.Name == name {
+			return []config.Board{b}
+		}
+	}
+	return nil
+}

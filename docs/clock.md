@@ -56,8 +56,8 @@ Docker creates an empty directory with that name in its place.
 Search for your system by agency or city:
 
 ```bash
-urbanist-timetable agencies search lisbon
-urbanist-timetable systems show mdb-2929      # prints a block to paste into config.toml
+urbanist-timetable agencies lisbon
+urbanist-timetable systems mdb-2929      # prints a block to paste into config.toml
 ```
 
 The search covers the verified systems (`urbanist-timetable systems`),
@@ -66,13 +66,13 @@ and, with `TRANSITLAND_API_KEY` set,
 [Transitland](https://www.transit.land/)'s operators. The agency shown is
 whoever published the data, so if a name finds nothing, try the city;
 countrywide feeds, such as national railways, are found by the country's
-name. `systems show` says when a feed needs a key; see
+name. `systems ID` says when a feed needs a key; see
 [providers.md](./providers.md) for each provider's settings.
 
 ### 3. Find your stop
 
 ```bash
-urbanist-timetable stops search mta-subway times sq
+urbanist-timetable stops mta-subway times sq
 ```
 
 The first argument is a system ID or a `[providers.NAME]` block in
@@ -101,11 +101,10 @@ lines = ["1"]
 Pick a [layout](#layouts) for the board, and delete the demo boards and
 providers you do not use. [`config.example.toml`](../config.example.toml)
 documents every setting. With the binary installed,
-`urbanist-timetable config init --stdout` writes the provider and board
-for you, with a `[clock]` block to fill in. Once the file has a `[clock]`,
-`config add` adds each further board and asks for its layout. The alias
-mounts the file read-only, so through Docker print the new file and
-replace it yourself:
+`urbanist-timetable --config config.toml config add` adds the provider and
+board for you, and asks for the board's layout. The alias mounts the file
+read-only, so through Docker print the new file with `--stdout` and replace
+it yourself:
 
 ```bash
 urbanist-timetable config add --system bart --stop MONT --layout grid --stdout > config.new && mv config.new config.toml
@@ -337,7 +336,7 @@ city; `"Local"` there means the `TZ` zone.
 A hidden board is not polled, and the clock skips it. In quiet hours the
 service uses no network at all, except to hide the boards at the start: each
 within one `poll_interval`, retried if the clock does not answer, until the
-app's `lifetime` has passed. `clock preview` and `stops search` still work. The
+app's `lifetime` has passed. `clock preview` and `stops` still work. The
 display stays on and shows the clock's other apps.
 
 A hidden board returns to the same place if you have arranged the rotation in
@@ -359,7 +358,7 @@ system = "metro-lisboa"
 client_id = "${METRO_LISBOA_CLIENT_ID}"
 client_secret = "${METRO_LISBOA_CLIENT_SECRET}"
 
-# Metro de Lisboa's GTFS schedule, as `systems show tld-716` prints it
+# Metro de Lisboa's GTFS schedule, as `systems tld-716` prints it
 [providers.metro-schedule]
 type = "gtfsrt"
 static_url = "https://www.metrolisboa.pt/google_transit/googleTransit.zip"
@@ -386,7 +385,7 @@ of service is not replaced by the fallback's timetable.
 
 Sources name lines and directions differently, so the fallback's
 `lines`, `headsigns` and `directions` are its own: set them with
-`stops search` and `departures` against the fallback. `min_lead` and
+`stops` and `departures` against the fallback. `min_lead` and
 `keep_canceled` come from the stop. `departures <board>` falls back too
 and says so under the board; its `--lines`, `--headsigns` and
 `--directions` replace the fallback's filters as well as the stop's.

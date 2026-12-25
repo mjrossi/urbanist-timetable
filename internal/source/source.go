@@ -1,0 +1,114 @@
+// Package source opens providers by the names that commands and the
+// configuration give them.
+package source
+
+import (
+	"context"
+	"fmt"
+	"os"
+
+	"github.com/mjrossi/urbanist-timetable/internal/config"
+	"github.com/mjrossi/urbanist-timetable/internal/directory"
+	"github.com/mjrossi/urbanist-timetable/pkg/transit"
+	"github.com/mjrossi/urbanist-timetable/pkg/transit/catalog"
+	"github.com/mjrossi/urbanist-timetable/pkg/transit/providers"
+)
+
+// Opener opens providers.
+type Opener struct {
+	// Dir looks up systems by directory ID.
+	Dir *directory.Directory
+	// Options configure every provider opened.
+	Options []providers.Option
+}
+
+// TypeError is a name that is neither a block nor a system, and could not
+// be opened as a provider type: there is no such type, or it needs settings.
+type TypeError struct {
+	Name string
+	Err  error
+}
+
+func (e *TypeError) Error() string { return e.Err.Error() }
+func (e *TypeError) Unwrap() error { return e.Err }
+
+// Open builds the provider name refers to: a [providers.NAME] block in file,
+// else a catalog or directory system, with its settings read from the
+// environment, else a provider type that needs no settings. Only that block
+// is read, so a query works before the rest of the configuration does.
+func (o Opener) Open(ctx context.Context, file *config.File, name string) (transit.Provider, error) {
+	settings, found, err := file.Provider(name)
+	if err != nil {
+		return nil, err
+	}
+	if found {
+		return providers.Open(name, settings, o.Options...)
+	}
+	if sys, ok := catalog.Get(name); ok {
+		return providers.Open(name, envSettings(sys), o.Options...)
+	}
+	if directory.IsID(name) {
+		return o.openDirectory(ctx, name)
+	}
+	p, err := providers.Open(name, nil, o.Options...)
+	if err != nil {
+		return nil, &TypeError{Name: name, Err: err}
+	}
+	return p, nil
+}
+
+// OpenSystem opens the system with the given ID and block. A block in file
+// for the same system is used, since boards will read it; a block that only
+// shares the ID as its name is not.
+func (o Opener) OpenSystem(ctx context.Context, file *config.File, id string, b directory.Block) (transit.Provider, error) {
+	if name, ok := file.BlockFor(b.Settings()); ok {
+		return o.Open(ctx, file, name)
+	}
+	return o.Open(ctx, &config.File{}, id)
+}
+
+// OpenBlocks builds every provider block once, so boards that share a
+// provider share its caches and connections.
+func (o Opener) OpenBlocks(blocks map[string]map[string]any) (map[string]transit.Provider, error) {
+	reg := providers.Registry(o.Options...)
+	out := make(map[string]transit.Provider, len(blocks))
+	for name, raw := range blocks {
+		typ, opts, err := catalog.Resolve(name, raw)
+		if err != nil {
+			return nil, fmt.Errorf("providers.%s: %w", name, err)
+		}
+		p, err := reg.Build(typ, opts)
+		if err != nil {
+			return nil, fmt.Errorf("providers.%s: %w", name, err)
+		}
+		out[name] = p
+	}
+	return out, nil
+}
+
+func (o Opener) openDirectory(ctx context.Context, id string) (transit.Provider, error) {
+	sys, b, err := o.Dir.Resolve(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	settings, err := config.ExpandSettings(id, b.Settings(), sys.Needs)
+	if err != nil {
+		if sys.KeyInfo != "" {
+			return nil, fmt.Errorf("%w (get a key: %s)", err, sys.KeyInfo)
+		}
+		return nil, err
+	}
+	return providers.Open(id, settings, o.Options...)
+}
+
+// envSettings is the settings block for sys, with each required or
+// optional option that is set in the environment.
+func envSettings(sys catalog.System) map[string]any {
+	settings := map[string]any{"system": sys.ID}
+	for _, k := range sys.EnvOptions() {
+		if v := os.Getenv(sys.EnvName(k)); v != "" {
+			settings[k] = v
+		}
+	}
+	return settings
+}
