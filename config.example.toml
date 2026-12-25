@@ -15,6 +15,10 @@ timezone = "Europe/Lisbon"
 # layouts always show waits in minutes.
 # long_waits = "minutes"
 
+# `departures` names the time zone beside the time, such as 11:49 EST, only when
+# it differs from yours. true always names it. The clock never does.
+# show_timezone = true
+
 # Optional night mode: every board is hidden, whatever its active_hours say,
 # and the service makes no requests except to hide them. The display itself
 # stays on.

@@ -38,10 +38,13 @@ type Config struct {
 	// requests; see Quiet.
 	QuietHours DailyWindow `toml:"quiet_hours"`
 	// LongWaits is for the terminal; the clock's layouts have their own way.
-	LongWaits LongWaits                 `toml:"long_waits"`
-	Clock     Clock                     `toml:"clock"`
-	Providers map[string]map[string]any `toml:"providers"`
-	Boards    []Board                   `toml:"boards"`
+	LongWaits LongWaits `toml:"long_waits"`
+	// ShowTimezone has the terminal always name the time zone, instead of
+	// only when it differs from the reader's.
+	ShowTimezone bool                      `toml:"show_timezone"`
+	Clock        Clock                     `toml:"clock"`
+	Providers    map[string]map[string]any `toml:"providers"`
+	Boards       []Board                   `toml:"boards"`
 
 	location *time.Location
 }

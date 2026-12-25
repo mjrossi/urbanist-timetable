@@ -200,8 +200,8 @@ between reading and writing would be lost.
 
 ## Configuration shape
 
-`timezone` and `quiet_hours` apply to the whole service, and `long_waits` to
-the terminal only. The terminal shows times in the stops' zone, which providers
+`timezone` and `quiet_hours` apply to the whole service, and `long_waits` and
+`show_timezone` to the terminal only. The terminal shows times in the stops' zone, which providers
 give through `transit.StopTimezoner`, not in `timezone`.
 A `[[boards]]` entry holds what the board is: its name, stops and filters,
 polling, `window`, `active_hours`, `timezone`, `max_stale` and `per_row`.
