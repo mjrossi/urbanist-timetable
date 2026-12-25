@@ -63,7 +63,7 @@ func TestOldFormatMistakes(t *testing.T) {
 
 	// Only the typo is a mistake, not the old keys around it.
 	f, err := config.Decode([]byte("timezone = \"UTC\"\n" + board + "actve_hours = \"07:00-09:00\"\nmax_stale = \"5m\"\n"))
-	if err == nil || strings.Count(err.Error(), "unknown field") != 1 || !strings.Contains(err.Error(), "actve_hours") {
+	if err == nil || strings.Count(err.Error(), "unknown setting") != 1 || !strings.Contains(err.Error(), "actve_hours") {
 		t.Errorf("err = %v, want actve_hours alone", err)
 	}
 	if diff := cmp.Diff([]string{"a"}, f.BoardNames()); diff != "" {

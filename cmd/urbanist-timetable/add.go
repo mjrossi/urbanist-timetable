@@ -116,7 +116,7 @@ func addConfig(ctx context.Context, c *cli.Command) error {
 		return fmt.Errorf("%s changed while the board was being added, so nothing was saved; run `config add` again", path)
 	}
 	if err != nil {
-		return fmt.Errorf("config add: %w", err)
+		return &notSavedError{path, err}
 	}
 	fmt.Fprintln(w, saved+".")
 	if vars := unsetOptional(a.Block); len(vars) > 0 && added == "" {

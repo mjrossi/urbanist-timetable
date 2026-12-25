@@ -174,3 +174,16 @@ func TestBlockForLiveTimesAlone(t *testing.T) {
 		t.Error("found a block that lacks the schedule")
 	}
 }
+
+// The line of an unknown setting, or one near it, can hold a password.
+func TestUnknownSettingsAreNamedWithoutTheirLines(t *testing.T) {
+	_, err := config.Decode([]byte("[clock]\nurl = \"http://c\"\npassword = \"hunter2\"\nquiet_hour = \"hunter2\"\n[[boards]]\nname = \"a\"\nstopp = \"hunter2\"\n"))
+	if err == nil || strings.Contains(err.Error(), "hunter2") {
+		t.Fatalf("err = %v", err)
+	}
+	for _, want := range []string{"line 4: unknown setting clock.quiet_hour", "line 7: unknown setting boards.stopp"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error lacks %q:\n%v", want, err)
+		}
+	}
+}

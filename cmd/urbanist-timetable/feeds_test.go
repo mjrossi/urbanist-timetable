@@ -110,6 +110,24 @@ func TestConfigAddFeedsErrors(t *testing.T) {
 	}
 }
 
+func TestIsAddress(t *testing.T) {
+	for s, want := range map[string]bool{
+		"https://town.example/gtfs.zip":                 true,
+		"'https://town.example/rt?api_key=hunter2'":     true,
+		"api.town.example/rt?agency=CT&api_key=hunter2": true,
+		"town.example/gtfs.zip":                         true,
+		"see HTTPS://town.example/gtfs.zip":             true,
+		"san francisco":                                 false,
+		"SFMTA/Muni":                                    false,
+		"St. John's / Avalon":                           false,
+		"mdb-54":                                        false,
+	} {
+		if got := isAddress(s); got != want {
+			t.Errorf("isAddress(%q) = %v, want %v", s, got, want)
+		}
+	}
+}
+
 // A feed already in the file keeps its section, whatever else was given.
 func TestConfigAddFeedsAlreadyInTheFile(t *testing.T) {
 	srv := townServer(t)
@@ -163,6 +181,12 @@ func TestPrompterTakesFeedAddresses(t *testing.T) {
 			none, "town\n1\n" + zip + "\n" + rt + "?token=hunter2\nhunter2\nTOWN_API_KEY\n\n" + stop,
 			"static_url = \"" + zip + "\"\nrealtime_urls = [\"" + rt + "?token=${TOWN_API_KEY}\"]\n",
 			[]string{"Give the variable's name"},
+			[]string{"hunter2"},
+		},
+		"two secrets in one address": {
+			none, "town\n1\n'" + zip + "'\n" + rt + "?client_id=hunter2&client_secret=hunter2\n\n\n\n" + stop,
+			"static_url = \"" + zip + "\"\nrealtime_urls = [\"" + rt + "?client_id=${FEED_127_0_0_1_API_KEY}&client_secret=${FEED_127_0_0_1_API_KEY_2}\"]\n",
+			nil,
 			[]string{"hunter2"},
 		},
 		"an address in place of an agency": {

@@ -41,11 +41,11 @@ func (e *KeyInURLError) Error() string {
 
 var (
 	envRef    = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)\}`)
-	envName   = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+	envName   = regexp.MustCompile(`^[A-Z_][A-Z0-9_]*$`)
 	paramName = regexp.MustCompile(`^[A-Za-z0-9._~-]+$`)
 	// keyParam matches the names of parameters that hold a key, without
-	// their separators.
-	keyParam = regexp.MustCompile(`(key|token|secret|password|passwd|pwd)$|^(auth|authorization|clientid|appid|sig|signature|user|username)$`)
+	// their separators. Taking one too many only costs a variable.
+	keyParam = regexp.MustCompile(`key|token|secret|pass|pwd|^(auth|authorization|clientid|appid|code|sig|signature|user|username)$`)
 )
 
 // FromFeeds returns the system that f describes and its provider block. Its
@@ -118,8 +118,8 @@ func (f Feeds) checkKey() error {
 		return errors.New("name the environment variable that holds the key")
 	case f.KeyParam == "" && f.KeyHeader == "":
 		return errors.New("say where the key goes: a parameter in the address, or a header")
-	case !envName.MatchString(f.KeyVar):
-		return errors.New("a variable's name has only letters, digits and _, such as CITY_API_KEY")
+	case !IsVarName(f.KeyVar):
+		return errors.New("give the name of the variable, not the key: capital letters, digits and _, such as CITY_API_KEY")
 	case !IsParamName(f.KeyParam + f.KeyHeader):
 		return errors.New("the name of a parameter or header has only letters, digits and any of - _ . ~")
 	}
@@ -131,6 +131,9 @@ func (f Feeds) checkKey() error {
 func CheckAddress(address string) error {
 	if param, _, _, found := findKey(address); found {
 		return &KeyInURLError{Param: param}
+	}
+	if strings.Contains(address, "#") {
+		return errors.New("an address has no # part")
 	}
 	// References are no valid part of a host's address.
 	u, err := url.Parse(envRef.ReplaceAllString(address, "x"))
@@ -165,13 +168,12 @@ func findKey(address string) (param string, start, stop int, found bool) {
 			return "", start, start + i, true
 		}
 	}
-	address, _, _ = strings.Cut(address, "#")
-	i := strings.IndexByte(address, '?')
-	if i < 0 {
+	at := strings.IndexByte(address, '?') + 1
+	if at == 0 {
 		return "", 0, 0, false
 	}
-	at := i + 1
-	for pair := range strings.SplitSeq(address[at:], "&") {
+	// Some servers also separate parameters with ";".
+	for _, pair := range strings.Split(strings.ReplaceAll(address[at:], ";", "&"), "&") {
 		name, value, _ := strings.Cut(pair, "=")
 		if n, err := url.QueryUnescape(name); err == nil {
 			name = n
@@ -207,11 +209,16 @@ func NameFor(address string) string {
 // KeyVarFor suggests the environment variable for the key of a block.
 func KeyVarFor(name string) string {
 	v := keyVar(System{ID: name})
-	if !envName.MatchString(v) {
+	if !IsVarName(v) || reservedVar(v) {
 		return "FEED_" + v
 	}
 	return v
 }
+
+// IsVarName reports whether s can name the variable that holds a key. It
+// takes capitals only, because a key given by mistake would be saved as a
+// name.
+func IsVarName(s string) bool { return envName.MatchString(s) }
 
 // IsParamName reports whether s can name a key's parameter or header.
 func IsParamName(s string) bool { return paramName.MatchString(s) }

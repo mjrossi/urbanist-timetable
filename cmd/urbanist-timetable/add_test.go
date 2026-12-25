@@ -602,3 +602,26 @@ func TestConfigAddChecksWithTheBlocksOwnKey(t *testing.T) {
 		t.Errorf("err %v, stderr %q; want the check tried", err, stderr)
 	}
 }
+
+func TestConfigAddToAReadOnlyFolder(t *testing.T) {
+	for name, src := range map[string]string{"an existing file": "[providers.demo]\n", "a new file": ""} {
+		dir := t.TempDir()
+		path := filepath.Join(dir, "config.toml")
+		if src != "" {
+			if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := os.Chmod(dir, 0o500); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+		_, err := runAdd(t, path, "--system", "bart", "--stop", "MONT")
+		if err == nil {
+			t.Skip("this user can write anywhere")
+		}
+		if !strings.Contains(hint(err), "--stdout") || !strings.Contains(err.Error(), "could not save "+path) {
+			t.Errorf("%s: err = %v, hint %q", name, err, hint(err))
+		}
+	}
+}

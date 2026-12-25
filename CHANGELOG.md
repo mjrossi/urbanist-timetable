@@ -60,6 +60,10 @@ version may break configuration.
 
 ### Fixed
 
+- An error about an unknown setting names it and its line, and no longer
+  prints the lines around it, which could hold a password.
+- When `config add` cannot write the file, as with a read-only mount, it says
+  to use `--stdout`.
 - An agency whose name starts with a digit, such as "511 Bay Area", gets a key
   variable that the configuration can read.
 

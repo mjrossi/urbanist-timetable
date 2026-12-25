@@ -26,7 +26,7 @@ func TestKeyVar(t *testing.T) {
 }
 
 func TestKeyVarFor(t *testing.T) {
-	for name, want := range map[string]string{"town": "TOWN_API_KEY", "my-town": "MY_TOWN_API_KEY", "511": "FEED_511_API_KEY"} {
+	for name, want := range map[string]string{"town": "TOWN_API_KEY", "my-town": "MY_TOWN_API_KEY", "511": "FEED_511_API_KEY", "cta": "FEED_CTA_API_KEY", "transitland": "FEED_TRANSITLAND_API_KEY"} {
 		if got := KeyVarFor(name); got != want {
 			t.Errorf("KeyVarFor(%q) = %q, want %q", name, got, want)
 		}

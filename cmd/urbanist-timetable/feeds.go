@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"regexp"
 	"strings"
 
 	"github.com/urfave/cli/v3"
@@ -33,11 +32,12 @@ func feedsFromFlags(c *cli.Command) directory.Feeds {
 	}
 }
 
-// isAddress reports whether an answer is a feed's address. Searching for one
-// would send it, and any key in it, to the directories.
+// isAddress reports whether an answer looks like a feed's address, even an
+// incomplete one. Searching for one would send it, and any key in it, to the
+// directories.
 func isAddress(s string) bool {
-	s = strings.ToLower(s)
-	return strings.HasPrefix(s, "https://") || strings.HasPrefix(s, "http://")
+	return strings.Contains(s, "://") || strings.ContainsAny(s, "?=") ||
+		!strings.Contains(s, " ") && strings.Contains(s, "/") && strings.Contains(s, ".")
 }
 
 // askFeeds asks for a system's feeds. first is an address already given, or
@@ -102,6 +102,8 @@ func (p prompter) askAddress(ctx context.Context, prompt string) (string, error)
 // environment variable. It asks for another when it is not valid.
 func (p prompter) checkedAddress(ctx context.Context, address string) (string, error) {
 	for {
+		// Quotes come along from a shell command.
+		address = strings.Trim(address, "'\"` ")
 		err := directory.CheckAddress(address)
 		if err == nil {
 			return address, nil
@@ -109,7 +111,13 @@ func (p prompter) checkedAddress(ctx context.Context, address string) (string, e
 		var inURL *directory.KeyInURLError
 		if errors.As(err, &inURL) {
 			fmt.Fprintf(p.out, "Note: %s. The file will read it from an environment variable instead.\n", oneLine(err))
-			name, err := p.askVariable(ctx, directory.NameFor(address))
+			suggested := directory.KeyVarFor(directory.NameFor(address))
+			// Another secret in the same address needs its own.
+			base := suggested
+			for n := 2; strings.Contains(address, "${"+suggested+"}"); n++ {
+				suggested = fmt.Sprintf("%s_%d", base, n)
+			}
+			name, err := p.askVariable(ctx, suggested)
 			if err != nil {
 				return "", err
 			}
@@ -149,7 +157,7 @@ func (p prompter) askKey(ctx context.Context, f *directory.Feeds) error {
 	if len(f.Realtime) > 0 {
 		address = f.Realtime[0]
 	}
-	f.KeyVar, err = p.askVariable(ctx, directory.NameFor(address))
+	f.KeyVar, err = p.askVariable(ctx, directory.KeyVarFor(directory.NameFor(address)))
 	return err
 }
 
@@ -164,14 +172,8 @@ func (p prompter) askName(ctx context.Context, prompt string) (string, error) {
 	}
 }
 
-// variableName is stricter than the names a file can use, because a key
-// pasted by mistake would be saved as one.
-var variableName = regexp.MustCompile(`^[A-Z_][A-Z0-9_]*$`)
-
-// askVariable asks which environment variable holds a key of the feed called
-// name.
-func (p prompter) askVariable(ctx context.Context, name string) (string, error) {
-	suggested := directory.KeyVarFor(name)
+// askVariable asks which environment variable holds a key.
+func (p prompter) askVariable(ctx context.Context, suggested string) (string, error) {
 	for {
 		answer, err := p.line(ctx, fmt.Sprintf("Environment variable for the key [%s]: ", suggested))
 		if err != nil {
@@ -180,7 +182,7 @@ func (p prompter) askVariable(ctx context.Context, name string) (string, error) 
 		if answer == "" {
 			return suggested, nil
 		}
-		if variableName.MatchString(answer) {
+		if directory.IsVarName(answer) {
 			return answer, nil
 		}
 		fmt.Fprintf(p.out, "Give the variable's name, not the key: capital letters, digits and _, such as %s.\n", suggested)
