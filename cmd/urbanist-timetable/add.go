@@ -10,6 +10,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/urfave/cli/v3"
 
@@ -160,7 +161,7 @@ func printKeyHint(w io.Writer, sys directory.System, missing []string, then stri
 func askAnswers(ctx context.Context, c *cli.Command, existing *config.File) (configedit.Board, error) {
 	dir := newDirectory(c)
 	if c.IsSet("system") || c.IsSet("stop") || !isTerminal(c.Root().Reader) || !isTerminal(c.Root().ErrWriter) {
-		return answersFromFlags(ctx, c, dir, existing.BoardNames())
+		return answersFromFlags(ctx, c, dir, existing)
 	}
 	given, err := givenAnswers(c, existing.BoardNames())
 	if err != nil {
@@ -213,7 +214,8 @@ func givenAnswers(c *cli.Command, taken []string) (configedit.Board, error) {
 	return a, nil
 }
 
-func answersFromFlags(ctx context.Context, c *cli.Command, dir *directory.Directory, taken []string) (configedit.Board, error) {
+func answersFromFlags(ctx context.Context, c *cli.Command, dir *directory.Directory, existing *config.File) (configedit.Board, error) {
+	taken := existing.BoardNames()
 	id, stops := c.String("system"), c.StringSlice("stop")
 	if id == "" || len(stops) == 0 {
 		return configedit.Board{}, newUsageError(c, "give --system and --stop, such as `config add --system mta-subway --stop 127N`; find stop IDs with `stops`")
@@ -231,7 +233,55 @@ func answersFromFlags(ctx context.Context, c *cli.Command, dir *directory.Direct
 	if a.Name == "" {
 		a.Name = configedit.BoardName(a.System.BlockName()+"-"+stops[0], taken)
 	}
-	return a, nil
+	return a, checkStops(ctx, c, dir, existing, a)
+}
+
+// checkStops fails when the system does not know one of a's stops, and
+// warns about lines that do not leave from them. What cannot be checked,
+// such as without keys or offline, is no reason to refuse the board.
+func checkStops(ctx context.Context, c *cli.Command, dir *directory.Directory, existing *config.File, a configedit.Board) error {
+	if len(missingVars(a.System)) > 0 {
+		return nil
+	}
+	w := c.Root().ErrWriter
+	p, err := newOpener(c, dir).OpenSystem(ctx, existing, a.System.ID, a.Block)
+	if err != nil {
+		warn(w, inContext("could not check the stops", err))
+		return ctx.Err()
+	}
+	var seen []transit.Departure
+	for _, s := range a.Stops {
+		deps, err := p.Departures(ctx, transit.Query{StopID: s.ID, Now: clock(), Window: config.DefaultWindow})
+		var partial *transit.PartialError
+		switch {
+		case ctx.Err() != nil:
+			return ctx.Err()
+		case errors.Is(err, transit.ErrUnknownStop):
+			e := &unknownStopsError{source: a.System.ID, stops: []string{s.ID}, err: inContext("nothing was saved", err)}
+			e.lookUp(ctx, p)
+			return e
+		case err != nil && !errors.As(err, &partial):
+			warn(w, inContext("could not check stop "+s.ID, err))
+			return nil
+		}
+		seen = append(seen, deps...)
+	}
+	noteAbsentLines(w, a.Lines, seen)
+	return nil
+}
+
+// noteAbsentLines names the lines that none of deps is on. They are kept: a
+// line may not run at this hour.
+func noteAbsentLines(w io.Writer, lines []string, deps []transit.Departure) {
+	if len(deps) == 0 {
+		return
+	}
+	absent := slices.DeleteFunc(slices.Clone(lines), func(l string) bool {
+		return len(transit.Filter{Lines: []string{l}, KeepCanceled: true}.Apply(time.Time{}, deps)) > 0
+	})
+	if len(absent) > 0 {
+		fmt.Fprintf(w, "note: nothing on %s in the next %d minutes; lines here then: %s\n", strings.Join(absent, ", "), int(config.DefaultWindow.Minutes()), strings.Join(termout.LineNames(deps), ", "))
+	}
 }
 
 func parseLayout(c *cli.Command, s string) (render.Layout, error) {

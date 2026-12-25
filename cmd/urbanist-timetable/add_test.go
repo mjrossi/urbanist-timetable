@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"errors"
 	"maps"
 	"os"
 	"path/filepath"
@@ -433,5 +434,43 @@ func TestGivenAnswers(t *testing.T) {
 				t.Errorf("answers (-want +got):\n%s", diff)
 			}
 		})
+	}
+}
+
+func TestConfigAddChecksTheStop(t *testing.T) {
+	at(t, mtaRecorded)
+	srv := gtfsServer(t, false)
+	src := "[providers.nyc]\nsystem = \"mta-subway\"\nstatic_url = \"" + srv.URL + "/gtfs.zip\"\nrealtime_urls = [\"" + srv.URL + "/realtime.pb\"]\n"
+	path := filepath.Join(t.TempDir(), "config.toml")
+	if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// As in TestUnknownStopHints, a background refresh must not log.
+	t.Setenv("TIMETABLE_LOG_LEVEL", "error")
+	_, err := runAdd(t, path, "--system", "mta-subway", "--stop", "235", "--stop", "999")
+	if !errors.Is(err, transit.ErrUnknownStop) || !strings.Contains(err.Error(), "nothing was saved") || !strings.Contains(err.Error(), "999") {
+		t.Errorf("err = %v, want stop 999 refused", err)
+	}
+	if got := readFile(t, path); got != src {
+		t.Errorf("the file changed:\n%s", got)
+	}
+	if _, err := runAdd(t, path, "--system", "mta-subway", "--stop", "235"); err != nil {
+		t.Errorf("a stop that exists: %v", err)
+	}
+}
+
+// A stop that cannot be checked, here because tests reach no live server,
+// is saved with a warning.
+func TestConfigAddWithoutAnAnswer(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	cmd := newRootCommand()
+	var errOut bytes.Buffer
+	cmd.Writer, cmd.ErrWriter, cmd.Reader = &bytes.Buffer{}, &errOut, strings.NewReader("")
+	err := cmd.Run(t.Context(), []string{"urbanist-timetable", "--config", path, "--cache-dir", "off", "config", "add", "--system", "bart", "--stop", "EMBR"})
+	if err != nil || !strings.Contains(errOut.String(), "warning: could not check stop EMBR") {
+		t.Errorf("err %v, stderr %q", err, errOut.String())
+	}
+	if _, err := config.Load(path); err != nil {
+		t.Error(err)
 	}
 }

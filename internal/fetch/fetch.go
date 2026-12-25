@@ -45,6 +45,10 @@ type Result struct {
 	// none, and HiddenLines the lines they were on.
 	Hidden      int
 	HiddenLines []string
+	// ByDirection reports that a filter asked for directions, and
+	// HiddenDirections the ones the hidden departures had, if any.
+	ByDirection      bool
+	HiddenDirections []string
 }
 
 // ContextError names what Err happened to, such as a board or a stop.
@@ -136,6 +140,14 @@ func (b Board) fetch(ctx context.Context, now time.Time, log *slog.Logger) Resul
 		r.Board.Next = next(ctx, now, log, shown)
 		if narrowed && hidden > 0 {
 			r.Hidden, r.HiddenLines = hidden, termout.LineNames(seen)
+			r.ByDirection = slices.ContainsFunc(shown, func(s scheduler.Source) bool { return len(s.Filter.Directions) > 0 })
+			for _, d := range seen {
+				if d.Direction != "" {
+					r.HiddenDirections = append(r.HiddenDirections, d.Direction)
+				}
+			}
+			slices.Sort(r.HiddenDirections)
+			r.HiddenDirections = slices.Compact(r.HiddenDirections)
 		}
 	}
 	return r

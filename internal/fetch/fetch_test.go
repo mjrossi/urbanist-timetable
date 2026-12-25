@@ -93,4 +93,11 @@ func TestFiltersThatHideEverything(t *testing.T) {
 	if r.Hidden != 1 || !slices.Equal(r.HiddenLines, []string{"1"}) {
 		t.Errorf("hidden %d on %v, want 1 on line 1", r.Hidden, r.HiddenLines)
 	}
+	if r.ByDirection {
+		t.Error("ByDirection without a direction filter")
+	}
+	r = one(t, fetch.Board{Stops: []scheduler.Source{{Provider: answers{}, StopID: "A", Filter: transit.Filter{Directions: []string{"up"}}}}})
+	if r.Hidden != 1 || !r.ByDirection {
+		t.Errorf("hidden %d, by direction %v", r.Hidden, r.ByDirection)
+	}
 }

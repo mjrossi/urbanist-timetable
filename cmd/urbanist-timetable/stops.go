@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/urfave/cli/v3"
@@ -15,20 +16,22 @@ import (
 func stopsCommand() *cli.Command {
 	return &cli.Command{
 		Name:      "stops",
-		Usage:     "search a source's stops by name or ID",
-		ArgsUsage: "<source> <words...>",
-		Description: "<source> is a system ID from `agencies` or a [providers.NAME] block\n" +
-			"in the config. Prints stop IDs for `departures`.\n\n" +
-			"   urbanist-timetable stops mta-subway times sq\n" +
+		Usage:     "find a stop's ID by its name",
+		ArgsUsage: "<system> <words...>",
+		Description: "<system> is an ID from `agencies` or `systems`, or a [providers.NAME] block\n" +
+			"in the config. Prints stop IDs for `departures`. A station's ID covers all\n" +
+			"its platforms; search for that ID to list them, for one direction.\n\n" +
+			"   urbanist-timetable stops mta-subway times square\n" +
+			"   urbanist-timetable stops mta-subway 127\n" +
 			"   urbanist-timetable stops bart embarcadero",
 		Flags:         []cli.Flag{&cli.BoolFlag{Name: "json", Usage: "print JSON instead of text"}},
 		ShellComplete: completeFirst(completeSources(false)),
 		Action: func(ctx context.Context, c *cli.Command) error {
-			if err := movedError(c, "search", "<source> <words>"); err != nil {
+			if err := movedError(c, "search", "<system> <words>"); err != nil {
 				return err
 			}
 			if c.Args().Len() < 2 {
-				return newUsageError(c, "give a source and words to search for, such as `stops mta-subway times sq`")
+				return newUsageError(c, "give a system and words to search for, such as `stops mta-subway times sq`")
 			}
 			name := c.Args().First()
 			search := strings.Join(c.Args().Tail(), " ")
@@ -45,25 +48,28 @@ func stopsCommand() *cli.Command {
 				return err
 			}
 			rememberStops(c, name, stopEntries(stops))
-			return writeStops(ctx, c, name, p, stops)
+			return writeStops(ctx, c, name, search, p, stops)
 		},
 	}
 }
 
 // writeStops prints search results, and at a terminal the command that
 // uses them.
-func writeStops(ctx context.Context, c *cli.Command, source string, p transit.Provider, stops []transit.Stop) error {
+func writeStops(ctx context.Context, c *cli.Command, source, search string, p transit.Provider, stops []transit.Stop) error {
 	w := c.Root().Writer
 	if c.Bool("json") {
 		return termout.StopsJSON(w, stops)
 	}
 	if len(stops) == 0 {
-		fmt.Fprintln(w, "no stops found")
+		fmt.Fprintln(w, "no stops found; try fewer words, or only the start of one")
 		return nil
 	}
 	termout.Stops(w, stops, false, sharedNameLines(ctx, p, stops))
 	if isTerminal(w) {
 		fmt.Fprintf(c.Root().ErrWriter, "\nnext: urbanist-timetable departures %s <ID>\n", source)
+		if i := slices.IndexFunc(stops, func(s transit.Stop) bool { return s.Station }); i >= 0 && !strings.EqualFold(stops[i].ID, search) {
+			fmt.Fprintf(c.Root().ErrWriter, "one direction only: urbanist-timetable stops %s %s lists that station's platforms\n", source, stops[i].ID)
+		}
 	}
 	return nil
 }

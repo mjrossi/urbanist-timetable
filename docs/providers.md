@@ -40,7 +40,8 @@ Some providers also give each departure a direction, which a stop's
 
 `departures --json` shows each departure's `direction`, and the table
 names it when a line and destination run both ways. A `directions`
-filter on a provider without directions keeps nothing.
+filter on a provider without directions keeps nothing; there, use a
+platform's stop ID instead.
 
 ## gtfsrt
 
@@ -89,9 +90,10 @@ Either URL may be left out:
 
 ### Stops
 
-Stop IDs are the schedule's `stop_id`s; `stops` finds them by name.
-A station ID covers all its platforms, and a platform ID, such as the New
-York subway's `127N`, narrows to one direction. Where several stops share
+Stop IDs are the schedule's `stop_id`s; `stops` finds them by name, and
+matches common short forms, such as "Sq" for "square". A station ID covers
+all its platforms, and a platform ID, such as the New York subway's `127N`,
+narrows to one direction: `stops mta-subway 127` lists the platforms. Where several stops share
 a name, `stops` lists the lines leaving each and where they go.
 
 ### When realtime and schedule disagree

@@ -4,8 +4,10 @@ package source
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/mjrossi/urbanist-timetable/internal/config"
 	"github.com/mjrossi/urbanist-timetable/internal/directory"
@@ -32,6 +34,19 @@ type TypeError struct {
 func (e *TypeError) Error() string { return e.Err.Error() }
 func (e *TypeError) Unwrap() error { return e.Err }
 
+// MissingKeysError is a catalog system whose keys are not in the
+// environment.
+type MissingKeysError struct {
+	System catalog.System
+	Vars   []string
+	Err    error
+}
+
+func (e *MissingKeysError) Error() string {
+	return fmt.Sprintf("%s needs %s in the environment", e.System.ID, strings.Join(e.Vars, " and "))
+}
+func (e *MissingKeysError) Unwrap() error { return e.Err }
+
 // Open builds the provider name refers to: a [providers.NAME] block in file,
 // else a catalog or directory system, with its settings read from the
 // environment, else a provider type that needs no settings. Only that block
@@ -45,7 +60,16 @@ func (o Opener) Open(ctx context.Context, file *config.File, name string) (trans
 		return providers.Open(name, settings, o.Options...)
 	}
 	if sys, ok := catalog.Get(name); ok {
-		return providers.Open(name, envSettings(sys), o.Options...)
+		p, err := providers.Open(name, envSettings(sys), o.Options...)
+		var missing *catalog.MissingOptionsError
+		if errors.As(err, &missing) {
+			vars := make([]string, len(missing.Options))
+			for i, k := range missing.Options {
+				vars[i] = sys.EnvName(k)
+			}
+			return nil, &MissingKeysError{System: sys, Vars: vars, Err: err}
+		}
+		return p, err
 	}
 	if directory.IsID(name) {
 		return o.openDirectory(ctx, name)

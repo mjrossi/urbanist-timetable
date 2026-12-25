@@ -18,7 +18,7 @@ import (
 func systemsCommand() *cli.Command {
 	return &cli.Command{
 		Name:      "systems",
-		Usage:     "list the verified transit systems, or show how to configure one",
+		Usage:     "list the systems checked by this project, or show how to set one up",
 		ArgsUsage: "[<id>]",
 		Description: "A system is one schedule an agency publishes, with its realtime feeds. Its ID\n" +
 			"works in `departures` and `stops` without a configuration file.\n\n" +

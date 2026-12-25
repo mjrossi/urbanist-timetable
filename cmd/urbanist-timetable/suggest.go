@@ -5,10 +5,22 @@ import (
 	"strings"
 )
 
-// closest returns the candidate most like name, or "" when none is close
-// enough to be a likely typo.
+// minPrefix is how much of a name says which one was meant.
+const minPrefix = 3
+
+// closest returns the shortest candidate that name is the start of, else the
+// one most like it, or "" when none is close enough to be a likely typo.
 func closest(name string, candidates []string) string {
 	name = strings.ToLower(name)
+	whole := ""
+	for _, c := range candidates {
+		if len(name) >= minPrefix && strings.HasPrefix(strings.ToLower(c), name) && (whole == "" || len(c) < len(whole)) {
+			whole = c
+		}
+	}
+	if whole != "" {
+		return whole
+	}
 	best, bestDist := "", -1
 	for _, c := range candidates {
 		d := distance(name, strings.ToLower(c))

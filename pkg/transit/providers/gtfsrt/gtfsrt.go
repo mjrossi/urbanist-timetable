@@ -335,8 +335,9 @@ func (p *Provider) stopTimes(ctx context.Context, st *static, id string) (*stati
 }
 
 // SearchStops implements transit.StopSearcher using the schedule's stops.
-// Platforms with a parent station are left out unless searched by ID, so a
-// station appears once; boards on a station see all its platforms.
+// Platforms with a parent station are left out unless searched by ID, theirs
+// or the station's, so a station appears once; boards on a station see all
+// its platforms. Stations come first.
 func (p *Provider) SearchStops(ctx context.Context, search string) ([]transit.Stop, error) {
 	if p.cfg.StaticURL == "" {
 		return nil, fmt.Errorf("%s: stop search needs static_url", Name)
@@ -351,8 +352,8 @@ func (p *Provider) SearchStops(ctx context.Context, search string) ([]transit.St
 		return nil, fmt.Errorf("stop search: %w", err)
 	}
 	search = strings.TrimSpace(search)
-	if info, ok := st.stops[search]; ok {
-		return []transit.Stop{{ID: search, Name: info.name}}, nil
+	if id, ok := st.stopID(search); ok {
+		return st.withPlatforms(id), nil
 	}
 	var out []transit.Stop
 	for id, info := range st.stops {
@@ -360,13 +361,52 @@ func (p *Provider) SearchStops(ctx context.Context, search string) ([]transit.St
 			continue
 		}
 		if transit.MatchesSearch(info.name, search) {
-			out = append(out, transit.Stop{ID: id, Name: info.name})
+			out = append(out, info.stop(id))
 		}
 	}
 	slices.SortFunc(out, func(a, b transit.Stop) int {
+		if a.Station != b.Station {
+			if a.Station {
+				return -1
+			}
+			return 1
+		}
 		return cmp.Or(strings.Compare(a.Name, b.Name), strings.Compare(a.ID, b.ID))
 	})
 	return out, nil
+}
+
+func (i stopInfo) stop(id string) transit.Stop {
+	return transit.Stop{ID: id, Name: i.name, Station: i.platforms > 1}
+}
+
+// stopID finds the stop ID a person typed, in any case if no ID is exactly
+// that.
+func (s *static) stopID(typed string) (string, bool) {
+	if _, ok := s.stops[typed]; ok {
+		return typed, true
+	}
+	i := slices.IndexFunc(s.stopIDs, func(id string) bool { return strings.EqualFold(id, typed) })
+	if i < 0 {
+		return "", false
+	}
+	return s.stopIDs[i], true
+}
+
+// withPlatforms is the stop with the given ID, then its platforms if it is a
+// station.
+func (s *static) withPlatforms(id string) []transit.Stop {
+	out := []transit.Stop{s.stops[id].stop(id)}
+	if !out[0].Station {
+		return out
+	}
+	for _, child := range s.stopIDs {
+		if info := s.stops[child]; info.parent == id && info.platform {
+			out = append(out, info.stop(child))
+		}
+	}
+	slices.SortFunc(out[1:], func(a, b transit.Stop) int { return strings.Compare(a.ID, b.ID) })
+	return out
 }
 
 // StopName implements transit.StopNamer from the schedule, loading it if

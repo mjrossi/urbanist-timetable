@@ -18,6 +18,11 @@ func TestMatchesSearch(t *testing.T) {
 		{"Baixa/Chiado", "chiado rossio", false},
 		{"Rautatientori", "tori", true},
 		{"King's Cross St. Pancras", "kings cross", true},
+		{"Times Sq-42 St", "times square", true},
+		{"Times Sq-42 St", "Times Square 42 Street", true},
+		{"Eastern Parkway", "eastern pkwy", true},
+		{"St. Paul's", "saint pauls", true},
+		{"Eastbourne", "street", false},
 		{"Alameda", "", false},
 		{"Alameda", "   ", false},
 	}

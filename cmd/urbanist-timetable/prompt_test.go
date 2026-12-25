@@ -64,7 +64,7 @@ func TestPrompterAsksForEverything(t *testing.T) {
 	if diff := cmp.Diff(want, a); diff != "" {
 		t.Errorf("answers (-want +got):\n%s", diff)
 	}
-	for _, s := range []string{"No systems found", "No stops found", "Lines here now: 1, 2.", "Use 1-32 letters"} {
+	for _, s := range []string{"No systems found", "No stops found", "Lines in the next 90 minutes: 1, 2.", "Use 1-32 letters"} {
 		if !strings.Contains(out.String(), s) {
 			t.Errorf("prompts lack %q:\n%s", s, out.String())
 		}
@@ -278,5 +278,45 @@ func TestSharedNameLinesAsksOnlyAboutRepeatedNames(t *testing.T) {
 	}
 	if got := sharedNameLines(t.Context(), fakeSource{}, stops); got != nil {
 		t.Errorf("a provider without StopLines gave %v", got)
+	}
+}
+
+// stationSource is a station whose ID lists its platforms.
+type stationSource struct{ fakeSource }
+
+func (s stationSource) SearchStops(ctx context.Context, search string) ([]transit.Stop, error) {
+	station := transit.Stop{ID: "127", Name: "Times Sq-42 St", Station: true}
+	if search == station.ID {
+		return []transit.Stop{station, {ID: "127N", Name: station.Name}, {ID: "127S", Name: station.Name}}, nil
+	}
+	return []transit.Stop{station}, nil
+}
+
+func TestPrompterOffersPlatforms(t *testing.T) {
+	tests := map[string]struct{ input, want string }{
+		"one platform":        {"times\n1\n2\n", "127S"},
+		"by ID":               {"times\n1\n127N\n", "127N"},
+		"the whole station":   {"times\n1\n\n", "127"},
+		"a number too large":  {"times\n9\n1\n9\n1\n", "127N"},
+		"station searched by": {"127\n1\n", "127"},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			var out bytes.Buffer
+			p := prompter{in: bufio.NewReader(strings.NewReader(tt.input)), out: &out}
+			stop, err := p.askStop(t.Context(), stationSource{})
+			if err != nil || stop.ID != tt.want {
+				t.Errorf("stop %q, err %v, want %s; prompts:\n%s", stop.ID, err, tt.want, out.String())
+			}
+		})
+	}
+}
+
+func TestPrompterNotesAbsentLines(t *testing.T) {
+	var out bytes.Buffer
+	p := prompter{in: bufio.NewReader(strings.NewReader("1, SL9\n")), out: &out}
+	lines, err := p.askLines(t.Context(), fakeSource{}, "A")
+	if err != nil || len(lines) != 2 || !strings.Contains(out.String(), "note: nothing on SL9 in the next 90 minutes; lines here then: 1, 2") {
+		t.Errorf("lines %q, err %v, prompts:\n%s", lines, err, out.String())
 	}
 }

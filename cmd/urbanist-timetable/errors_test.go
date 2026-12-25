@@ -17,6 +17,7 @@ import (
 
 	"github.com/mjrossi/urbanist-timetable/internal/recent"
 
+	"github.com/mjrossi/urbanist-timetable/pkg/transit"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit/catalog"
 )
 
@@ -120,8 +121,12 @@ func TestMistakesGetAHint(t *testing.T) {
 			args: []string{"stops", "demo"}, wantErr: "stops mta-subway times sq",
 		},
 		"unknown source": {
-			args: []string{"departures", "brat", "EMBR"}, wantErr: `unknown provider "brat"`,
+			args: []string{"departures", "brat", "EMBR"}, wantErr: `unknown system "brat"`,
 			wantHint: `did you mean "bart"?`,
+		},
+		"start of a system": {
+			args: []string{"departures", "mta", "127N"}, wantErr: `unknown system "mta"`,
+			wantHint: `did you mean "mta-subway"?`,
 		},
 		"source that needs settings": {
 			args: []string{"departures", "transitland", "s1"}, wantErr: "api_key is required",
@@ -356,5 +361,35 @@ func TestASystemNeedsNoConfigFile(t *testing.T) {
 	var me *catalog.MissingOptionsError
 	if !errors.As(err, &me) {
 		t.Errorf("err = %v, want the system opened and its keys missing", err)
+	}
+}
+
+func TestMissingKeysNameTheVariables(t *testing.T) {
+	t.Setenv("CTA_API_KEY", "")
+	_, _, err := runCLIOut(t, "", "departures", "cta", "40380")
+	if err == nil || err.Error() != "cta needs CTA_API_KEY in the environment" || !strings.HasPrefix(hint(err), "get a key at https://") {
+		t.Errorf("err = %v, hint %q", err, hint(err))
+	}
+}
+
+func TestUnknownStopHints(t *testing.T) {
+	at(t, mtaRecorded)
+	srv := gtfsServer(t, false)
+	src := fmt.Sprintf("[providers.nyc]\ntype = \"gtfsrt\"\nstatic_url = %q\nrealtime_urls = [%q]\n", srv.URL+"/gtfs.zip", srv.URL+"/realtime.pb")
+	for stop, want := range map[string]string{
+		"235n":     `did you mean the stop "235N"?`,
+		"999X":     "find stop IDs by name with `urbanist-timetable stops nyc <name>`",
+		"atlantic": "find stop IDs with `urbanist-timetable stops nyc atlantic`",
+	} {
+		// Stop search reads the wall clock, so the recorded schedule looks
+		// old and refreshes in the background, which must not log here.
+		_, _, err := runCLIOut(t, src, "--log-level", "error", "departures", "nyc", stop)
+		if !errors.Is(err, transit.ErrUnknownStop) || hint(err) != want {
+			t.Errorf("%s: err = %v, hint %q, want %q", stop, err, hint(err), want)
+		}
+	}
+	_, stderr, err := runCLIOut(t, src, "departures", "nyc", "235", "--directions", "uptown")
+	if err != nil || !strings.Contains(stderr, "directions here: ") && !strings.Contains(stderr, "names no directions") {
+		t.Errorf("directions: %q, %v", stderr, err)
 	}
 }

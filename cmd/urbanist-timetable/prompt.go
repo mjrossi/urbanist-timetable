@@ -212,16 +212,60 @@ func (p prompter) askStop(ctx context.Context, prov transit.Provider) (transit.S
 		if len(stops) > len(shown) {
 			fmt.Fprintf(p.out, "  … and %d more; search with more words to narrow them.\n", len(stops)-len(shown))
 		}
-		answer, err := p.line(ctx, fmt.Sprintf("Stop [1-%d], or Enter to search again: ", len(shown)))
+		stop, err := p.pickStop(ctx, "Stop [1-%d], or Enter to search again: ", stops, len(shown))
 		if err != nil {
 			return transit.Stop{}, err
 		}
-		if n, err := strconv.Atoi(answer); err == nil && n >= 1 && n <= len(shown) {
-			return shown[n-1], nil
+		switch {
+		case stop.ID == "":
+			continue
+		case stop.Station && !strings.EqualFold(stop.ID, words):
+			return p.askPlatform(ctx, searcher, prov, stop)
+		}
+		return stop, nil
+	}
+}
+
+// askPlatform offers one of station's platforms, which is how many systems
+// tell directions apart.
+func (p prompter) askPlatform(ctx context.Context, searcher transit.StopSearcher, prov transit.Provider, station transit.Stop) (transit.Stop, error) {
+	// A failed search only loses the offer, so its error is ignored.
+	stops, _ := searcher.SearchStops(ctx, station.ID)
+	if ctx.Err() != nil {
+		return transit.Stop{}, ctx.Err()
+	}
+	if len(stops) < 2 {
+		return station, nil
+	}
+	platforms := stops[1:min(len(stops), maxListed+1)]
+	fmt.Fprintln(p.out, "\nIts platforms, for one direction only:")
+	termout.Stops(p.out, platforms, true, sharedNameLines(ctx, prov, platforms))
+	stop, err := p.pickStop(ctx, "Platform [1-%d], or Enter for the whole station: ", platforms, len(platforms))
+	if err != nil || stop.ID == "" {
+		return station, err
+	}
+	return stop, nil
+}
+
+// pickStop asks for one of the first shown stops by number, or any of stops
+// by ID. Another answer that is no number gives no stop.
+func (p prompter) pickStop(ctx context.Context, prompt string, stops []transit.Stop, shown int) (transit.Stop, error) {
+	for {
+		answer, err := p.line(ctx, fmt.Sprintf(prompt, shown))
+		if err != nil {
+			return transit.Stop{}, err
+		}
+		n, isNumber := number(answer)
+		if isNumber && n >= 1 && n <= shown {
+			return stops[n-1], nil
 		}
 		if i := slices.IndexFunc(stops, func(s transit.Stop) bool { return s.ID == answer }); i >= 0 {
 			return stops[i], nil
 		}
+		if !isNumber {
+			return transit.Stop{}, nil
+		}
+		fmt.Fprintf(p.out, "Give a number from 1 to %d.\n", shown)
 	}
 }
 
@@ -229,11 +273,12 @@ func (p prompter) askStop(ctx context.Context, prov transit.Provider) (transit.S
 // a fetch finds them.
 func (p prompter) askLines(ctx context.Context, prov transit.Provider, stop string) ([]string, error) {
 	fmt.Fprintln(p.out)
+	var deps []transit.Departure
 	if prov != nil {
 		// A failed fetch only loses the hint, so its error is ignored.
-		deps, _ := prov.Departures(ctx, transit.Query{StopID: stop, Now: clock(), Window: config.DefaultWindow})
+		deps, _ = prov.Departures(ctx, transit.Query{StopID: stop, Now: clock(), Window: config.DefaultWindow})
 		if names := termout.LineNames(deps); len(names) > 0 {
-			fmt.Fprintf(p.out, "Lines here now: %s.\n", strings.Join(names, ", "))
+			fmt.Fprintf(p.out, "Lines in the next %d minutes: %s.\n", int(config.DefaultWindow.Minutes()), strings.Join(names, ", "))
 		}
 	}
 	answer, err := p.line(ctx, "Only some lines? Comma-separated, or Enter for all: ")
@@ -246,6 +291,7 @@ func (p prompter) askLines(ctx context.Context, prov transit.Provider, stop stri
 			lines = append(lines, l)
 		}
 	}
+	noteAbsentLines(p.out, lines, deps)
 	return lines, nil
 }
 
