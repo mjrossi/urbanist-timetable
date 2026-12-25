@@ -29,7 +29,7 @@ and *Urbanist Atlas*.
 
 The terminal tool, the clock and the library are in place, and since
 v0.7 `gtfsrt` shows timetabled departures and a system can be found by
-agency or city (`agencies search`, `config init`). The next work comes
+agency or city (`agencies`, `config add`). The next work comes
 from "Later", and a version is cut when there is a reason to; each
 release ships the image and binaries for Linux, macOS and Windows. A
 Homebrew tap and a mise or aqua registry entry wait until someone asks:

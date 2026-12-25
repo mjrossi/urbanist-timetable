@@ -21,17 +21,17 @@ body:
     id: agency
     attributes:
       label: Agency not found
-      description: If `agencies search` doesn't find it, the agency's name and city, and where it publishes its feeds, such as a Mobility Database or Transitland link.
+      description: If `agencies` doesn't find it, the agency's name and city, and where it publishes its feeds, such as a Mobility Database or Transitland link.
   - type: input
     id: system
     attributes:
       label: System ID
-      description: From `urbanist-timetable agencies search`, such as `bart`, `mdb-2929` or `f-eyc-cp`, or the `static_url` and `realtime_urls` you configured.
+      description: From `urbanist-timetable agencies`, such as `bart`, `mdb-2929` or `f-eyc-cp`, or the `static_url` and `realtime_urls` you configured.
   - type: input
     id: stop
     attributes:
       label: Stop ID
-      description: From `urbanist-timetable stops search SYSTEM WORDS`.
+      description: From `urbanist-timetable stops SYSTEM WORDS`.
   - type: textarea
     id: what
     attributes:

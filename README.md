@@ -37,7 +37,7 @@ screen instead, and a `grid` layout the next departure of up to four lines.
 
 > **Status:** early, and running on a real TC002. Any agency that
 > publishes a GTFS schedule works, with live predictions where it also
-> publishes GTFS-Realtime; `agencies search` finds it by name or city.
+> publishes GTFS-Realtime; `agencies` finds it by name or city.
 > Only the 52 × 16 TC002 is supported on the clock. What comes next is in
 > [`docs/PLAN.md`](./docs/PLAN.md).
 
@@ -56,14 +56,14 @@ archive has build provenance:
 `gh attestation verify ARCHIVE -R mjrossi/urbanist-timetable`. Then:
 
 ```bash
-urbanist-timetable agencies search mta              # find your agency's system
-urbanist-timetable stops search mta-subway times sq # find a stop ID in it
-urbanist-timetable departures mta-subway 127N       # its next departures
+urbanist-timetable agencies mta               # find your agency's system
+urbanist-timetable stops mta-subway times sq  # find a stop ID in it
+urbanist-timetable departures mta-subway 127N # its next departures
 urbanist-timetable departures mta-subway 127N --lines 1,2,3 --watch
 ```
 
 Systems that need no key work without a configuration file. For one that
-does, set its variables, which `systems show ID` names (such as
+does, set its variables, which `systems ID` names (such as
 `METRO_LISBOA_CLIENT_ID`), or add a block to
 `~/.config/urbanist-timetable/config.toml` as described under
 [Providers](#providers). Every result's ID works this way, verified or
@@ -77,11 +77,11 @@ urbanist-timetable departures --static https://example.org/gtfs.zip \
 Leave out `--realtime` for an agency that publishes only a schedule.
 
 To see the same stops without typing them each time, save them as boards.
-`urbanist-timetable config init` asks for an agency or city, lets you pick
-a system from the same search as `agencies search`, searches for your stop
+`urbanist-timetable config add` asks for an agency or city, lets you pick
+a system from the same search as `agencies`, searches for your stop
 and writes `~/.config/urbanist-timetable/config.toml`; after that,
 `departures` with no arguments shows every board, and `departures NAME` one
-of them. `config init --system mta-subway --stop 127N` does the same
+of them. `config add --system mta-subway --stop 127N` does the same
 without questions, and `--system` takes a search result's ID too. A board
 in the file looks like this:
 
@@ -98,8 +98,8 @@ stop = "127N"
 lines = ["1", "2", "3"]
 ```
 
-`config add` asks the same questions and adds another board to the end of
-the file, with a `[providers]` block only when the file has none for that
+Run `config add` again for another board. It goes at the end of the file,
+with a `[providers]` block only when the file has none for that
 system; the rest of the file, comments included, is left as it was. When
 the file sets a `[clock]`, it also asks for the board's
 [layout](docs/clock.md#layouts) there, and `--layout` sets it without asking.
@@ -130,8 +130,8 @@ out credentials, the query and the fragment.
 
 Tab completion of commands, systems and sources is available for bash, zsh
 and fish; `urbanist-timetable completion --help` shows how to turn it on.
-It also offers the systems and stop IDs that `agencies search` and
-`stops search` found, so `departures mta-subway <TAB>` lists the stops you
+It also offers the systems and stop IDs that `agencies` and
+`stops` found, so `departures mta-subway <TAB>` lists the stops you
 looked up there; they are kept in the cache directory.
 `urbanist-timetable config example` prints a configuration that explains
 every setting.
@@ -176,9 +176,9 @@ HTTP API directly, and it works next to whatever else pushes apps.
 predictions. Dimmed times come from the schedule, because the agency
 publishes no realtime feed for that trip or the feed is failing.
 
-**How do I find my agency and stop?** `agencies search` with the
-agency's name or city, then `stops search` with that system's ID and
-words from the stop's name. At a terminal, `config init` asks for both
+**How do I find my agency and stop?** `agencies` with the
+agency's name or city, then `stops` with that system's ID and
+words from the stop's name. At a terminal, `config add` asks for both
 and writes the configuration; elsewhere, pass `--system` and `--stop`.
 
 **My agency isn't found or gives no departures.** Open an
@@ -190,12 +190,11 @@ the issue form asks for what's needed to tell which.
 
 ```bash
 urbanist-timetable departures SOURCE STOP...    # next departures; see --help for filters
-urbanist-timetable stops search SOURCE WORDS    # find stop IDs
-urbanist-timetable agencies search WORDS        # find an agency's system by name or city
-urbanist-timetable systems show ID              # print a system's block for config.toml
+urbanist-timetable stops SOURCE WORDS           # find stop IDs
+urbanist-timetable agencies WORDS               # find an agency's system by name or city
+urbanist-timetable systems ID                   # print a system's block for config.toml
 urbanist-timetable systems                      # list the verified systems
-urbanist-timetable config init                  # write a configuration with one board
-urbanist-timetable config add                   # add another board to it
+urbanist-timetable config add                   # add a board to the configuration, creating it if needed
 urbanist-timetable config validate              # check the configuration
 urbanist-timetable config example               # print an example that explains every setting
 urbanist-timetable cache clear                  # delete cached GTFS schedules, the feed list and remembered searches
@@ -206,7 +205,7 @@ urbanist-timetable clock preview --json         # print only the payload
 urbanist-timetable completion SHELL             # tab completion for bash, zsh or fish
 ```
 
-SOURCE is a system ID, from `agencies search`, or a `[providers.NAME]`
+SOURCE is a system ID, from `agencies`, or a `[providers.NAME]`
 block in the configuration.
 
 Global flags: `--config` (`TIMETABLE_CONFIG`, default
@@ -234,7 +233,7 @@ keys and passwords can stay out of the file.
 
 An agency publishes the data; a system is one schedule with its realtime
 feeds, and an agency may run several (MTA runs the subway, LIRR and more);
-a stop belongs to one system. `agencies search` finds an agency's systems
+a stop belongs to one system. `agencies` finds an agency's systems
 by its name or city. These are verified: checked against their live feeds, with short
 IDs and any settings their feeds need:
 
@@ -275,7 +274,7 @@ lists a verified system, search shows the verified one.
 | `transitland` | Thousands of agencies through [Transitland](https://www.transit.land/), schedule and realtime merged | Free API key; requests count against a monthly quota | The agency's; Transitland's terms apply |
 | `demo` | Generated departures for testing the display | None | — |
 
-`agencies search` and `systems show ID` write this block for you from the
+`agencies` and `systems ID` write this block for you from the
 [Mobility Database](https://mobilitydatabase.org/) or Transitland. By
 hand:
 

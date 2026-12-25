@@ -20,7 +20,7 @@ body:
     attributes:
       label: Where
       options:
-        - Terminal (departures, stops search, agencies search, ...)
+        - Terminal (departures, stops, agencies, ...)
         - Clock (clock run or clock preview, in Docker)
         - Clock (clock run, outside Docker)
         - Go packages under pkg/

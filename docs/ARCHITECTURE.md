@@ -19,10 +19,10 @@ clock output (internal/clockout):
   Snapshot.Rows (transit.Filter ──▶ transit.Group) ──▶ render.TC002 ──▶ awtrix PushApp ──▶ clock
 
 departures command (cmd, departures.go), once or every --interval:
-  a source and stops: openSource: one [providers.NAME] block (config.LoadProvider), else a catalog system,
+  a source and stops: source.Opener.Open: one [providers.NAME] block (config.File.Provider), else a catalog system,
                       else a directory ID (internal/directory.Resolve), else a type
   no source: the config's [[boards]] (config.Load), building only the providers they use
-  for each board, each stop:  Provider.Departures ──▶ transit.Filter ──▶ termout (transit.Group) ──▶ stdout
+  fetch.All, for each board, each stop:  Provider.Departures ──▶ transit.Filter ──▶ termout (transit.Group) ──▶ stdout
 ```
 
 The `departures` command does not use the scheduler: it has no last-good
@@ -40,7 +40,7 @@ data. `Snapshot.Rows(now)` filters and groups them, and drops the
 predictions of a failing source, which are as old as its last good fetch.
 
 The program makes outgoing requests only: to transit APIs and to the clock.
-It listens on no ports. Besides the state file and the file `config init`
+It listens on no ports. Besides the state file and the file `config add`
 writes, it writes only to the cache directory (`--cache-dir`): GTFS
 schedules, the stop times read from them for configured stops, the
 Mobility Database's feed list, and Transitland lookups of directory IDs.
@@ -61,10 +61,14 @@ Mobility Database's feed list, and Transitland lookups of directory IDs.
 | `internal/termout` | departures and stop lists → aligned terminal text or JSON | `transit` |
 | `internal/fold` | lowercase, unaccented text for stop search and board names | none |
 | `internal/tomlout` | TOML values for generated files | none |
-| `internal/recent` | the systems and stops searches found, kept in the cache directory for shell completion | none |
-| `internal/directory` | systems beyond the catalog: searching the Mobility Database's feed list (cached a week) and Transitland's operators, and turning a result's ID into a provider block (Transitland lookups cached a week) | `fold`, `tomlout`, `catalog` |
-| `internal/clockout` | the clock `Output`: snapshot → TC002 app → push or expire; cleanup of removed boards | `scheduler`, `render`, `awtrix` |
-| `internal/config` | TOML decoding, `${NAME}` expansion, validation, reading one provider block (`LoadProvider`), expanding a block from elsewhere (`ExpandSettings`), monthly request estimates | `transit`, `catalog`, `render`, `awtrix` |
+| `internal/recent` | the systems and stops searches found, kept in the cache directory for shell completion | `atomicfile` |
+| `internal/directory` | systems from every directory: searching the catalog, the Mobility Database's feed list (cached a week) and Transitland's operators, and turning an ID into a system and its provider block (Transitland lookups cached a week) | `atomicfile`, `fold`, `tomlout`, `catalog` |
+| `internal/source` | opening providers by name: a configuration block, a system, or a type (`Opener`) | `transit`, `config`, `directory`, `catalog`, `providers` |
+| `internal/configedit` | adding a board to the configuration file as text, so comments stay | `transit`, `atomicfile`, `config`, `directory`, `fold`, `render`, `termout`, `tomlout` |
+| `internal/fetch` | one fetch of each board for the terminal, with fallbacks and warnings | `scheduler` (`Source`), `termout`, `transit` |
+| `internal/atomicfile` | replacing a file in one step | none |
+| `internal/clockout` | the clock `Output`: snapshot → TC002 app → push or expire; cleanup of removed boards | `atomicfile`, `scheduler`, `render`, `awtrix` |
+| `internal/config` | TOML decoding, `${NAME}` expansion, validation, the file as written (`File`), with one block expanded (`File.Provider`), expanding a block from elsewhere (`ExpandSettings`), monthly request estimates | `transit`, `catalog`, `render`, `awtrix` |
 | `cmd/urbanist-timetable` | CLI commands and wiring (`wire.go`) | everything |
 
 Rules, from [CLAUDE.md](../CLAUDE.md):
@@ -87,7 +91,7 @@ Rules, from [CLAUDE.md](../CLAUDE.md):
   push time, under a mutex.
 - Within a tick, a board refreshes its due sources at the same time, each
   touching only its own state.
-- `buildProviders` (`cmd/urbanist-timetable/wire.go`) builds each
+- `source.Opener.OpenBlocks` builds each
   `[providers.NAME]` block **once**. Boards that name the same block share
   the instance, and with it its caches. Providers must therefore be safe for
   concurrent use; `transittest.Run` calls them from several goroutines, and

@@ -60,7 +60,7 @@ release-check:
     goreleaser check
     goreleaser build --snapshot --clean --single-target
 
-# everything CI runs
+# lint, tests, the example importer and the example config; CI also runs release-check, the oldest Go and a Docker build
 [group('verify')]
 ci: lint test example
     go run ./cmd/urbanist-timetable --config config.example.toml config validate
