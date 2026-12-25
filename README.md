@@ -201,6 +201,7 @@ urbanist-timetable agencies WORDS               # find an agency's system by nam
 urbanist-timetable systems ID                   # print a system's block for config.toml
 urbanist-timetable systems                      # list the verified systems
 urbanist-timetable config add                   # add a board to the configuration, creating it if needed
+urbanist-timetable config show [BOARD]          # list the settings, their values and what they do
 urbanist-timetable config tidy                  # put it in order, and in the current format
 urbanist-timetable config validate              # check the configuration
 urbanist-timetable config example               # print an example that explains every setting
@@ -237,6 +238,10 @@ what the tool does not know, such as the feeds of an agency without a
 [verified system](#systems). `${NAME}` in the
 `[clock]` and `[providers.*]` settings is read from the environment, so
 keys and passwords can stay out of the file.
+
+`config show` lists the boards and the settings for the whole file, and
+`config show BOARD` every setting a board can take, each with its value or
+default and what it does.
 
 `config tidy` puts a file in order without changing what it means, and
 converts one written for v0.11 or earlier. It shows the difference and asks

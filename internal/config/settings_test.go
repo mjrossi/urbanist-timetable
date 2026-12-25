@@ -1,0 +1,232 @@
+package config_test
+
+import (
+	"cmp"
+	"fmt"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+
+	gocmp "github.com/google/go-cmp/cmp"
+	"github.com/google/go-cmp/cmp/cmpopts"
+
+	"github.com/mjrossi/urbanist-timetable/internal/config"
+)
+
+// tags lists the keys of the settings in a struct, with the tables that
+// hold them, and leaves out those that Settings does not describe.
+func tags(t reflect.Type, prefix string) []string {
+	var keys []string
+	for i := range t.NumField() {
+		f := t.Field(i)
+		if !f.IsExported() {
+			continue
+		}
+		if f.Anonymous {
+			continue
+		}
+		key := f.Tag.Get("toml")
+		typ := f.Type
+		if typ.Kind() == reflect.Pointer {
+			typ = typ.Elem()
+		}
+		switch {
+		case slices.Contains([]string{"providers", "boards", "stops", "name"}, key):
+		case typ.Kind() == reflect.Struct:
+			keys = append(keys, tags(typ, prefix+key+".")...)
+		default:
+			keys = append(keys, prefix+key)
+		}
+	}
+	return keys
+}
+
+func TestSettingsListEveryKey(t *testing.T) {
+	want := map[config.Scope][]string{
+		config.ScopeFile:  tags(reflect.TypeFor[config.Config](), ""),
+		config.ScopeBoard: tags(reflect.TypeFor[config.Board](), ""),
+		config.ScopeStop:  tags(reflect.TypeFor[config.Stop](), ""),
+	}
+	got := map[config.Scope][]string{}
+	for _, s := range config.Settings() {
+		got[s.Scope] = append(got[s.Scope], s.Key)
+		if s.Help == "" || strings.Contains(s.Help, "\n") {
+			t.Errorf("%s: help %q, want one line", s.Key, s.Help)
+		}
+	}
+	if diff := gocmp.Diff(want, got, cmpopts.SortSlices(cmp.Less[string])); diff != "" {
+		t.Errorf("settings (-tags +table):\n%s", diff)
+	}
+}
+
+// settingFile is a file with one setting written in it.
+func settingFile(s config.Setting, value string) string {
+	line := fmt.Sprintf("%s = %s\n", s.Key, value)
+	if s.Scope == config.ScopeFile {
+		return line + "[[boards]]\nname = \"a\"\nsystem = \"mbta\"\nstop = \"s\"\n"
+	}
+	return "[[boards]]\nname = \"a\"\nsystem = \"mbta\"\nstop = \"s\"\n" + line
+}
+
+// effect is what a file has the tool do, with every default filled in.
+func effect(t *testing.T, src string) config.Config {
+	t.Helper()
+	c, err := config.Parse([]byte(src), func(string) (string, bool) { return "", false })
+	if err != nil {
+		t.Fatalf("%v in\n%s", err, src)
+	}
+	c.LongWaits = cmp.Or(c.LongWaits, config.LongWaitsTime)
+	b := &c.Boards[0]
+	o := b.Clock.Render()
+	b.Clock.Layout, b.Clock.Group, b.Clock.MaxRows, b.Clock.Overflow = o.Layout, o.Group, o.MaxRows, o.Overflow
+	b.Clock.Font, b.Clock.EmptyText, b.Clock.NextText = o.Font, o.EmptyText, o.NextText
+	return *c
+}
+
+func TestSettingDefaults(t *testing.T) {
+	usual := effect(t, "[[boards]]\nname = \"a\"\nsystem = \"mbta\"\nstop = \"s\"\n")
+	for _, s := range config.Settings() {
+		if s.Default == "" {
+			continue
+		}
+		got := effect(t, settingFile(s, s.Default))
+		if diff := gocmp.Diff(usual, got, cmpopts.IgnoreUnexported(config.Config{}, config.Board{})); diff != "" {
+			t.Errorf("%s = %s is not the default (-default +set):\n%s", s.Key, s.Default, diff)
+		}
+	}
+}
+
+func TestSettingChoices(t *testing.T) {
+	for _, s := range config.Settings() {
+		for _, c := range s.Choices {
+			src := settingFile(s, `"`+c+`"`)
+			if c == "train" { // for this layout only
+				src += "clock.layout = \"rows\"\n"
+			}
+			effect(t, src)
+		}
+	}
+}
+
+func TestFileValue(t *testing.T) {
+	f := decode(t, `long_waits = "minutes"
+[clock]
+url = "http://${HOST}"
+[[boards]]
+name = "one"
+system = "mbta"
+stop = "place-harsq"
+lines = ["Red", "a\"b"]
+min_lead = "90s"
+window = "2h"
+per_row = 4
+keep_canceled = true
+fallback = { system = "x", stop = "y" }
+clock = { labels = { "Long Name" = "L" }, poll_interval = "1m30s" }
+[[boards]]
+name = "two"
+system = "mbta"
+[[boards.stops]]
+stop = "s1"
+[[boards.stops]]
+stop = "s2"
+min_lead = "0h5m"
+`)
+	const file, board = -1, -1
+	for _, tt := range []struct {
+		board, stop int
+		key, want   string
+	}{
+		{file, board, "long_waits", `"minutes"`},
+		{file, board, "clock.url", `"http://${HOST}"`},
+		{file, board, "show_timezone", ""},
+		{file, board, "boards", ""},
+		{0, board, "stop", `"place-harsq"`},
+		{0, board, "lines", `["Red", "a\"b"]`},
+		{0, board, "min_lead", `"90s"`},
+		{0, board, "window", `"120m"`},
+		{0, board, "per_row", `4`},
+		{0, board, "keep_canceled", `true`},
+		{0, board, "fallback.stop", `"y"`},
+		{0, board, "fallback.lines", ""},
+		{0, board, "clock.labels", `{ "Long Name" = "L" }`},
+		{0, board, "clock.poll_interval", `"90s"`},
+		{0, board, "clock.layout", ""},
+		{0, board, "clock.nothing", ""},
+		{1, board, "system", `"mbta"`},
+		{1, board, "fallback.stop", ""},
+		{1, 0, "system", ""},
+		{1, 0, "stop", `"s1"`},
+		{1, 1, "min_lead", `"5m"`},
+	} {
+		got, set := f.Value(tt.board, tt.stop, tt.key)
+		if got != tt.want || set != (tt.want != "") {
+			t.Errorf("Value(%d, %d, %q) = %q, %v; want %q", tt.board, tt.stop, tt.key, got, set, tt.want)
+		}
+	}
+}
+
+func TestFileTimezone(t *testing.T) {
+	f := decode(t, `clock.timezone = "Europe/Lisbon"
+[[boards]]
+name = "a"
+[[boards]]
+name = "b"
+clock.timezone = "Asia/Tokyo"
+`)
+	for board, want := range map[int]string{-1: "Europe/Lisbon", 0: "Europe/Lisbon", 1: "Asia/Tokyo"} {
+		if got := f.Timezone(board); got != want {
+			t.Errorf("Timezone(%d) = %q, want %q", board, got, want)
+		}
+	}
+	if got := decode(t, "[[boards]]\nname = \"a\"\n").Timezone(0); got != "" {
+		t.Errorf("without a setting: %q", got)
+	}
+}
+
+func TestFileUnused(t *testing.T) {
+	const src = `[clock]
+timezone = "UTC"
+%s
+[providers.metro]
+system = "metro-lisboa"
+[providers.plan]
+static_url = "https://city.example/gtfs.zip"
+[providers.spare]
+static_url = "https://town.example/gtfs.zip"
+[[boards]]
+name = "a"
+system = "metro-lisboa"
+stop = "BC"
+fallback = { system = "plan", stop = "1" }
+clock = { active_hours = "06:00-23:00", labels = { A = "B" } }
+[[boards]]
+name = "b"
+system = "mbta"
+[[boards.stops]]
+stop = "s1"
+`
+	for name, tt := range map[string]struct {
+		url  string
+		want []string
+	}{
+		"no address": {"", []string{"clock.timezone", "a: clock.active_hours", "a: clock.labels"}},
+		"an address": {`url = "http://clock.local"`, nil},
+	} {
+		clockOnly, sections := decode(t, fmt.Sprintf(src, tt.url)).Unused()
+		if diff := gocmp.Diff(tt.want, clockOnly); diff != "" {
+			t.Errorf("%s: clock settings (-want +got):\n%s", name, diff)
+		}
+		if diff := gocmp.Diff([]string{"spare"}, sections); diff != "" {
+			t.Errorf("%s: sections (-want +got):\n%s", name, diff)
+		}
+	}
+}
+
+func TestFileUnusedWithoutSections(t *testing.T) {
+	clockOnly, sections := decode(t, "[[boards]]\nname = \"a\"\nsystem = \"mbta\"\nstop = \"s\"\n").Unused()
+	if clockOnly != nil || sections != nil {
+		t.Errorf("Unused() = %q, %q", clockOnly, sections)
+	}
+}

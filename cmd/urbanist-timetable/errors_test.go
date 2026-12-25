@@ -237,6 +237,7 @@ func TestCompletion(t *testing.T) {
 		"after a board":     {[]string{"departures", "metro"}, nil, []string{"x1"}},
 		"board flag":        {[]string{"clock", "preview", "--board"}, []string{"metro"}, []string{"demo"}},
 		"config":            {[]string{"config"}, []string{"add:add a board to the configuration file, creating it when there is none"}, []string{"init"}},
+		"board to show":     {[]string{"config", "show"}, []string{"metro"}, []string{"demo"}},
 		"system flag":       {[]string{"config", "add", "--system"}, []string{"bart:BART", "mdb-2929:Some Agency"}, []string{"metro"}},
 		"stop flag":         {[]string{"config", "add", "--system", "bart", "--stop"}, []string{"MONT:Montgomery St"}, nil},
 	}

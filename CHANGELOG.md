@@ -31,6 +31,11 @@ version may break configuration.
   without changing what it means or losing a comment. It shows the difference
   and asks before saving, and keeps the old file as `config.toml.bak`;
   `--stdout` prints the result instead.
+- `config show` lists the boards and the settings for the whole file, and
+  `config show BOARD` every setting the board can take, with its value or
+  default and what it does. Passwords written in the file are hidden.
+- `config validate` notes settings for the clock in a file without a clock
+  address, and `[providers]` sections that no board uses.
 - A `[providers]` section with `static_url` or `realtime_urls` needs no
   `type`, and one named after a verified system needs no `system`.
 - `catalog.Identify` in the library: the system or provider type that a
