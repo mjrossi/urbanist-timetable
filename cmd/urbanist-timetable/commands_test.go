@@ -465,3 +465,26 @@ func TestPrintRowsShowsNextWhenEmpty(t *testing.T) {
 		})
 	}
 }
+
+func TestPreviewGoesOnPastAFailedBoard(t *testing.T) {
+	const down = `[providers.down]
+type = "gtfsrt"
+realtime_urls = ["http://127.0.0.1:1/feed.pb"]
+
+[[boards]]
+name = "broken"
+[[boards.stops]]
+provider = "down"
+stop = "x"
+`
+	for _, args := range [][]string{{"clock", "preview"}, {"clock", "preview", "--json"}} {
+		// Tables may come in any order, so the failing board can be first.
+		out, err := runCLI(t, down+demoConfig, args...)
+		if err == nil || !strings.Contains(err.Error(), "board broken: every source failed") {
+			t.Errorf("%q: err = %v, want the failed board named", args, err)
+		}
+		if !strings.Contains(out, `"lifetimeMs"`) {
+			t.Errorf("%q: the other board is missing:\n%s", args, out)
+		}
+	}
+}

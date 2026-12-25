@@ -30,8 +30,8 @@ const (
 
 // Config is the whole file.
 type Config struct {
-	// Timezone is the IANA name for quiet hours, and for active hours on
-	// boards that set none. Empty means the process's local zone (the TZ
+	// Timezone is the IANA name for quiet hours, and for active hours and
+	// the time of the next departure on boards that set none. Empty means the process's local zone (the TZ
 	// environment variable in Docker).
 	Timezone string `toml:"timezone"`
 	// QuietHours is when the service hides every board and starts no other
@@ -63,7 +63,8 @@ type Board struct {
 	// ActiveHours is when the board is polled and shown, not when the agency
 	// runs. Unset means all day.
 	ActiveHours DailyWindow `toml:"active_hours"`
-	// Timezone is the IANA name for active hours; empty uses the top-level
+	// Timezone is the IANA name for active hours and the time of the next
+	// departure on the clock; empty uses the top-level
 	// timezone.
 	Timezone string `toml:"timezone"`
 	PerRow   int    `toml:"per_row"`

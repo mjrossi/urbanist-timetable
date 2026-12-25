@@ -4,9 +4,10 @@
 # environment variable NAME, so secrets can stay out of the file. A missing
 # variable is an error.
 
-# IANA time zone for quiet_hours and active_hours. Empty uses the TZ
-# environment variable. A board's own `timezone` overrides it for that board's
-# active_hours; "Local" there means the TZ zone.
+# IANA time zone for quiet_hours, active_hours and the time in "Next 5:42" on
+# the clock. Empty uses the TZ environment variable. A board's own `timezone`
+# overrides it for that board, except for quiet_hours; "Local" there means the
+# TZ zone.
 timezone = "Europe/Lisbon"
 
 # How `departures` writes waits of an hour or more: "time", the default, gives
@@ -135,7 +136,7 @@ active_hours = "06:30-23:30"
 # Departure times to show (fewer if they do not fit).
 per_row = 3
 # Optional:
-# timezone = "Europe/Madrid"  # IANA zone for this board's active_hours
+# timezone = "Europe/Madrid"  # IANA zone for active_hours and "Next 5:42"
 # max_stale = "10m"   # reuse the last good data this long while a provider fails
 
 # How the board looks on the clock. Every setting is optional.
