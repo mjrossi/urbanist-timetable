@@ -7,6 +7,8 @@ version may break configuration.
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-25
+
 ### Breaking
 
 - The configuration format is shorter. This version still reads the old one,
@@ -61,7 +63,6 @@ version may break configuration.
   `type`, and one named after a verified system needs no `system`.
 - `catalog.Identify` in the library: the system or provider type that a
   provider block reads.
-
 - `show_timezone = true` in the configuration, `--show-timezone` or
   `TIMETABLE_SHOW_TIMEZONE=true` names the time zone beside the time in
   `departures` even when it is yours. Earlier versions refuse a file with
@@ -617,7 +618,8 @@ First release: live departures on an AWTRIX NG clock (Ulanzi TC002).
   Metropolitana, Lisbon Metro, NYC Subway and SF BART.
 - Commands: `run`, `preview`, `config validate`, `systems`, `stops search`.
 
-[Unreleased]: https://github.com/mjrossi/urbanist-timetable/compare/v0.11.0...HEAD
+[Unreleased]: https://github.com/mjrossi/urbanist-timetable/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/mjrossi/urbanist-timetable/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/mjrossi/urbanist-timetable/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/mjrossi/urbanist-timetable/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/mjrossi/urbanist-timetable/compare/v0.8.0...v0.9.0
