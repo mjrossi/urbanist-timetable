@@ -18,7 +18,7 @@ func configCommand() *cli.Command {
 	return &cli.Command{
 		Name:  "config",
 		Usage: "create, check or explain the configuration file",
-		Commands: []*cli.Command{addCommand(), {
+		Commands: []*cli.Command{addCommand(), tidyCommand(), {
 			// Its flags are not parsed, so any old call gets the explanation.
 			Name:            "init",
 			Hidden:          true,

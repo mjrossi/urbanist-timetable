@@ -389,6 +389,13 @@ func (p prompter) line(ctx context.Context, prompt string) (string, error) {
 	}
 }
 
+// confirm asks a yes-or-no question; anything but yes is no.
+func (p prompter) confirm(ctx context.Context, question string) (bool, error) {
+	s, err := p.line(ctx, question+" [y/N] ")
+	s = strings.ToLower(s)
+	return s == "y" || s == "yes", err
+}
+
 // required asks until the answer is not empty.
 func (p prompter) required(ctx context.Context, prompt string) (string, error) {
 	for {
