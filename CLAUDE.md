@@ -47,7 +47,7 @@ Part of the Urbanist family with *The Urbanist Lexicon* (mjrossi.com) and
 ## Layout
 
 - `cmd/urbanist-timetable/` — thin urfave/cli wrapper: `departures`,
-  `stops`, `systems`, `agencies`, `config add|show|tidy|example|validate`, `cache clear`,
+  `stops`, `systems`, `agencies`, `config add|show|remove|tidy|example|validate`, `cache clear`,
   `clock run`, `clock preview`, `completion`. No business logic.
 - `pkg/transit/` — the importable core: model, `Provider`, `Filter`,
   `Group`.
@@ -74,8 +74,8 @@ Part of the Urbanist family with *The Urbanist Lexicon* (mjrossi.com) and
   Mobility Database and Transitland, and their provider blocks.
 - `internal/source/` — opening the provider a name refers to: a config
   block, a system or a provider type.
-- `internal/configedit/` — changing the configuration file: adding a board,
-  tidying. Only `document.go` imports `go-toml/v2/unstable`.
+- `internal/configedit/` — changing the configuration file: adding or
+  removing a board, tidying. Only `document.go` imports `go-toml/v2/unstable`.
 - `internal/linediff/` — the lines that differ between two texts.
 - `internal/fetch/` — one fetch of a board's departures for the terminal,
   with fallbacks.

@@ -251,6 +251,18 @@ func (f *File) Unused() (clockOnly, sections []string) {
 	return clockOnly, sections
 }
 
+// Without returns a copy of the file without a board, by its index, and
+// without the named [providers] sections.
+func (f *File) Without(board int, sections ...string) *File {
+	out := *f
+	out.cfg.Boards = slices.Delete(slices.Clone(f.cfg.Boards), board, board+1)
+	out.cfg.Providers = maps.Clone(f.cfg.Providers)
+	for _, name := range sections {
+		delete(out.cfg.Providers, name)
+	}
+	return &out
+}
+
 // markUsed puts the sections that system may read in used.
 func (f *File) markUsed(used map[string]bool, system string) {
 	name, err := findSection(maps.Clone(f.cfg.Providers), system)

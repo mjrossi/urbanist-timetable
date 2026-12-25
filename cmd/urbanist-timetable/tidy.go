@@ -38,19 +38,15 @@ func tidyCommand() *cli.Command {
 
 func tidyConfig(ctx context.Context, c *cli.Command) error {
 	path := c.String("config")
-	b, err := os.ReadFile(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return &noConfigError{path: path, err: err}
-	}
+	old, err := readText(path)
 	if err != nil {
-		return fmt.Errorf("config tidy: %w", err)
+		return err
 	}
-	old := string(b)
 	src, err := configedit.Tidy(old)
 	if err != nil {
 		return fmt.Errorf("%s cannot be tidied: %w", path, err)
 	}
-	file, err := config.Decode(b)
+	file, err := config.Decode([]byte(old))
 	if err != nil {
 		return err
 	}
@@ -67,22 +63,20 @@ func tidyConfig(ctx context.Context, c *cli.Command) error {
 		fmt.Fprintf(w, "%s is already tidy.\n", path)
 		return nil
 	}
-	if !c.Bool("yes") && (!isTerminal(c.Root().Reader) || !isTerminal(c.Root().ErrWriter)) {
-		return newUsageError(c, "saving asks first, which needs a terminal: use --yes to save without asking, or --stdout to print the result")
+	if !c.Bool("yes") && !canAsk(c) {
+		return errCannotAsk(c)
 	}
 	bak := path + ".bak"
 	if _, err := os.Lstat(bak); err == nil {
 		return fmt.Errorf("%s already exists, and would be replaced: move it first", bak)
 	}
 
-	for l := range strings.Lines(linediff.Lines(configedit.Mask(old), configedit.Mask(src))) {
-		fmt.Fprintln(w, termout.Clean(strings.TrimSuffix(l, "\n")))
-	}
+	showChange(w, old, src)
 	if file.Old() {
 		fmt.Fprintln(w, newFormat)
 	}
 	if !c.Bool("yes") {
-		p := prompter{in: bufio.NewReader(c.Root().Reader), out: c.Root().ErrWriter}
+		p := newPrompter(c)
 		if ok, err := p.confirm(ctx, "Save this to "+path+"?"); err != nil || !ok {
 			return err
 		}
@@ -92,6 +86,35 @@ func tidyConfig(ctx context.Context, c *cli.Command) error {
 	}
 	fmt.Fprintf(w, "Saved %s; the old file is %s.\n", path, bak)
 	return nil
+}
+
+// readText reads the configuration file for a command that changes it.
+func readText(path string) (string, error) {
+	b, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", &noConfigError{path: path, err: err}
+	}
+	return string(b), err
+}
+
+// showChange prints how src differs from old, with secrets hidden.
+func showChange(w io.Writer, old, src string) {
+	for l := range strings.Lines(linediff.Lines(configedit.Mask(old), configedit.Mask(src))) {
+		fmt.Fprintln(w, termout.Clean(strings.TrimSuffix(l, "\n")))
+	}
+}
+
+// canAsk reports whether there is a terminal to ask questions at.
+func canAsk(c *cli.Command) bool {
+	return isTerminal(c.Root().Reader) && isTerminal(c.Root().ErrWriter)
+}
+
+func errCannotAsk(c *cli.Command) error {
+	return newUsageError(c, "saving asks first, which needs a terminal: use --yes to save without asking, or --stdout to print the result")
+}
+
+func newPrompter(c *cli.Command) prompter {
+	return prompter{in: bufio.NewReader(c.Root().Reader), out: c.Root().ErrWriter}
 }
 
 // notSavedError reports a file that could not be written.

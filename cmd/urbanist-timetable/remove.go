@@ -1,0 +1,107 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"slices"
+	"strings"
+
+	"github.com/urfave/cli/v3"
+
+	"github.com/mjrossi/urbanist-timetable/internal/config"
+	"github.com/mjrossi/urbanist-timetable/internal/configedit"
+	"github.com/mjrossi/urbanist-timetable/internal/termout"
+)
+
+func removeCommand() *cli.Command {
+	return &cli.Command{
+		Name:      "remove",
+		Usage:     "take a board out of the configuration file",
+		ArgsUsage: "BOARD",
+		Description: "Shows what goes and asks before saving. Comments directly above the board,\n" +
+			"and those within it, go too. If no other board uses its [providers] section,\n" +
+			"asks whether to remove that as well; --yes and --stdout keep it.",
+		Flags: []cli.Flag{
+			&cli.BoolFlag{Name: "yes", Usage: "save without asking"},
+			&cli.BoolFlag{Name: "stdout", Usage: "print the file without the board instead of saving it"},
+		},
+		ShellComplete: completeFirst(completeBoards),
+		Action: func(ctx context.Context, c *cli.Command) error {
+			if c.Args().Len() != 1 {
+				return newUsageError(c, "give the name of a board to remove")
+			}
+			path, name := c.String("config"), c.Args().First()
+			old, err := readText(path)
+			if err != nil {
+				return err
+			}
+			// A mistake in the file is no reason to stop: the board may have it.
+			file, _ := config.Decode([]byte(old))
+			if names := file.BoardNames(); !slices.Contains(names, name) {
+				return newUsageError(c, "no board named %q in %s%s", name, path, didYouMean(name, names))
+			}
+			if c.Bool("stdout") {
+				src, unused, err := configedit.RemoveBoard(old, name, false)
+				if err != nil {
+					return err
+				}
+				noteUnused(c.Root().ErrWriter, unused)
+				_, err = io.WriteString(c.Root().Writer, src)
+				return err
+			}
+			if !c.Bool("yes") && !canAsk(c) {
+				return errCannotAsk(c)
+			}
+			return removeBoard(ctx, newPrompter(c), c.Root().Writer, path, old, name, c.Bool("yes"))
+		},
+	}
+}
+
+// removeBoard removes a board from the file at path, which holds old. With
+// yes it asks nothing.
+func removeBoard(ctx context.Context, p prompter, w io.Writer, path, old, name string, yes bool) error {
+	src, unused, err := configedit.RemoveBoard(old, name, false)
+	if err != nil {
+		return err
+	}
+	showChange(w, old, src)
+	if !yes {
+		if ok, err := p.confirm(ctx, "Remove this from "+path+"?"); err != nil || !ok {
+			return err
+		}
+		// Without a result, the section is written in a way that only a
+		// person can remove.
+		if all, _, err := configedit.RemoveBoard(old, name, true); err == nil && len(unused) > 0 {
+			fmt.Fprintln(w)
+			showChange(w, src, all)
+			ok, err := p.confirm(ctx, "No other board uses "+sectionNames(unused)+". Remove this too?")
+			if err != nil {
+				return err
+			}
+			if ok {
+				src, unused = all, nil
+			}
+		}
+	}
+	if err := configedit.Replace(path, old, src); err != nil {
+		return &notSavedError{path, err}
+	}
+	fmt.Fprintf(w, "Removed board %s from %s.\n", termout.Clean(name), path)
+	noteUnused(w, unused)
+	return nil
+}
+
+func noteUnused(w io.Writer, sections []string) {
+	switch len(sections) {
+	case 0:
+	case 1:
+		fmt.Fprintf(w, "No board uses %s any more; it stays in the file.\n", sectionNames(sections))
+	default:
+		fmt.Fprintf(w, "No board uses %s any more; they stay in the file.\n", sectionNames(sections))
+	}
+}
+
+func sectionNames(names []string) string {
+	return termout.Clean("[providers." + strings.Join(names, "] or [providers.") + "]")
+}

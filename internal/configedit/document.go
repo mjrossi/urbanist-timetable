@@ -157,6 +157,45 @@ func insertProvider(src, text string) (string, error) {
 	return joinBlank(joinBlank(src[:at], text, eol), strings.TrimLeft(src[at:], "\r\n"), eol), nil
 }
 
+// cutSections returns src without the sections that match, and their
+// comments.
+func cutSections(src string, match func(section) bool) (string, error) {
+	sections, err := parseSections(src)
+	if err != nil {
+		return "", err
+	}
+	for i, s := range slices.Backward(sections) {
+		if s.header == "" || !match(s) {
+			continue
+		}
+		end := s.end
+		if i+1 < len(sections) {
+			end = min(end, sections[i+1].start)
+		}
+		src = cutLines(src, s.start, end)
+	}
+	return src, nil
+}
+
+// cutLines returns src without the lines from start to stop, and without the
+// blank lines that this would leave twice or at the end.
+func cutLines(src string, start, stop int) string {
+	before, after := src[:start], strings.TrimPrefix(src[stop:], "\n")
+	eol := lineEnd(src)
+	switch {
+	case strings.TrimSpace(after) == "":
+		for strings.HasSuffix(before, eol+eol) {
+			before = strings.TrimSuffix(before, eol)
+		}
+		return before
+	case before == "" || strings.HasSuffix(before, eol+eol):
+		for strings.HasPrefix(after, eol) {
+			after = strings.TrimPrefix(after, eol)
+		}
+	}
+	return before + after
+}
+
 // lineEnd is how src ends its lines.
 func lineEnd(src string) string {
 	if strings.Contains(src, "\r\n") {

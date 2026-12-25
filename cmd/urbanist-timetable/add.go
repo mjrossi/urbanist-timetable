@@ -177,7 +177,7 @@ func printKeySource(w io.Writer, sys directory.System) {
 // clock.
 func askAnswers(ctx context.Context, c *cli.Command, existing *config.File) (configedit.Board, error) {
 	dir := newDirectory(c)
-	if c.IsSet("system") || c.IsSet("stop") || givesFeeds(c) || !isTerminal(c.Root().Reader) || !isTerminal(c.Root().ErrWriter) {
+	if c.IsSet("system") || c.IsSet("stop") || givesFeeds(c) || !canAsk(c) {
 		return answersFromFlags(ctx, c, dir, existing)
 	}
 	given, err := givenAnswers(c, existing.BoardNames())

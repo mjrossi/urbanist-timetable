@@ -11,7 +11,7 @@ const around = 2
 // before those only in b, with the lines around them. A line with "..."
 // stands for unchanged lines in between. It returns "" when nothing differs.
 func Lines(a, b string) string {
-	lines := compare(split(a), split(b))
+	lines := alignParagraphs(compare(split(a), split(b)))
 	show := make([]bool, len(lines))
 	for i, l := range lines {
 		if l.mark == ' ' {
@@ -73,6 +73,34 @@ func compare(a, b []string) []line {
 		}
 	}
 	return out
+}
+
+// alignParagraphs moves each run of removed or added lines up to the start of
+// a paragraph, where the lines it passes are the same as its last ones.
+// Otherwise the header of the next section can look like part of a change.
+func alignParagraphs(lines []line) []line {
+	for start := 0; start < len(lines); start++ {
+		mark := lines[start].mark
+		if mark == ' ' {
+			continue
+		}
+		end := start
+		for end < len(lines) && lines[end].mark == mark {
+			end++
+		}
+		up := 0
+		for up < start && lines[start-up-1].mark == ' ' && lines[start-up-1].text == lines[end-up-1].text {
+			up++
+			if start == up || lines[start-up-1].text == "" {
+				for i := range up {
+					lines[start-i-1].mark, lines[end-i-1].mark = mark, ' '
+				}
+				break
+			}
+		}
+		start = end - 1
+	}
+	return lines
 }
 
 func split(s string) []string {
