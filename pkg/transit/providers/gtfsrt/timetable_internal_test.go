@@ -852,3 +852,47 @@ B1,Mall Street,0,GONE
 		}
 	}
 }
+
+func TestStopTimezone(t *testing.T) {
+	own := map[string]string{"stops.txt": `stop_id,stop_name,location_type,parent_station,stop_timezone
+S,Border,1,,Europe/Madrid
+S1,Border,0,S,Europe/Paris
+S2,Border,0,S,
+B2,Border,4,S2,
+Q,Quay,1,,
+Q1,Quay,0,Q,Europe/Paris
+L,Here,0,,Local
+,Blank,0,,Asia/Tokyo
+P,Azores,0,,Atlantic/Azores
+X,Typo,0,,Nowhere/Town
+T,Market,0,,
+`}
+	tests := map[string]struct {
+		files map[string]string
+		stop  string
+		want  string
+	}{
+		"agency's":                       {own, "T", "Europe/Lisbon"},
+		"stop's own":                     {own, "P", "Atlantic/Azores"},
+		"station's":                      {own, "S2", "Europe/Madrid"},
+		"station's over its platform's":  {own, "S1", "Europe/Madrid"},
+		"station's, for a boarding area": {own, "B2", "Europe/Madrid"},
+		"agency's over a platform's":     {own, "Q1", "Europe/Lisbon"},
+		"the reader's is no zone":        {own, "L", "Europe/Lisbon"},
+		"agency in the reader's zone":    {map[string]string{"agency.txt": "agency_id,agency_timezone\nA,Local\n"}, "T", ""},
+		"invalid name":                   {own, "X", "Europe/Lisbon"},
+		"stop not in the schedule":       {own, "NOPE", "Europe/Lisbon"},
+		"schedule without an agency.txt": {map[string]string{"agency.txt": ""}, "T", ""},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			got := ""
+			if loc, ok := newTown(t, townWith(tt.files)).provider(t, false).StopTimezone(t.Context(), tt.stop, at(2026, 3, 27, 8, 0)); ok {
+				got = loc.String()
+			}
+			if got != tt.want {
+				t.Errorf("zone %q, want %q", got, tt.want)
+			}
+		})
+	}
+}

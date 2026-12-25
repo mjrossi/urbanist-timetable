@@ -80,6 +80,13 @@ type StopNamer interface {
 	StopName(ctx context.Context, id string, now time.Time) (name string, ok bool)
 }
 
+// StopTimezoner is implemented by providers that know the time zone a
+// stop's timetable is read in, so a display can show times as the stop's
+// own signs do. ok is false when the zone is unknown or could not be loaded.
+type StopTimezoner interface {
+	StopTimezone(ctx context.Context, id string, now time.Time) (loc *time.Location, ok bool)
+}
+
 // StopLiner is implemented by providers that can tell which lines serve
 // each of a list of stops and where they go from there, so stops that share
 // a name can be told apart. It can cost a scan of the schedule or a request

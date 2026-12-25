@@ -27,9 +27,13 @@ type Board struct {
 	// comma-separated list of them, including fallbacks that answered.
 	Source string
 	// Title names the stops, or gives their IDs.
-	Title  string
-	At     time.Time
-	Window time.Duration
+	Title string
+	// At is when the board was fetched. Every time is shown in its zone.
+	At time.Time
+	// ShowZone names that zone beside the time, for a reader whose own
+	// clock may differ.
+	ShowZone bool
+	Window   time.Duration
 	// Departures are already filtered.
 	Departures []transit.Departure
 	// Partial is set when part of the data could not be loaded.
@@ -51,24 +55,31 @@ type Options struct {
 	Color bool
 	// PerRow caps departures per row and Limit caps rows; zero means no cap.
 	PerRow, Limit int
+	// MinutesOnly keeps waits of an hour or more in minutes, instead of
+	// giving the time of departure.
+	MinutesOnly bool
 }
 
 // Text writes b as a title line, then one row per line and destination,
-// soonest first, with minutes until each departure.
+// soonest first, with minutes until each departure, or its time when it is
+// an hour or more away.
 func Text(w io.Writer, b Board, o Options) error {
 	title := Clean(b.Title)
 	clock := b.At.Format("15:04")
+	if b.ShowZone {
+		clock = b.At.Format("15:04 MST")
+	}
 	rows := transit.Group(b.Departures, o.Limit, o.PerRow)
 	if len(rows) == 0 {
 		next := ""
 		if !b.Next.IsZero() {
-			next = "; next at " + b.Next.In(b.At.Location()).Format("15:04")
+			next = "; next at " + nextText(b.Next, b.At)
 		}
 		_, err := fmt.Fprintf(w, "%s  %s\nNo departures in the next %s%s\n%s", title, clock, windowText(b.Window), next, footer(b))
 		return err
 	}
 
-	t := newTextTable(rows, b.At)
+	t := newTextTable(rows, b.At, o.MinutesOnly)
 
 	var sb strings.Builder
 	lines := make([]string, len(t.cells))
@@ -86,7 +97,7 @@ func Text(w io.Writer, b Board, o Options) error {
 			if j > 0 {
 				row.WriteByte(' ')
 			}
-			row.WriteString(strings.Repeat(" ", t.minW-len(m)) + m)
+			row.WriteString(strings.Repeat(" ", t.minW[j]-len(m)) + m)
 		}
 		lines[i] = strings.TrimRight(row.String(), " ")
 		rowW = max(rowW, visibleWidth(lines[i]))
@@ -110,8 +121,10 @@ func Text(w io.Writer, b Board, o Options) error {
 // textTable is the text of a board's rows, with the column widths and the
 // legend entries they need.
 type textTable struct {
-	cells                  []textCells
-	lineW, headW, minW     int
+	cells        []textCells
+	lineW, headW int
+	// minW is the width of each column of waits.
+	minW                   []int
 	scheduleOnly, canceled bool
 }
 
@@ -120,7 +133,7 @@ type textCells struct {
 	mins           []string
 }
 
-func newTextTable(rows []transit.Row, at time.Time) textTable {
+func newTextTable(rows []transit.Row, at time.Time, minutesOnly bool) textTable {
 	var t textTable
 	// A line and headsign served in two directions, such as a loop, would
 	// print as two identical rows without the direction.
@@ -134,8 +147,9 @@ func newTextTable(rows []transit.Row, at time.Time) textTable {
 		if r.Direction != "" && ways[route{r.Line.ID, r.Headsign}] > 1 {
 			c.headsign = strings.TrimSpace(c.headsign + " (" + Clean(r.Direction) + ")")
 		}
-		for _, d := range r.Departures {
-			m := strconv.Itoa(d.MinutesUntil(at))
+		day := date(at)
+		for i, d := range r.Departures {
+			m := waitText(d, at, &day, minutesOnly)
 			switch {
 			case d.Status == transit.StatusCanceled:
 				m += "x"
@@ -145,13 +159,57 @@ func newTextTable(rows []transit.Row, at time.Time) textTable {
 				t.scheduleOnly = true
 			}
 			c.mins = append(c.mins, m)
-			t.minW = max(t.minW, len(m))
+			if i == len(t.minW) {
+				t.minW = append(t.minW, 0)
+			}
+			t.minW[i] = max(t.minW[i], len(m))
 		}
 		t.lineW = max(t.lineW, width(c.line))
 		t.headW = max(t.headW, width(c.headsign))
 		t.cells = append(t.cells, c)
 	}
 	return t
+}
+
+// waitText is the wait for d: in minutes, or from an hour on as its time.
+// day is the date the row has reached; a time on another date names its day
+// and moves day on, so that a row reads "23:30 Sat 08:05 08:35".
+func waitText(d transit.Departure, at time.Time, day *time.Time, minutesOnly bool) string {
+	t := d.Time().In(at.Location())
+	m := d.MinutesUntil(at)
+	// Where clocks go back in between, a time can read as a shorter wait.
+	_, before := at.Zone()
+	_, after := t.Zone()
+	if minutesOnly || m < 60 || m+(after-before)/60 < 60 {
+		return strconv.Itoa(m)
+	}
+	if date(t).Equal(*day) {
+		return t.Format("15:04")
+	}
+	*day = date(t)
+	if day.Sub(date(at)) < 7*24*time.Hour {
+		return t.Format("Mon 15:04")
+	}
+	return t.Format("Jan 2 15:04")
+}
+
+// nextText is next's time, with its day unless that is at's.
+func nextText(next, at time.Time) string {
+	next = next.In(at.Location())
+	clock := next.Format("15:04")
+	switch date(next).Sub(date(at)) {
+	case 0:
+		return clock
+	case 24 * time.Hour:
+		return clock + " tomorrow"
+	}
+	return clock + " on " + next.Format("Monday")
+}
+
+// date is t's calendar date as a time in UTC, where every day has 24 hours.
+func date(t time.Time) time.Time {
+	y, m, d := t.Date()
+	return time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
 }
 
 // colored draws name on color with a readable foreground, or returns it
@@ -416,18 +474,24 @@ func encode(w io.Writer, v any) error {
 func jsonFor(b Board) jsonBoard {
 	deps := slices.Clone(b.Departures)
 	transit.SortByTime(deps)
-	out := jsonBoard{Board: b.Name, Source: b.Source, At: b.At, Partial: b.Partial, Fallbacks: b.Fallbacks, Departures: []jsonDeparture{}, Next: b.Next}
+	loc := b.At.Location()
+	out := jsonBoard{Board: b.Name, Source: b.Source, At: b.At, Partial: b.Partial, Fallbacks: b.Fallbacks, Departures: []jsonDeparture{}, Next: b.Next.In(loc)}
 	for _, p := range problems(b.Problems) {
 		out.Problems = append(out.Problems, jsonProblem{Title: p.Title, Status: p.Status, Detail: p.Detail, Instance: p.Instance, Requested: p.Requested, Hint: p.Hint, Retryable: p.Retryable})
 	}
 	for _, d := range deps {
+		predicted := d.Predicted
+		if predicted != nil {
+			t := predicted.In(loc)
+			predicted = &t
+		}
 		out.Departures = append(out.Departures, jsonDeparture{
 			Stop:      d.StopID,
 			Line:      jsonLine{ID: d.Line.ID, Name: cmp.Or(d.Line.ShortName, d.Line.ID), Color: d.Line.Color, Mode: string(d.Line.Mode)},
 			Headsign:  d.Headsign,
 			Direction: d.Direction,
-			Scheduled: d.Scheduled,
-			Predicted: d.Predicted,
+			Scheduled: d.Scheduled.In(loc),
+			Predicted: predicted,
 			Status:    string(d.Status),
 			Minutes:   d.MinutesUntil(b.At),
 		})

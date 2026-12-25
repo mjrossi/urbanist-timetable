@@ -387,3 +387,122 @@ func TestStopsHeadsignsAfterLineName(t *testing.T) {
 		t.Errorf("got\n%s\nwant\n%s", b.String(), want)
 	}
 }
+
+func TestLongWaits(t *testing.T) {
+	late := dep(one, "Van Cortlandt Park-242 St", 102, false)
+	canceled := dep(one, "Van Cortlandt Park-242 St", 120, true)
+	canceled.Status = transit.StatusCanceled
+	b := board(dep(one, "Van Cortlandt Park-242 St", 59, true), dep(two, "Wakefield-241 St", 60, true), late, canceled, dep(two, "Wakefield-241 St", 24*60, true))
+	b.ShowZone = true
+	tests := map[string]struct {
+		opts termout.Options
+		want string
+	}{
+		"time": {termout.Options{}, `Times Sq-42 St                              22:31 EST
+1  Van Cortlandt Park-242 St     59 Thu 00:13* 00:31x
+2  Wakefield-241 St           23:31  Thu 22:31
+* = schedule only
+x = canceled
+`},
+		"minutes": {termout.Options{MinutesOnly: true}, `Times Sq-42 St                   22:31 EST
+1  Van Cortlandt Park-242 St  59 102* 120x
+2  Wakefield-241 St           60 1440
+* = schedule only
+x = canceled
+`},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			var out bytes.Buffer
+			if err := termout.Text(&out, b, tt.opts); err != nil {
+				t.Fatal(err)
+			}
+			if diff := cmp.Diff(tt.want, out.String()); diff != "" {
+				t.Errorf("(-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// A clock time must not read as a shorter wait than it is.
+func TestLongWaitsAcrossClockChanges(t *testing.T) {
+	tests := map[string]struct {
+		zone, at string
+		wait     time.Duration
+		want     string
+	}{
+		"in the repeated hour": {"America/New_York", "2026-11-01T01:30:00-04:00", 75 * time.Minute, "75"},
+		"after it":             {"America/New_York", "2026-11-01T01:30:00-04:00", 3 * time.Hour, "03:30"},
+		"a day of 23 hours":    {"America/New_York", "2026-03-07T23:00:00-05:00", 23*time.Hour + 30*time.Minute, "Sun 23:30"},
+		"a week or more":       {"Asia/Kolkata", "2026-11-25T08:00:00+05:30", 8 * 24 * time.Hour, "Dec 3 08:00"},
+		"midnight that is not": {"America/Santiago", "2026-09-05T23:30:00-04:00", 90 * time.Minute, "Sun 02:00"},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			loc, err := time.LoadLocation(tt.zone)
+			if err != nil {
+				t.Fatal(err)
+			}
+			now, err := time.Parse(time.RFC3339, tt.at)
+			if err != nil {
+				t.Fatal(err)
+			}
+			b := board(dep(one, "A", 0, false))
+			b.At = now.In(loc)
+			b.Departures[0].Scheduled = now.Add(tt.wait)
+			var out bytes.Buffer
+			if err := termout.Text(&out, b, termout.Options{}); err != nil || !strings.Contains(out.String(), "A  "+tt.want+"*") {
+				t.Errorf("err %v, want %s in:\n%s", err, tt.want, out.String())
+			}
+		})
+	}
+}
+
+// In Santiago, 2026-09-06 begins at 01:00.
+func TestTomorrowWithoutAMidnight(t *testing.T) {
+	loc, err := time.LoadLocation("America/Santiago")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := termout.Board{At: time.Date(2026, 9, 5, 0, 30, 0, 0, loc), Next: time.Date(2026, 9, 6, 1, 0, 0, 0, loc)}
+	var out bytes.Buffer
+	if err := termout.Text(&out, b, termout.Options{}); err != nil || !strings.Contains(out.String(), "next at 01:00 tomorrow") {
+		t.Errorf("err %v, text:\n%s", err, out.String())
+	}
+}
+
+// Departures can come in another zone than the board's.
+func TestTimesAreInTheBoardsZone(t *testing.T) {
+	lisbon, err := time.LoadLocation("Europe/Lisbon")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The night summer time begins: 01:00 becomes 02:00.
+	b := board(dep(one, "A", 0, true))
+	b.At = time.Date(2026, 3, 28, 23, 50, 0, 0, lisbon)
+	d := &b.Departures[0]
+	d.Scheduled = b.At.Add(70 * time.Minute).UTC()
+	d.Predicted = &d.Scheduled
+	var out bytes.Buffer
+	if err := termout.Text(&out, b, termout.Options{}); err != nil || !strings.Contains(out.String(), "A  Sun 02:00") {
+		t.Errorf("err %v, text:\n%s", err, out.String())
+	}
+	out.Reset()
+	if err := termout.JSON(&out, b); err != nil || strings.Count(out.String(), `"2026-03-29T02:00:00+01:00"`) != 2 {
+		t.Errorf("err %v, JSON:\n%s", err, out.String())
+	}
+	out.Reset()
+	if err := termout.JSON(&out, withNext(b, b.At.Add(70*time.Minute).UTC())); err != nil || !strings.Contains(out.String(), `"next": "2026-03-29T02:00:00+01:00"`) {
+		t.Errorf("err %v, JSON:\n%s", err, out.String())
+	}
+	for next, want := range map[time.Time]string{
+		b.At.Add(5 * time.Minute).UTC(): "next at 23:55\n",
+		b.At.Add(7 * time.Hour).UTC():   "next at 07:50 tomorrow\n",
+		b.At.Add(24 * time.Hour).UTC():  "next at 00:50 on Monday\n",
+	} {
+		out.Reset()
+		if err := termout.Text(&out, withNext(termout.Board{At: b.At}, next), termout.Options{}); err != nil || !strings.Contains(out.String(), want) {
+			t.Errorf("err %v, want %q in:\n%s", err, want, out.String())
+		}
+	}
+}

@@ -107,6 +107,8 @@ delays or cancellations.
 - Vehicles up to 30 minutes late are shown, except that until a stop's first
   answer with a timetabled departure, at startup or after 12 hours without
   one, those already past their scheduled time are missed.
+- In the terminal, times are the stop's own only where Transitland names its
+  time zone. Otherwise they are yours, with your zone named.
 - Destinations are blank where the agency publishes none, as with Carris, and
   on some trips added in realtime, as with the MBTA's. Those rows are listed
   after the others, so the `departure` layout shows one only when no named

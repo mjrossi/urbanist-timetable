@@ -114,6 +114,14 @@ that no command has used for a week is deleted;
 scripts; its shape may change before 1.0. Times marked `*` are from the
 schedule, without a live prediction.
 
+Times are the stop's own: `Harvard  11:49 EST` names the zone when it differs
+from yours. When a board's stops are in different zones, or a stop's zone is
+unknown, times are yours instead, with your zone named. Waits of an hour or
+more show the time of departure, such as `13:04`, and the first one on
+another day names it, such as `Sat 08:05`. For minutes
+instead, set `long_waits = "minutes"` at the top of the configuration, or
+`TIMETABLE_LONG_WAITS=minutes`, or pass `--long-waits minutes`.
+
 When a server refuses or fails a request, the board still shows what it
 could, and says why below it:
 
@@ -222,7 +230,7 @@ which can take a while on a first run, are logged at `info`; at `debug`,
 ## Configuration
 
 See [`config.example.toml`](./config.example.toml). In short: an
-optional `timezone` and `quiet_hours`, one `[clock]`, one
+optional `timezone`, `quiet_hours` and `long_waits`, one `[clock]`, one
 `[providers.NAME]` block per data source, and one `[[boards]]` entry per
 app on the clock, each with one or more stops and optional
 `active_hours`. A board's `[boards.clock]` table holds how it looks on

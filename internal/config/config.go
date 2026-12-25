@@ -36,10 +36,12 @@ type Config struct {
 	Timezone string `toml:"timezone"`
 	// QuietHours is when the service hides every board and starts no other
 	// requests; see Quiet.
-	QuietHours DailyWindow               `toml:"quiet_hours"`
-	Clock      Clock                     `toml:"clock"`
-	Providers  map[string]map[string]any `toml:"providers"`
-	Boards     []Board                   `toml:"boards"`
+	QuietHours DailyWindow `toml:"quiet_hours"`
+	// LongWaits is for the terminal; the clock's layouts have their own way.
+	LongWaits LongWaits                 `toml:"long_waits"`
+	Clock     Clock                     `toml:"clock"`
+	Providers map[string]map[string]any `toml:"providers"`
+	Boards    []Board                   `toml:"boards"`
 
 	location *time.Location
 }
@@ -325,6 +327,9 @@ func (c *Config) validate() error {
 	}
 	if err := c.QuietHours.Validate(); err != nil {
 		errs = append(errs, fmt.Errorf("quiet_hours: %w", err))
+	}
+	if err := c.LongWaits.Validate(); err != nil {
+		errs = append(errs, fmt.Errorf("long_waits: %w", err))
 	}
 	for name, raw := range c.Providers {
 		if _, _, err := catalog.Resolve(name, raw); err != nil {

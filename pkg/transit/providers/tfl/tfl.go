@@ -521,3 +521,9 @@ func (p *Provider) get(ctx context.Context, path string, params url.Values, v an
 	}
 	return nil
 }
+
+// StopTimezone implements transit.StopTimezoner: every stop is in London.
+func (p *Provider) StopTimezone(context.Context, string, time.Time) (*time.Location, bool) {
+	loc, err := time.LoadLocation("Europe/London")
+	return loc, err == nil
+}

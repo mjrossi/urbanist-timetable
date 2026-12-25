@@ -1111,3 +1111,24 @@ func TestStopLinesLateAtNight(t *testing.T) {
 		t.Errorf("StopLines at 23:30 = %v, want the 07:00 trip's line", got)
 	}
 }
+
+func TestStopTimezoneFromDepartures(t *testing.T) {
+	p := newProvider(t, newServer(t), transitland.Config{Feed: feed})
+	var zoner transit.StopTimezoner = p
+	// HC's answer names no zone.
+	for stop, want := range map[string]string{"QUIET": "America/Chicago", "HC": ""} {
+		if _, ok := zoner.StopTimezone(t.Context(), stop, now); ok {
+			t.Errorf("%s: a zone before any fetch; it would cost a request", stop)
+		}
+		if _, err := p.Departures(t.Context(), query(stop, time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		got := ""
+		if loc, ok := zoner.StopTimezone(t.Context(), stop, now); ok {
+			got = loc.String()
+		}
+		if got != want {
+			t.Errorf("%s: zone %q, want %q", stop, got, want)
+		}
+	}
+}

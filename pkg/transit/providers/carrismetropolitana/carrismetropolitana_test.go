@@ -321,3 +321,10 @@ func TestNewRejectsBadURL(t *testing.T) {
 		}
 	}
 }
+
+func TestStopTimezone(t *testing.T) {
+	var zoner transit.StopTimezoner = newProvider(t, newServer(t))
+	if loc, ok := zoner.StopTimezone(t.Context(), "any", recorded); !ok || loc.String() != "Europe/Lisbon" {
+		t.Errorf("StopTimezone = %v, %v", loc, ok)
+	}
+}
