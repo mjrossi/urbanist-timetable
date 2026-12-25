@@ -57,7 +57,7 @@ Search for your system by agency or city:
 
 ```bash
 urbanist-timetable agencies lisbon
-urbanist-timetable systems mdb-2929      # prints a block to paste into config.toml
+urbanist-timetable systems mdb-2929      # what it is, and what to paste into config.toml
 ```
 
 The search covers the verified systems (`urbanist-timetable systems`),
@@ -76,7 +76,7 @@ urbanist-timetable stops mta-subway times sq
 urbanist-timetable stops mta-subway 127      # its platforms, one per direction
 ```
 
-The first argument is a system ID or a `[providers.NAME]` block in
+The first argument is a system ID or a `[providers.NAME]` section in
 `config.toml`. Where several stops share a name, such as one per
 direction or platform, each is listed with the lines that leave from it
 and where they go, such as `7X to 34 St-Hudson Yards or Flushing-Main St`.
@@ -84,14 +84,9 @@ and where they go, such as `7X to 34 St-Hudson Yards or Flushing-Main St`.
 ### 4. Add a board
 
 ```toml
-[providers.nyc]
-system = "mta-subway"
-
 [[boards]]
 name = "uptown"
-
-[[boards.stops]]
-provider = "nyc"
+system = "mta-subway"
 stop = "127N"        # Times Sq-42 St, northbound
 lines = ["1"]
 
@@ -102,8 +97,8 @@ lines = ["1"]
 Pick a [layout](#layouts) for the board, and delete the demo boards and
 providers you do not use. [`config.example.toml`](../config.example.toml)
 documents every setting. With the binary installed,
-`urbanist-timetable --config config.toml config add` adds the provider and
-board for you, and asks for the board's layout. The alias mounts the file
+`urbanist-timetable --config config.toml config add` adds the board
+for you, with a `[providers]` section if it needs one, and asks for the board's layout. The alias mounts the file
 read-only, so through Docker print the new file with `--stdout` and replace
 it yourself:
 
@@ -161,9 +156,23 @@ environment, so keys and passwords can stay out of `config.toml`. Pass
 them with `-e NAME=...` or Compose's `environment:`. A variable that is
 referenced but not set is a configuration error.
 
+### Updating from v0.11 or earlier
+
+The configuration format changed after v0.11. This version still reads the
+old one, with a warning in the logs; the next will not. Update the container
+first, then convert the file with the new image:
+
+```bash
+urbanist-timetable config tidy --stdout > config.new && mv config.new config.toml
+docker restart urbanist-timetable
+```
+
+`urbanist-timetable` is the alias from [step 1](#1-create-the-config). Keep a
+copy of the old file if you may go back: v0.11 cannot read the new format.
+
 ## Layouts
 
-A board's `layout`, in its `[boards.clock]` table, decides what fits on
+A board's `layout`, in its `[boards.clock]` section, decides what fits on
 the 52 × 16 display:
 
 | Layout | Shows | Suits |
@@ -191,9 +200,7 @@ departures, so pin it to one with the stop's `lines` and `headsigns` (or
 ```toml
 [[boards]]
 name = "baixa-azul"
-
-[[boards.stops]]
-provider = "metro"
+system = "metro-lisboa"
 stop = "BC"
 lines = ["Azul"]
 headsigns = ["Santa Apolónia"]
@@ -242,27 +249,23 @@ direction. Two settings help. At Russell Square, on the Piccadilly line,
 this shows one row each way, named after the next train:
 
 ```toml
-[[boards.stops]]
-provider = "tfl"
+[[boards]]
+name = "russell-sq"
+system = "tfl"
 stop = "940GZZLURSQ"
-
-[boards.clock]
-layout = "rows"
-group = "direction"
+clock = { layout = "rows", group = "direction" }
 ```
 
 Or keep one platform with the stop's `directions` and list its next
 trains, like the sign on the platform:
 
 ```toml
-[[boards.stops]]
-provider = "tfl"
+[[boards]]
+name = "russell-sq"
+system = "tfl"
 stop = "940GZZLURSQ"
 directions = ["Westbound"]
-
-[boards.clock]
-layout = "rows"
-group = "train"
+clock = { layout = "rows", group = "train" }
 ```
 
 What a provider calls each direction is in
@@ -300,7 +303,8 @@ chooses another.
 
 ### Other settings
 
-All optional, in `[boards.clock]`:
+All optional, in `[boards.clock]`, or for a few, on one line of the board:
+`clock = { layout = "rows", max_rows = 1 }`.
 
 | Setting | Default | Meaning |
 |---|---|---|
@@ -308,6 +312,10 @@ All optional, in `[boards.clock]`:
 | `max_rows` | `2` | Rows in the `rows` layout: 1 or 2 |
 | `group` | `destination` | What a row stands for: `destination`, `direction`, or `train` (`rows` only); see [Busy stops](#busy-stops) |
 | `overflow` | `scroll` | `scroll` or `clip` for names too wide for their space |
+| `poll_interval` | `60s` | How often to fetch and push; at least `15s` |
+| `active_hours` | all day | When the board is shown; see [When boards are shown](#when-boards-are-shown) |
+| `timezone` | the `[clock]` one | Time zone for `active_hours` and "Next 5:42" |
+| `max_stale` | `10m` | How long the last good data is reused while a provider fails |
 | `lifetime` | 3 × `poll_interval` | How long the clock keeps the app without a fresh push |
 | `duration` | the clock's setting | Time on screen per rotation, such as `"10s"` |
 | `font` | `small` | Font for the whole board |
@@ -323,15 +331,15 @@ The design rules behind the layouts are in [rendering.md](./rendering.md).
 Two settings take a daily window such as `"06:30-23:30"`, which may run past
 midnight:
 
-- A board's `active_hours` are the hours you want to see it, such as your
+- A board's `active_hours`, in its `[boards.clock]`, are the hours you want to see it, such as your
   commute. They are not the agency's service hours.
-- The top-level `quiet_hours` are a night mode for the whole service. They
+- `quiet_hours`, in `[clock]`, are a night mode for the whole service. They
   hide every board, whatever its `active_hours`, and always follow the
-  top-level `timezone`.
+  `timezone` in `[clock]`.
 
 Without `timezone`, the `TZ` environment variable applies, which in the
-image is UTC unless you set it. A board's own `timezone` overrides the
-top-level one, for boards from another city; `"Local"` there means the `TZ`
+image is UTC unless you set it. A board's own `timezone` overrides
+that one, for boards from another city; `"Local"` there means the `TZ`
 zone. The same zone is used for the time in "Next 5:42".
 
 A hidden board is not polled, and the clock skips it. When quiet hours
@@ -356,25 +364,16 @@ A stop can name a second source to show while its own is down, such as
 the agency's schedule for a stop whose live times come from its own API:
 
 ```toml
-[providers.metro]
-system = "metro-lisboa"
-client_id = "${METRO_LISBOA_CLIENT_ID}"
-client_secret = "${METRO_LISBOA_CLIENT_SECRET}"
-
 # Metro de Lisboa's GTFS schedule, as `systems tld-716` prints it
 [providers.metro-schedule]
-type = "gtfsrt"
 static_url = "https://www.metrolisboa.pt/google_transit/googleTransit.zip"
 
-[[boards.stops]]
-provider = "metro"
+[[boards]]
+name = "baixa"
+system = "metro-lisboa"
 stop = "BC"
 lines = ["Azul"]
-
-[boards.stops.fallback]
-provider = "metro-schedule"
-stop = "BC"
-lines = ["Az"]
+fallback = { system = "metro-schedule", stop = "BC", lines = ["Az"] }
 ```
 
 The fallback is fetched only while the stop's own source has no good data
@@ -447,7 +446,7 @@ that address, and that the clock runs AWTRIX NG 1.2.2 or later.
 **Nothing appears on the clock.** Look for `board hidden` in the logs; its
 `reason` says why. A board outside its `active_hours`, or any board during
 `quiet_hours`, is hidden on purpose. The image runs in UTC unless you set
-`timezone` or `TZ`, so a window like `"07:00-09:00"` may be hours off, and
+`timezone` in `[clock]`, or `TZ`, so a window like `"07:00-09:00"` may be hours off, and
 so may the time in "Next 5:42". A
 board with `no usable data; board not updated` in the logs has neither
 fresh nor recent departures: run `departures` for its stop to see the error.

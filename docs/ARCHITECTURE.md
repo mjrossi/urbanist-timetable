@@ -7,7 +7,7 @@ model is in [SECURITY.md](../SECURITY.md).
 ## Data flow
 
 ```
-config.toml ──▶ internal/config ──▶ cmd (wire.go): one provider per block, one runner per board
+config.toml ──▶ internal/config ──▶ cmd (wire.go): one provider per system, one runner per board
 
 each tick, per board (internal/scheduler.Runner):
   in quiet_hours or outside active_hours ──▶ Output.Withdraw (once)
@@ -21,13 +21,12 @@ clock output (internal/clockout):
 departures command (cmd, departures.go), once or every --interval:
   a source and stops: source.Opener.Open: one [providers.NAME] block (config.File.Provider), else a catalog system,
                       else a directory ID (internal/directory.Resolve), else a type
-  no source: the config's [[boards]] (config.Load), building only the providers they use
+  no source: the config's [[boards]] (config.File.Config), building only the providers they use
   fetch.All, for each board, each stop:  Provider.Departures ──▶ transit.Filter ──▶ termout (transit.Group) ──▶ stdout
 ```
 
 The `departures` command does not use the scheduler: it has no last-good
-cache and no backoff, and it ignores a board's `active_hours` and clock
-settings. A stop that fails is a warning while another stop on the board
+cache and no backoff, and it ignores a board's clock settings. A stop that fails is a warning while another stop on the board
 answers, and a board that fails is a warning while another board answers;
 the command fails only when everything does. Boards need no `[clock]`;
 the clock commands check for one with `Config.RequireClock`.
@@ -54,7 +53,7 @@ Mobility Database's feed list, and Transitland lookups of directory IDs.
 | `pkg/transit/transittest` | the provider contract suite | `transit` |
 | `pkg/transit/providers/<name>` | one data source each | `transit`, `registry` |
 | `pkg/transit/providers` | the built-in registry, and `Open` | every provider, `catalog` |
-| `pkg/transit/catalog` | embedded system entries (`systems/*.toml`), and resolving a provider block (`Resolve`, `Options`) | none |
+| `pkg/transit/catalog` | embedded system entries (`systems/*.toml`), and what a provider block reads (`Identify`, `Resolve`, `Options`) | none |
 | `pkg/awtrix` | typed AWTRIX NG HTTP client and payload types | none |
 | `internal/render` | departure rows → TC002 `awtrix.Layout` | `transit`, `awtrix` |
 | `internal/scheduler` | polling, backoff, last-good cache, active and quiet hours, `Snapshot`, the `Output` interface | `transit` |
@@ -64,11 +63,12 @@ Mobility Database's feed list, and Transitland lookups of directory IDs.
 | `internal/recent` | the systems and stops searches found, kept in the cache directory for shell completion | `atomicfile` |
 | `internal/directory` | systems from every directory: searching the catalog, the Mobility Database's feed list (cached a week) and Transitland's operators, and turning an ID into a system and its provider block (Transitland lookups cached a week) | `atomicfile`, `fold`, `tomlout`, `catalog` |
 | `internal/source` | opening providers by name: a configuration block, a system, or a type (`Opener`) | `transit`, `config`, `directory`, `catalog`, `providers` |
-| `internal/configedit` | adding a board to the configuration file as text, so comments stay | `transit`, `atomicfile`, `config`, `directory`, `fold`, `render`, `termout`, `tomlout` |
+| `internal/configedit` | changing the configuration file as text, so comments stay: adding a board, converting and ordering the file (`Tidy`), comparing what two files mean (`SameMeaning`), and hiding secrets in one for showing (`Mask`) | `transit`, `catalog`, `atomicfile`, `config`, `directory`, `fold`, `render`, `termout`, `tomlout` |
 | `internal/fetch` | one fetch of each board for the terminal, with fallbacks and warnings, and checking the stops of a new board (`CheckStops`) | `scheduler` (`Source`), `termout`, `transit` |
 | `internal/atomicfile` | replacing a file in one step | none |
+| `internal/linediff` | the lines that differ between two texts | none |
 | `internal/clockout` | the clock `Output`: snapshot → TC002 app → push or expire; cleanup of removed boards | `atomicfile`, `scheduler`, `render`, `awtrix` |
-| `internal/config` | TOML decoding, `${NAME}` expansion, validation, the file as written (`File`), with one block expanded (`File.Provider`), expanding a block from elsewhere (`ExpandSettings`), monthly request estimates | `transit`, `catalog`, `render`, `awtrix` |
+| `internal/config` | TOML decoding, `${NAME}` expansion, validation, the file as written (`File`), with one block expanded (`File.Provider`), expanding a block from elsewhere (`ExpandSettings`), finding the provider each stop's `system` means (`systems.go`), the format before v0.12 (`legacy.go`), monthly request estimates | `transit`, `catalog`, `render`, `awtrix` |
 | `cmd/urbanist-timetable` | CLI commands and wiring (`wire.go`) | everything |
 
 Rules, from [CLAUDE.md](../CLAUDE.md):
@@ -92,7 +92,7 @@ Rules, from [CLAUDE.md](../CLAUDE.md):
 - Within a tick, a board refreshes its due sources at the same time, each
   touching only its own state.
 - `source.Opener.OpenBlocks` builds each
-  `[providers.NAME]` block **once**. Boards that name the same block share
+  provider **once**. Boards that name the same system share
   the instance, and with it its caches. Providers must therefore be safe for
   concurrent use; `transittest.Run` calls them from several goroutines, and
   CI runs tests with `-race`.
@@ -148,10 +148,10 @@ Rules, from [CLAUDE.md](../CLAUDE.md):
 - Providers compute windows from `Query.Now`, never the wall clock, so tests
   are reproducible. A provider's own `clock` field is used only where no
   query exists: stop search and OAuth token expiry.
-- A runner takes `now` in the board's location (`timezone`, else the
-  top-level `timezone`, else `TZ`). The location only affects
+- A runner takes `now` in the board's location (its `clock.timezone`, else
+  `timezone` in `[clock]`, else `TZ`). The location only affects
   `active_hours` and how "Next 5:42" is written; departures are absolute times. `quiet_hours` always follow
-  the top-level `timezone` (`config.Config.Quiet`).
+  the `timezone` in `[clock]` (`config.Config.Quiet`).
 - Minutes are computed from absolute times at render time, so cached data
   stays accurate between fetches.
 
@@ -200,19 +200,27 @@ between reading and writing would be lost.
 
 ## Configuration shape
 
-`timezone` and `quiet_hours` apply to the whole service, and `long_waits` and
-`show_timezone` to the terminal only. The terminal shows times in the stops' zone, which providers
-give through `transit.StopTimezoner`, not in `timezone`.
-A `[[boards]]` entry holds what the board is: its name, stops and filters,
-polling, `window`, `active_hours`, `timezone`, `max_stale` and `per_row`.
-Settings that only mean something on the clock (layout, labels, font,
-overflow, lifetime, duration) go in its `[boards.clock]` table
-(`config.BoardClock`). `BoardClock.Render` turns them into `render.Options`, and
+What only the clock uses is under `clock`: `[clock]` holds its address,
+`timezone` and `quiet_hours`, and a board's `clock` (`config.BoardClock`) when
+it is polled and shown (`poll_interval`, `active_hours`, `timezone`,
+`max_stale`) and how it looks. `long_waits` and `show_timezone` are for the
+terminal only, which shows times in the stops' zone, as providers give it
+through `transit.StopTimezoner`, not in `timezone`.
+A `[[boards]]` entry holds what the board is: its name, `window`, `per_row`
+and stops. A board with one stop has its settings directly (`config.Board`
+embeds a `Stop`); loading moves them into `Board.Stops`, so nothing past
+`internal/config` sees the difference. `BoardClock.Render` turns them into `render.Options`, and
 `render.Options.Validate` owns their allowed values.
 
 ## Provider resolution
 
-A `[providers.NAME]` block becomes a provider in `catalog.Resolve`, and
+While loading, `Config.resolveSystems` points each stop at a block: the one its
+`system` names, else the one for that verified system under another name, else
+a new one for the verified system, with `${NAME}` references for its keys.
+Several blocks for one system, none with its name, is an error. A directory ID
+is not looked up here, so the clock can start while a directory is down.
+
+A block becomes a provider in `catalog.Resolve`, and
 `providers.Open` resolves and builds one in a single call:
 
 1. `system = "ID"`: the catalog entry's provider and options, overlaid with
@@ -220,7 +228,8 @@ A `[providers.NAME]` block becomes a provider in `catalog.Resolve`, and
    For a bare system ID on the command line, the entry's required and
    optional options are read from the environment as `<ID>_<OPTION>`.
 2. Otherwise `type = "..."` names the provider.
-3. Otherwise NAME is the provider type.
+3. Otherwise a block with `static_url` or `realtime_urls` is `gtfsrt`.
+4. Otherwise NAME is the catalog system, or else the provider type.
 
 The options are decoded strictly (`catalog.Options.Decode`), so a
 mistyped key is an error that names the key but not its value.

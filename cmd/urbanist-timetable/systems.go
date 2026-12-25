@@ -10,8 +10,10 @@ import (
 
 	"github.com/urfave/cli/v3"
 
+	"github.com/mjrossi/urbanist-timetable/internal/configedit"
 	"github.com/mjrossi/urbanist-timetable/internal/directory"
 	"github.com/mjrossi/urbanist-timetable/internal/termout"
+	"github.com/mjrossi/urbanist-timetable/internal/tomlout"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit/catalog"
 )
 
@@ -68,9 +70,8 @@ func envList(label string, s catalog.System, options []string) string {
 	if len(options) == 0 {
 		return ""
 	}
-	vars := make([]string, len(options))
-	for i, k := range options {
-		vars[i] = s.EnvName(k)
+	vars := envNames(s, options)
+	for i := range vars {
 		if os.Getenv(vars[i]) != "" {
 			vars[i] += " (set)"
 		}
@@ -84,22 +85,20 @@ func showSystem(ctx context.Context, c *cli.Command, id string) error {
 	if err != nil {
 		return err
 	}
-	text, err := block.TOML(id)
-	if err != nil {
-		return err
-	}
 	w := c.Root().Writer
-	s, verified := catalog.Get(id)
-	if verified {
+	if s, ok := catalog.Get(id); ok {
 		describeVerified(w, s)
+		name := configedit.BoardName(s.ID+"-"+s.SampleStop, nil)
+		fmt.Fprintf(w, "\n[[boards]]\nname = %s\nsystem = %s\nstop = %s\n", tomlout.String(name), tomlout.String(s.ID), tomlout.String(s.SampleStop))
 	} else {
+		text, err := block.TOML(id)
+		if err != nil {
+			return err
+		}
 		describeListed(w, sys, block, dir.LargeSchedule(ctx, sys))
+		fmt.Fprintf(w, "\n%s", text)
 	}
-	fmt.Fprintf(w, "\n%s", text)
 	fmt.Fprintf(w, "\n# Find stop IDs: urbanist-timetable stops %s <words...>\n", id)
-	if verified {
-		fmt.Fprintf(w, "# Example stop: %s\n", s.SampleStop)
-	}
 	return nil
 }
 
@@ -111,6 +110,20 @@ func describeVerified(w io.Writer, s catalog.System) {
 	for line := range strings.SplitSeq(strings.TrimSpace(s.Notes), "\n") {
 		fmt.Fprintf(w, "# %s\n", line)
 	}
+	if vars := envNames(s, s.RequiredOptions); len(vars) > 0 {
+		fmt.Fprintf(w, "# Set %s in the environment.\n", strings.Join(vars, " and "))
+	}
+	if vars := envNames(s, s.OptionalOptions); len(vars) > 0 {
+		fmt.Fprintf(w, "# Optional: %s in the environment.\n", strings.Join(vars, " and "))
+	}
+}
+
+func envNames(s catalog.System, options []string) []string {
+	vars := make([]string, len(options))
+	for i, k := range options {
+		vars[i] = s.EnvName(k)
+	}
+	return vars
 }
 
 // describeListed prints what a directory says about sys, as comments.
