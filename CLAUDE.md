@@ -21,7 +21,7 @@ Part of the Urbanist family with *The Urbanist Lexicon* (mjrossi.com) and
 ## Architecture rules
 
 - **Agency → system → stop.** An agency publishes the data; a system is
-  one schedule with its realtime feeds, one provider block; a stop belongs
+  one schedule with its realtime feeds, one provider; a stop belongs
   to one system. Catalog IDs are `<agency>` or `<agency>-<system>`;
   directory IDs (`mdb-53`, `f-9q9-bart`) work wherever a catalog ID does.
 - **Agencies are data, adapters are code.** Most agencies are served by
@@ -34,7 +34,7 @@ Part of the Urbanist family with *The Urbanist Lexicon* (mjrossi.com) and
   their `testdata/`, or hand-written ones where the source's terms restrict
   redistribution. Tests never call live APIs.
 - **Providers are safe for concurrent use.** Boards naming the same
-  provider block share one instance across goroutines.
+  system share one instance across goroutines.
 - **Filtering happens in the core** (`transit.Filter`), not in providers.
 - **Providers take `Query.Now`**, never the wall clock, so results are
   reproducible.
@@ -47,7 +47,7 @@ Part of the Urbanist family with *The Urbanist Lexicon* (mjrossi.com) and
 ## Layout
 
 - `cmd/urbanist-timetable/` — thin urfave/cli wrapper: `departures`,
-  `stops`, `systems`, `agencies`, `config add|example|validate`, `cache clear`,
+  `stops`, `systems`, `agencies`, `config add|tidy|example|validate`, `cache clear`,
   `clock run`, `clock preview`, `completion`. No business logic.
 - `pkg/transit/` — the importable core: model, `Provider`, `Filter`,
   `Group`.
@@ -61,7 +61,8 @@ Part of the Urbanist family with *The Urbanist Lexicon* (mjrossi.com) and
 - `pkg/transit/internal/upstream/` — what providers share for reading
   upstream APIs: a cache for loaded data, URL checks, HTTP redirects.
 - `pkg/awtrix/` — typed AWTRIX NG HTTP client.
-- `internal/config/` — TOML loading and validation.
+- `internal/config/` — TOML loading and validation. `legacy.go` reads the
+  format before v0.12.
 - `internal/render/` — departure rows to TC002 layouts.
 - `internal/termout/` — departures and stop lists to terminal text and
   JSON.
@@ -73,7 +74,9 @@ Part of the Urbanist family with *The Urbanist Lexicon* (mjrossi.com) and
   Mobility Database and Transitland, and their provider blocks.
 - `internal/source/` — opening the provider a name refers to: a config
   block, a system or a provider type.
-- `internal/configedit/` — adding a board to the configuration file.
+- `internal/configedit/` — changing the configuration file: adding a board,
+  tidying. Only `document.go` imports `go-toml/v2/unstable`.
+- `internal/linediff/` — the lines that differ between two texts.
 - `internal/fetch/` — one fetch of a board's departures for the terminal,
   with fallbacks.
 - `internal/atomicfile/` — replacing a file in one step.

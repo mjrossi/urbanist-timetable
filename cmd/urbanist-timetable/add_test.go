@@ -65,6 +65,11 @@ func readFile(t *testing.T, path string) string {
 	return string(b)
 }
 
+func loadFile(t *testing.T, path string) (*config.Config, error) {
+	t.Helper()
+	return config.Parse([]byte(readFile(t, path)), os.LookupEnv)
+}
+
 func TestConfigAdd(t *testing.T) {
 	type stop struct{ Board, Provider, Stop, Layout string }
 	tests := []struct {
@@ -127,7 +132,7 @@ func TestConfigAdd(t *testing.T) {
 			var stops []stop
 			for _, b := range cfg.Boards {
 				for _, s := range b.Stops {
-					stops = append(stops, stop{b.Name, s.Provider, s.Stop, string(b.Clock.Layout)})
+					stops = append(stops, stop{b.Name, s.System, s.ID, string(b.Clock.Layout)})
 				}
 			}
 			if diff := cmp.Diff(tt.stops, stops); diff != "" {
@@ -177,7 +182,7 @@ func TestConfigAddLeavesTheFileAlone(t *testing.T) {
 func TestConfigAddToAFileThatCannotTakeABoard(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.toml")
 	// Valid, but [[boards]] cannot follow boards written as an array.
-	const src = "boards = [{ name = \"a\", stops = [{ provider = \"bart\", stop = \"EMBR\" }] }]\n\n[providers.bart]\nsystem = \"bart\"\n"
+	const src = "boards = [{ name = \"a\", stops = [{ system = \"bart\", stop = \"EMBR\" }] }]\n\n[providers.bart]\nsystem = \"bart\"\n"
 	if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -209,11 +214,11 @@ func TestConfigAddCreatesTheFile(t *testing.T) {
 	if want := "Saved " + path + ".\nTry: urbanist-timetable departures\n"; out != want {
 		t.Errorf("output %q, want %q", out, want)
 	}
-	cfg, err := config.Load(path)
+	cfg, err := loadFile(t, path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(cfg.Boards) != 1 || cfg.Boards[0].Name != "bart-embr" || cfg.Boards[0].Stops[0].Stop != "EMBR" || cfg.Boards[0].Stops[0].Lines[0] != "Red-S" {
+	if len(cfg.Boards) != 1 || cfg.Boards[0].Name != "bart-embr" || cfg.Boards[0].Stops[0].ID != "EMBR" || cfg.Boards[0].Stops[0].Lines[0] != "Red-S" {
 		t.Errorf("boards %+v", cfg.Boards)
 	}
 	if fi, err := os.Stat(path); err != nil || fi.Mode().Perm() != 0o600 {
@@ -228,7 +233,7 @@ func TestConfigAddCreatesTheFile(t *testing.T) {
 	if _, err := run("--system", "bart", "--stop", "MONT", "--name", "work"); err != nil {
 		t.Fatal(err)
 	}
-	if cfg, err := config.Load(path); err != nil || len(cfg.Boards) != 2 || cfg.Boards[1].Name != "work" || len(cfg.Providers) != 1 {
+	if cfg, err := loadFile(t, path); err != nil || len(cfg.Boards) != 2 || cfg.Boards[1].Name != "work" || len(cfg.Providers) != 1 {
 		t.Errorf("after a second add: %+v, %v", cfg, err)
 	}
 
@@ -277,13 +282,13 @@ func TestConfigAddFromADirectorySystem(t *testing.T) {
 		t.Fatal(err)
 	}
 	src := string(b)
-	for _, want := range []string{"# From the Mobility Database (mdb-54).", "[providers.caltrain]\ntype = \"gtfsrt\"", "api_key=${CALTRAIN_API_KEY}", "provider = \"caltrain\"", "name = \"caltrain-70011\""} {
+	for _, want := range []string{"# From the Mobility Database (mdb-54).", "[providers.caltrain]\ntype = \"gtfsrt\"", "api_key=${CALTRAIN_API_KEY}", "system = \"caltrain\"", "name = \"caltrain-70011\""} {
 		if !strings.Contains(src, want) {
 			t.Errorf("config lacks %q:\n%s", want, src)
 		}
 	}
 	t.Setenv("CALTRAIN_API_KEY", "k")
-	if _, err := config.Load(path); err != nil {
+	if _, err := loadFile(t, path); err != nil {
 		t.Errorf("written config does not load: %v", err)
 	}
 }
@@ -311,7 +316,7 @@ func TestConfigAddToAnEmptyFile(t *testing.T) {
 	if out, err := runAdd(t, path, "--system", "bart", "--stop", "MONT"); err != nil || !strings.HasPrefix(out, "Added board bart-mont") {
 		t.Errorf("out %q, err %v", out, err)
 	}
-	if _, err := config.Load(path); err != nil {
+	if _, err := loadFile(t, path); err != nil {
 		t.Error(err)
 	}
 }
@@ -471,7 +476,7 @@ func TestConfigAddWithoutAnAnswer(t *testing.T) {
 	if err != nil || !strings.Contains(errOut.String(), "warning: could not check stop EMBR") {
 		t.Errorf("err %v, stderr %q", err, errOut.String())
 	}
-	if _, err := config.Load(path); err != nil {
+	if _, err := loadFile(t, path); err != nil {
 		t.Error(err)
 	}
 }

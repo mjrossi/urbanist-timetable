@@ -37,8 +37,7 @@ headsign = "Reboleira"
 headway = "6m"
 [[boards]]
 name = "metro"
-[[boards.stops]]
-provider = "demo"
+system = "demo"
 stop = "s1"
 `
 
@@ -68,9 +67,10 @@ func TestSystemsCommands(t *testing.T) {
 		args []string
 		want []string
 	}{
-		"list":              {[]string{"systems"}, []string{"Verified systems", "bart", "optional TFL_APP_KEY", "Show how to configure one"}},
-		"show":              {[]string{"systems", "bart"}, []string{"[providers.bart]\nsystem = \"bart\"\n", "# Example stop: "}},
-		"show optional key": {[]string{"systems", "tfl"}, []string{"system = \"tfl\"\n# Optional, once TFL_APP_KEY is set:\n# app_key = \"${TFL_APP_KEY}\"\n"}},
+		"list":               {[]string{"systems"}, []string{"Verified systems", "bart", "optional TFL_APP_KEY", "Show how to configure one"}},
+		"show":               {[]string{"systems", "bart"}, []string{"\n[[boards]]\nname = \"bart-embr\"\nsystem = \"bart\"\nstop = \"EMBR\"\n"}},
+		"show, with a key":   {[]string{"systems", "cta"}, []string{"# Set CTA_API_KEY in the environment.\n", "system = \"cta\"\n"}},
+		"show, key optional": {[]string{"systems", "tfl"}, []string{"# Optional: TFL_APP_KEY in the environment.\n", "system = \"tfl\"\n"}},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -163,7 +163,7 @@ func TestCleanupFollowsQuietHours(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg := &config.Config{QuietHours: "23:00-06:00"}
+	cfg := &config.Config{Clock: config.Clock{QuietHours: "23:00-06:00"}}
 	c := newCleanup(cfg, "", clock, nil)
 	if night := time.Date(2026, 11, 24, 0, 30, 0, 0, cfg.Location()); c.Quiet == nil || !c.Quiet(night) {
 		t.Error("cleanup is not paused in quiet hours")
@@ -196,7 +196,7 @@ func TestConfigValidateWithoutClock(t *testing.T) {
 }
 
 func TestConfigValidateBuildsClock(t *testing.T) {
-	src := "[clock]\nurl = \"ftp://clock.local\"\n[providers.demo]\n[[providers.demo.lines]]\nid = \"azul\"\nheadway = \"6m\"\n[[boards]]\nname = \"metro\"\n[[boards.stops]]\nprovider = \"demo\"\nstop = \"s1\"\n"
+	src := "[clock]\nurl = \"ftp://clock.local\"\n[providers.demo]\n[[providers.demo.lines]]\nid = \"azul\"\nheadway = \"6m\"\n[[boards]]\nname = \"metro\"\nsystem = \"demo\"\nstop = \"s1\"\n"
 	_, err := validateConfig(t, src)
 	if err == nil || !strings.Contains(err.Error(), "clock url") {
 		t.Errorf("err = %v, want a clock url error", err)
@@ -225,27 +225,24 @@ func TestPrintRowsMarksHiddenRows(t *testing.T) {
 }
 
 func TestBoardForUsesBoardTimezone(t *testing.T) {
-	src := `timezone = "Europe/Lisbon"
-quiet_hours = "23:00-06:00"
-[clock]
+	src := `[clock]
 url = "http://clock.local"
+timezone = "Europe/Lisbon"
+quiet_hours = "23:00-06:00"
 [providers.demo]
 [[providers.demo.lines]]
 id = "azul"
 headway = "6m"
 [[boards]]
 name = "lisbon"
-active_hours = "07:00-09:00"
-[[boards.stops]]
-provider = "demo"
+system = "demo"
 stop = "s1"
+clock = { active_hours = "07:00-09:00" }
 [[boards]]
 name = "tokyo"
-timezone = "Asia/Tokyo"
-active_hours = "07:00-09:00"
-[[boards.stops]]
-provider = "demo"
+system = "demo"
 stop = "s1"
+clock = { timezone = "Asia/Tokyo", active_hours = "07:00-09:00" }
 `
 	cfg, err := config.Parse([]byte(src), noEnv)
 	if err != nil {
@@ -291,7 +288,7 @@ func TestConfigValidateEstimatesQuota(t *testing.T) {
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			src := "[clock]\nurl = \"http://clock.local\"\n[providers.tl]\ntype = \"transitland\"\napi_key = \"k\"\nfeed = \"f-drt-mbta\"\nrefresh_interval = \"" + tt.refresh + "\"\n[[boards]]\nname = \"mbta\"\n[[boards.stops]]\nprovider = \"tl\"\nstop = \"place-sstat\"\n"
+			src := "[clock]\nurl = \"http://clock.local\"\n[providers.tl]\ntype = \"transitland\"\napi_key = \"k\"\nfeed = \"f-drt-mbta\"\nrefresh_interval = \"" + tt.refresh + "\"\n[[boards]]\nname = \"mbta\"\nsystem = \"tl\"\nstop = \"place-sstat\"\n"
 			out, err := validateConfig(t, src)
 			if err != nil {
 				t.Fatal(err)
@@ -332,8 +329,7 @@ api_key = "k"
 %s
 [[boards]]
 name = "a"
-[[boards.stops]]
-provider = "a"
+system = "a"
 stop = "f-x:1"
 `, tt.a, tt.b)
 			cfg, err := config.Parse([]byte(src), noEnv)
@@ -369,7 +365,7 @@ func TestConfigValidateSumsBlocksSharingAKey(t *testing.T) {
 			var src strings.Builder
 			src.WriteString("[clock]\nurl = \"http://clock.local\"\n")
 			for block, key := range map[string]string{"bart": "k", "muni": tt.muniKey} {
-				fmt.Fprintf(&src, "[providers.%[1]s]\ntype = \"transitland\"\napi_key = %[2]q\nfeed = \"f-%[1]s\"\n[[boards]]\nname = %[1]q\n[[boards.stops]]\nprovider = %[1]q\nstop = \"1\"\n", block, key)
+				fmt.Fprintf(&src, "[providers.%[1]s]\ntype = \"transitland\"\napi_key = %[2]q\nfeed = \"f-%[1]s\"\n[[boards]]\nname = %[1]q\nsystem = %[1]q\nstop = \"1\"\n", block, key)
 			}
 			out, err := validateConfig(t, src.String())
 			if err != nil {
@@ -473,8 +469,7 @@ realtime_urls = ["http://127.0.0.1:1/feed.pb"]
 
 [[boards]]
 name = "broken"
-[[boards.stops]]
-provider = "down"
+system = "down"
 stop = "x"
 `
 	for _, args := range [][]string{{"clock", "preview"}, {"clock", "preview", "--json"}} {

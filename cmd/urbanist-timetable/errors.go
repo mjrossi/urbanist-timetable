@@ -12,6 +12,8 @@ import (
 
 	"github.com/urfave/cli/v3"
 
+	"github.com/mjrossi/urbanist-timetable/internal/config"
+	"github.com/mjrossi/urbanist-timetable/internal/configedit"
 	"github.com/mjrossi/urbanist-timetable/internal/fetch"
 	"github.com/mjrossi/urbanist-timetable/internal/source"
 	"github.com/mjrossi/urbanist-timetable/internal/termout"
@@ -206,6 +208,9 @@ func hint(err error) string {
 		noConfig *noConfigError
 		missing  *catalog.MissingOptionsError
 		keys     *source.MissingKeysError
+		vars     *config.MissingEnvError
+		notSaved *notSavedError
+		unknown  *config.UnknownSystemError
 	)
 	switch {
 	case errors.As(err, &usage):
@@ -220,6 +225,15 @@ func hint(err error) string {
 		return h
 	case errors.As(err, &missing):
 		return "run `urbanist-timetable systems " + missing.System + "`"
+	case errors.As(err, &unknown):
+		return "find it with `urbanist-timetable agencies <agency or city>` and add it with `urbanist-timetable config add`"
+	case errors.As(err, &notSaved) && !errors.Is(err, configedit.ErrChanged):
+		return "the file or its folder may be read-only, as when it is mounted in a container: use --stdout to print the result, and save it where the file comes from"
+	case errors.As(err, &vars):
+		if id := keysSystem(vars.Names); id != "" {
+			return "see `urbanist-timetable systems " + id + "`"
+		}
+		return ""
 	case errors.As(err, &src) && errors.Is(src, registry.ErrUnknownProvider):
 		h := ""
 		if src.hasBlocks {
@@ -243,6 +257,20 @@ func hint(err error) string {
 		return "find stop IDs with `urbanist-timetable stops <system> <words>`"
 	case unanswered(err):
 		return noAnswerHint
+	}
+	return ""
+}
+
+// keysSystem is the first verified system that reads a key from one of the
+// environment variables, or "".
+func keysSystem(vars []string) string {
+	systems, _ := catalog.All()
+	for _, sys := range systems {
+		for _, k := range sys.EnvOptions() {
+			if slices.Contains(vars, sys.EnvName(k)) {
+				return sys.ID
+			}
+		}
 	}
 	return ""
 }

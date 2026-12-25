@@ -46,8 +46,8 @@ func runCommand() *cli.Command {
 }
 
 // clockConfig loads the configuration for the commands that need a clock.
-func clockConfig(c *cli.Command) (*config.Config, error) {
-	cfg, err := loadConfig(c)
+func clockConfig(c *cli.Command, note func(msg string)) (*config.Config, error) {
+	cfg, err := loadConfig(c, note)
 	if err != nil {
 		return nil, err
 	}
@@ -58,11 +58,11 @@ func clockConfig(c *cli.Command) (*config.Config, error) {
 }
 
 func runBoards(ctx context.Context, c *cli.Command) error {
-	cfg, err := clockConfig(c)
+	log := newLogger(c)
+	cfg, err := clockConfig(c, func(msg string) { log.WarnContext(ctx, msg) })
 	if err != nil {
 		return err
 	}
-	log := newLogger(c)
 	clock, err := newClock(cfg)
 	if err != nil {
 		return err
@@ -94,14 +94,14 @@ func logStartup(ctx context.Context, log *slog.Logger, cfg *config.Config, clock
 		slog.String("version", version),
 		slog.Int("boards", len(cfg.Boards)),
 		slog.String("clock", clockHost),
-		slog.Any("quiet_hours", cfg.QuietHours))
+		slog.Any("quiet_hours", cfg.Clock.QuietHours))
 	for _, b := range cfg.Boards {
 		stops := make([]string, len(b.Stops))
 		var fallbacks []string
 		for i, s := range b.Stops {
-			stops[i] = s.Provider + ":" + s.Stop
+			stops[i] = s.System + ":" + s.ID
 			if fb := s.Fallback; fb != nil {
-				fallbacks = append(fallbacks, fb.Provider+":"+fb.Stop)
+				fallbacks = append(fallbacks, fb.System+":"+fb.ID)
 			}
 		}
 		attrs := []any{slog.String("board", b.Name), slog.Any("stops", stops)}
@@ -109,8 +109,8 @@ func logStartup(ctx context.Context, log *slog.Logger, cfg *config.Config, clock
 			attrs = append(attrs, slog.Any("fallbacks", fallbacks))
 		}
 		attrs = append(attrs,
-			slog.Any("active_hours", b.ActiveHours),
-			slog.Duration("poll_interval", b.PollInterval.D()),
+			slog.Any("active_hours", b.Clock.ActiveHours),
+			slog.Duration("poll_interval", b.Clock.PollInterval.D()),
 			slog.Duration("lifetime", b.Clock.Lifetime.D()))
 		log.InfoContext(ctx, "board configured", attrs...)
 	}
@@ -142,7 +142,7 @@ func previewCommand() *cli.Command {
 }
 
 func preview(ctx context.Context, c *cli.Command) error {
-	cfg, err := clockConfig(c)
+	cfg, err := clockConfig(c, warnOn(c))
 	if err != nil {
 		return err
 	}

@@ -1,0 +1,48 @@
+long_waits = "minutes"
+
+[clock]
+url = "http://clock.local"
+timezone = "Europe/Lisbon"
+quiet_hours = "23:30-06:30"
+
+[providers.demo]
+[[providers.demo.lines]]
+id = "azul"
+headsign = "Reboleira"
+headway = "6m"
+
+[providers.schedule]
+type = "demo"
+[[providers.schedule.lines]]
+id = "azul"
+headsign = "Reboleira"
+headway = "9m"
+
+[[boards]]
+name = "home"
+window = "60m"
+
+[boards.clock]
+poll_interval = "45s"
+active_hours = "06:30-23:30"
+timezone = "Europe/Madrid"
+max_stale = "5m"
+layout = "rows"
+
+[[boards.stops]]
+system = "demo"
+stop = "rossio"
+lines = ["azul"]
+fallback = { system = "schedule", stop = "R" }
+
+[[boards.stops]]
+system = "schedule"
+stop = "baixa"
+
+[[boards]]
+name = "work"
+clock = { active_hours = "07:00-09:00" }
+
+[[boards.stops]]
+system = "demo"
+stop = "rossio"

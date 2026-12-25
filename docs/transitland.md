@@ -53,7 +53,7 @@ stop:
 urbanist-timetable stops carris rossio
 ```
 
-Here `carris` is the name of your provider block. Some agency feeds answer
+Here `carris` is the name of your `[providers]` section. Some agency feeds answer
 nothing because Transitland serves the agency from a regional feed instead:
 BART's `f-9q9-bart` does, in favor of `f-sf~bay~area~rg`. Search without
 `feed` to see which feed has a stop.
@@ -72,23 +72,15 @@ monthly_quota = 50000      # your plan's quota; default 10000 (free plan)
 
 [[boards]]
 name = "rossio-901"
-
-[boards.clock]
-layout = "grid"
-
-[[boards.stops]]
-provider = "carris"
+system = "carris"
 stop = "901"
+clock = { layout = "grid" }
 
 [[boards]]
 name = "rossio-919"
-
-[boards.clock]
-layout = "grid"
-
-[[boards.stops]]
-provider = "carris"
+system = "carris"
 stop = "919"
+clock = { layout = "grid" }
 ```
 
 Without `feed`, stops are full keys such as `f-carris~pt:901`, and one block

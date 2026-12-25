@@ -1,0 +1,26 @@
+# Mine.
+
+show_timezone = true
+
+[clock]
+url = "http://192.168.1.50"
+
+[providers.town]
+static_url = "https://town.example/gtfs.zip"
+
+[[boards]]
+name = "a"
+system = "town"
+stop = "1"
+window = "30m"
+clock = { layout = "rows", max_rows = 1 }  # small
+
+[[boards]]
+name = "b"
+system = "bart"
+
+[[boards.stops]]
+stop = "EMBR"
+
+[[boards.stops]]
+stop = "MONT"

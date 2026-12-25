@@ -84,7 +84,7 @@ func TestFileProviderReadsOnlyItsBlock(t *testing.T) {
 }
 
 func TestFileConfigLeavesTheFileAlone(t *testing.T) {
-	const src = "[providers.p]\nsystem = \"bart\"\napi_key = \"${K}\"\n[[boards]]\nname = \"b\"\n[[boards.stops]]\nprovider = \"p\"\nstop = \"EMBR\"\n"
+	const src = "[providers.p]\nsystem = \"bart\"\napi_key = \"${K}\"\n[[boards]]\nname = \"b\"\nsystem = \"p\"\nstop = \"EMBR\"\n"
 	f := decode(t, src)
 	for _, key := range []string{"one", "two"} {
 		c, err := f.Config(func(string) (string, bool) { return key, true })
@@ -105,7 +105,7 @@ func TestReadGivesWhatItCan(t *testing.T) {
 	if diff := cmp.Diff([]string{"home", "work"}, f.BoardNames()); diff != "" {
 		t.Errorf("boards beside an unknown key (-want +got):\n%s", diff)
 	}
-	for _, bad := range []string{"timezone = 5\n" + fileSrc, fileSrc + "window = \"30x\"\n[[boards]]\nname = \"last\"\n"} {
+	for _, bad := range []string{"long_waits = 5\n" + fileSrc, fileSrc + "window = \"30x\"\n[[boards]]\nname = \"last\"\n"} {
 		f, err := config.Decode([]byte(bad))
 		if err == nil {
 			t.Errorf("no error for an invalid value in:\n%s", bad)
@@ -130,6 +130,9 @@ client_id = "${ID}"
 [providers.carris]
 type = "gtfsrt"
 static_url = "https://example.com/carris.zip"
+[providers.bart]
+[providers.muni]
+static_url = "https://example.com/muni.zip"
 [providers.cp]
 type = "transitland"
 feed = "f-eyc-cp"
@@ -141,11 +144,13 @@ api_key = "${TRANSITLAND_API_KEY}"
 		want     string
 	}{
 		{"catalog system", map[string]any{"system": "metro-lisboa"}, "metro"},
+		{"a system by its section's name", map[string]any{"system": "bart"}, "bart"},
+		{"same schedule, no type written", map[string]any{"type": "gtfsrt", "static_url": "https://example.com/muni.zip"}, "muni"},
 		{"same schedule", map[string]any{"type": "gtfsrt", "static_url": "https://example.com/carris.zip", "realtime_urls": []any{"x"}}, "carris"},
 		{"same feed", map[string]any{"type": "transitland", "feed": "f-eyc-cp"}, "cp"},
 		{"another schedule", map[string]any{"type": "gtfsrt", "static_url": "https://example.com/other.zip"}, ""},
 		{"same URL, another type", map[string]any{"type": "transitland", "static_url": "https://example.com/carris.zip"}, ""},
-		{"another system", map[string]any{"system": "bart"}, ""},
+		{"another system", map[string]any{"system": "hsl"}, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

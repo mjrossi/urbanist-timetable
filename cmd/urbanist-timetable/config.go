@@ -18,7 +18,7 @@ func configCommand() *cli.Command {
 	return &cli.Command{
 		Name:  "config",
 		Usage: "create, check or explain the configuration file",
-		Commands: []*cli.Command{addCommand(), {
+		Commands: []*cli.Command{addCommand(), tidyCommand(), {
 			// Its flags are not parsed, so any old call gets the explanation.
 			Name:            "init",
 			Hidden:          true,
@@ -37,7 +37,7 @@ func configCommand() *cli.Command {
 			Name:  "validate",
 			Usage: "check the configuration file and build its providers and clock client",
 			Action: func(_ context.Context, c *cli.Command) error {
-				cfg, err := loadConfig(c)
+				cfg, err := loadConfig(c, warnOn(c))
 				if err != nil {
 					return err
 				}
@@ -62,14 +62,26 @@ func configCommand() *cli.Command {
 	}
 }
 
-// loadConfig loads the whole configuration, for commands that need one.
-func loadConfig(c *cli.Command) (*config.Config, error) {
+// loadConfig loads the whole configuration, for commands that need one. It
+// tells note about a file in the old format.
+func loadConfig(c *cli.Command, note func(msg string)) (*config.Config, error) {
 	path := c.String("config")
-	cfg, err := config.Load(path)
+	file, err := config.Read(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, &noConfigError{path: path, err: err}
 	}
-	return cfg, err
+	if err != nil {
+		return nil, err
+	}
+	if file.Old() {
+		note(path + " is written for v0.11 or earlier, which the next version will no longer read: convert it with `urbanist-timetable config tidy`")
+	}
+	return file.Config(os.LookupEnv)
+}
+
+// warnOn returns a note function that prints warnings.
+func warnOn(c *cli.Command) func(string) {
+	return func(msg string) { warn(c.Root().ErrWriter, errors.New(msg)) }
 }
 
 // queryConfig returns the configuration path for commands that work

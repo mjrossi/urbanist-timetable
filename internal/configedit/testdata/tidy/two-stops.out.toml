@@ -1,0 +1,14 @@
+[[boards]]
+name = "home"
+
+[[boards.stops]]
+system = "mta-subway"
+stop = "127N"
+
+[boards.stops.fallback]
+system = "mta-subway"
+stop = "128N"
+
+[[boards.stops]]
+system = "mta-subway"
+stop = "725N"

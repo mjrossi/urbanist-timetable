@@ -30,26 +30,49 @@ func (s System) EnvName(option string) string {
 	return strings.ToUpper(strings.ReplaceAll(s.ID+"_"+option, "-", "_"))
 }
 
-// Resolve works out a provider block's type and options:
-//   - `system = "ID"` takes the type and settings of a catalog system,
-//     overlaid with the block's other keys;
-//   - otherwise `type = "..."` names the type;
-//   - otherwise the block's name is the type.
+// Identify says what the provider block called name reads: a catalog system,
+// by its ID, or else a provider type. A block that sets neither `system` nor
+// `type` is a GTFS feed when it gives a feed's address, then the catalog
+// system it is named after, then the type it is named after.
+func Identify(name string, settings map[string]any) (system, typ string) {
+	if id, ok := settings["system"].(string); ok {
+		return id, ""
+	}
+	if t, ok := settings["type"].(string); ok {
+		return "", t
+	}
+	for _, k := range []string{"static_url", "realtime_urls"} {
+		if _, ok := settings[k]; ok {
+			return "", "gtfsrt"
+		}
+	}
+	if _, ok := Get(name); ok {
+		return name, ""
+	}
+	return "", name
+}
+
+// Resolve works out a provider block's type and options. What the block
+// reads is as Identify says; a catalog system's settings are overlaid with
+// the block's own.
 func Resolve(name string, settings map[string]any) (typ string, opts Options, err error) {
 	user := maps.Clone(settings)
 	if user == nil {
 		user = map[string]any{}
 	}
-	sysID, hasSystem := user["system"]
+	_, hasSystem := user["system"]
 	typeName, hasType := user["type"]
+	id, typ := Identify(name, user)
 	delete(user, "system")
 	delete(user, "type")
 
-	switch {
-	case hasSystem && hasType:
+	if hasSystem && hasType {
 		return "", nil, errors.New("set either system or type, not both")
-	case hasSystem:
-		id, _ := sysID.(string)
+	}
+	if t, _ := typeName.(string); hasType && t == "" {
+		return "", nil, errors.New("type must be a non-empty string")
+	}
+	if hasSystem || id != "" {
 		sys, ok := Get(id)
 		if !ok {
 			return "", nil, unknownSystem(id)
@@ -59,15 +82,8 @@ func Resolve(name string, settings map[string]any) (typ string, opts Options, er
 			return "", nil, &MissingOptionsError{System: id, Options: missing}
 		}
 		return sys.Provider, merged, nil
-	case hasType:
-		t, _ := typeName.(string)
-		if t == "" {
-			return "", nil, errors.New("type must be a non-empty string")
-		}
-		return t, user, nil
-	default:
-		return name, user, nil
 	}
+	return typ, user, nil
 }
 
 // Options are one provider block's settings. They decode strictly, so a

@@ -1,20 +1,39 @@
 # Providers
 
-A provider reads departures from one kind of source. Each
-`[providers.NAME]` block in `config.toml` configures one; boards and
-commands refer to it by NAME. NAME is also the provider type unless the
-block sets `type`, so one type can serve several agencies:
+A provider reads departures from one kind of source. A
+`[providers.NAME]` section in `config.toml` configures one, and boards and
+commands refer to it by NAME. Write one only to tell the tool something it
+does not know:
+
+| Feed | Section |
+|---|---|
+| [Verified](../README.md#systems), no key, such as `mbta` | none |
+| Verified, with a key, such as `cta` | none: the key is read from `CTA_API_KEY` |
+| Not verified, no key | the feed addresses |
+| Not verified, with a key | the feed addresses, with `${NAME}` for the key |
 
 ```toml
-[providers.bart]            # a verified system: its settings come from the catalog
-system = "bart"
-
-[providers.myagency]        # the generic provider, by URL
-type = "gtfsrt"
+[providers.myagency]        # an agency's feeds, by address
 static_url = "https://example.org/gtfs.zip"
 
-[providers.carrismetropolitana]   # NAME is the type
+[providers.cta]             # a verified system, with a setting of your own
+api_key = "${MY_CTA_KEY}"
+
+[providers.carris]          # another kind of provider
+type = "transitland"
+feed = "f-carris~pt"
+api_key = "${TRANSITLAND_API_KEY}"
 ```
+
+A section reads the verified system that `system` names, or the provider that
+`type` names. Without either, it is `gtfsrt` if it has `static_url` or
+`realtime_urls`; else the verified system or the provider it is named after.
+Required keys that a verified system's section leaves out are read from the
+environment.
+
+A board's `system` finds the section with that name; else the section for that
+verified system under another name; else the verified system itself. Boards
+that find the same one share its downloads.
 
 Most agencies need only `gtfsrt`. The others exist where it cannot serve
 an agency, or where an API is clearly better. Transitland has a page of its
@@ -48,19 +67,19 @@ platform's stop ID instead.
 Almost every agency publishes the same two open formats: a GTFS schedule,
 a zip of the timetable, stops, lines and their colors; and often
 GTFS-Realtime TripUpdates, a feed of predictions. `gtfsrt` reads both, so
-an agency needs only a configuration block.
+an agency needs only its addresses.
 
-### Getting a block
+### Getting a section
 
 Let the tool write it:
 
 ```bash
-urbanist-timetable agencies <agency or city>
-urbanist-timetable systems <id>     # prints the block, with ${NAME} for any key
+urbanist-timetable config add       # searches, and saves a board with it
+urbanist-timetable systems <id>     # prints it, with ${NAME} for any key
 ```
 
 The IDs from the search, such as `mdb-2929`, also work directly as a
-source, without a block. To try feeds you found yourself:
+source for `departures` and `stops`, without a section. To try feeds you found yourself:
 
 ```bash
 urbanist-timetable departures --static https://example.org/gtfs.zip \
@@ -131,7 +150,7 @@ set `timetable = false`, as the `mta-subway` system does.
 - The first query for a stop reads its times from the schedule (about 5
   seconds for HSL), and the result is saved, so later runs are quick.
 - Realtime feeds are fetched at most every 15 seconds; boards on the same
-  block share each fetch.
+  system share each fetch.
 - Schedules up to 512 MB are read. `systems ID` and `config add` warn
   about ones over 150 MB, which a small machine such as a NAS may
   struggle with: routes, stops, trips and the calendar are held in memory.
@@ -156,14 +175,8 @@ export METRO_LISBOA_CLIENT_ID=...
 export METRO_LISBOA_CLIENT_SECRET=...
 ```
 
-With those set, `metro-lisboa` works without a configuration file. In one:
-
-```toml
-[providers.metro]
-system = "metro-lisboa"
-client_id = "${METRO_LISBOA_CLIENT_ID}"
-client_secret = "${METRO_LISBOA_CLIENT_SECRET}"
-```
+With those set, `metro-lisboa` works everywhere: in `departures`, and as a
+board's `system`.
 
 Station IDs are two letters, such as `BC` for Baixa/Chiado;
 `stops metro-lisboa chiado` finds them. Every time is a live
@@ -173,18 +186,13 @@ Vermelha. Data CC BY 4.0, © Metropolitano de Lisboa.
 The API's gateway can be down for days. Metro's GTFS schedule, `tld-716`,
 uses the same station IDs, so it makes a good
 [fallback](./clock.md#a-fallback-for-each-stop): `systems tld-716`
-prints its block. There the lines are `Az`, `Am`, `Vd` and `Vm`.
+prints its section. There the lines are `Az`, `Am`, `Vd` and `Vm`.
 
 ## carrismetropolitana
 
 Regional buses in 15 of the 18 municipalities of the Lisbon metropolitan
-area, from the operator's open API. No key is needed:
-
-```toml
-[providers.carrismetropolitana]
-```
-
-or `system = "carris-metropolitana"`. Stop IDs are six digits, such as
+area, from the operator's open API. No key is needed. The verified system
+`carris-metropolitana` uses this provider. Stop IDs are six digits, such as
 `060001`, and each side of a road usually has its own; `stops
 carris-metropolitana <words>` finds them. Times are scheduled, with the
 prediction where the bus reports one. Data CC BY 4.0, © Carris
@@ -207,13 +215,8 @@ subscribe to a product, and put the primary key in the environment:
 export TFL_APP_KEY=...
 ```
 
-`departures tfl …` picks it up. In a configuration file:
-
-```toml
-[providers.london]
-system = "tfl"
-app_key = "${TFL_APP_KEY}"   # optional
-```
+`departures tfl …` picks it up, and so do boards with `system = "tfl"`. A
+`[providers]` section for `tfl` has to name it: `app_key = "${TFL_APP_KEY}"`.
 
 Stations have IDs such as `940GZZLUOXC` (Oxford Circus Underground) or
 `910GBONDST` (Bond Street, Elizabeth line). Each bus stop serves one

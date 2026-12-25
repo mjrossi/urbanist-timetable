@@ -65,9 +65,7 @@ urbanist-timetable departures mta-subway 127N --lines 1,2,3 --watch
 
 Systems that need no key work without a configuration file. For one that
 does, set its variables, which `systems ID` names (such as
-`METRO_LISBOA_CLIENT_ID`), or add a block to
-`~/.config/urbanist-timetable/config.toml` as described under
-[Providers](#providers). Every result's ID works this way, verified or
+`METRO_LISBOA_CLIENT_ID`). Every result's ID works this way, verified or
 not (`departures mdb-2929 3801`). Feed URLs work directly too:
 
 ```bash
@@ -87,20 +85,15 @@ without questions, and `--system` takes a search result's ID too. A board
 in the file looks like this:
 
 ```toml
-[providers.nyc]
-system = "mta-subway"
-
 [[boards]]
 name = "uptown"
-
-[[boards.stops]]
-provider = "nyc"
+system = "mta-subway"
 stop = "127N"
 lines = ["1", "2", "3"]
 ```
 
 Run `config add` again for another board. It goes at the end of the file,
-with a `[providers]` block only when the file has none for that
+with a `[providers]` section when the file has none for that
 system; the rest of the file, comments included, is left as it was. When
 the file sets a `[clock]`, it also asks for the board's
 [layout](docs/clock.md#layouts) there, and `--layout` sets it without asking.
@@ -208,6 +201,7 @@ urbanist-timetable agencies WORDS               # find an agency's system by nam
 urbanist-timetable systems ID                   # print a system's block for config.toml
 urbanist-timetable systems                      # list the verified systems
 urbanist-timetable config add                   # add a board to the configuration, creating it if needed
+urbanist-timetable config tidy                  # put it in order, and in the current format
 urbanist-timetable config validate              # check the configuration
 urbanist-timetable config example               # print an example that explains every setting
 urbanist-timetable cache clear                  # delete cached GTFS schedules, the feed list and remembered searches
@@ -219,7 +213,7 @@ urbanist-timetable completion SHELL             # tab completion for bash, zsh o
 ```
 
 SYSTEM is an ID from `agencies` or `systems`, or a `[providers.NAME]`
-block in the configuration.
+section in the configuration.
 
 Global flags: `--config` (`TIMETABLE_CONFIG`, default
 `~/.config/urbanist-timetable/config.toml`, or under `$XDG_CONFIG_HOME`; in the
@@ -233,15 +227,20 @@ which can take a while on a first run, are logged at `info`; at `debug`,
 
 ## Configuration
 
-See [`config.example.toml`](./config.example.toml). In short: an
-optional `timezone`, `quiet_hours`, `long_waits` and `show_timezone`, one
-`[clock]`, one
-`[providers.NAME]` block per data source, and one `[[boards]]` entry per
-app on the clock, each with one or more stops and optional
-`active_hours`. A board's `[boards.clock]` table holds how it looks on
-the clock; see [layouts](./docs/clock.md#layouts). `${NAME}` in the
+See [`config.example.toml`](./config.example.toml). In short: a
+`[[boards]]` entry per board, with its `system`, `stop` and filters, or
+several `[[boards.stops]]`; optional `long_waits` and `show_timezone`; and
+for a clock, `[clock]` with its address, `timezone` and `quiet_hours`, and
+each board's `clock` settings, such as its `active_hours` and
+[layout](./docs/clock.md#layouts). A `[providers.NAME]` section is only for
+what the tool does not know, such as the feeds of an agency without a
+[verified system](#systems). `${NAME}` in the
 `[clock]` and `[providers.*]` settings is read from the environment, so
 keys and passwords can stay out of the file.
+
+`config tidy` puts a file in order without changing what it means, and
+converts one written for v0.11 or earlier. It shows the difference and asks
+before saving.
 
 ## Systems
 
@@ -262,14 +261,15 @@ IDs and any settings their feeds need:
 | `cta` | CTA | Chicago | metro, bus (needs a free API key) |
 | `hsl` | HSL | Helsinki | metro, tram, bus, rail, ferry |
 
-In `config.toml`:
+In `config.toml`, boards name them: `system = "mta-subway"`. Keys are read
+from the environment, from the variables `systems ID` names. To change a
+system's settings, add a section for it, whose settings override the
+system's:
 
 ```toml
-[providers.nyc]
-system = "mta-subway"
+[providers.cta]
+api_key = "${MY_CTA_KEY}"
 ```
-
-Other settings in the block override the system's.
 
 Verified IDs name the agency, and the system when the agency runs more
 than one: `hsl`, or `mta-subway`. Other systems have the IDs of the
@@ -284,17 +284,16 @@ lists a verified system, search shows the verified one.
 | `carrismetropolitana` | Carris Metropolitana buses, Lisbon metropolitan area | None | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), © Carris Metropolitana |
 | `metrolisboa` | Metro de Lisboa, all four lines | Free OAuth client from the [API Store](https://api.metrolisboa.pt/store/) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), © Metropolitano de Lisboa |
 | `tfl` | Tube, DLR, Overground, Elizabeth line, Tram, buses and river buses in London | Optional free app key from the [API portal](https://api-portal.tfl.gov.uk/) | Powered by TfL Open Data ([OGL v2.0, TfL version](https://tfl.gov.uk/corporate/terms-and-conditions/transport-data-service)) |
-| `gtfsrt` | Any agency with a GTFS schedule, GTFS-Realtime TripUpdates, or both, configured by URL (several per config with `type = "gtfsrt"`) | Depends on the agency | The agency's |
+| `gtfsrt` | Any agency with a GTFS schedule, GTFS-Realtime TripUpdates, or both, configured by URL | Depends on the agency | The agency's |
 | `transitland` | Thousands of agencies through [Transitland](https://www.transit.land/), schedule and realtime merged | Free API key; requests count against a monthly quota | The agency's; Transitland's terms apply |
 | `demo` | Generated departures for testing the display | None | — |
 
-`agencies` and `systems ID` write this block for you from the
+`config add` and `systems ID` write this section for you from the
 [Mobility Database](https://mobilitydatabase.org/) or Transitland. By
 hand:
 
 ```toml
 [providers.myagency]
-type = "gtfsrt"
 static_url = "https://example.org/gtfs.zip"
 realtime_urls = ["https://example.org/tripupdates.pb"]
 ```

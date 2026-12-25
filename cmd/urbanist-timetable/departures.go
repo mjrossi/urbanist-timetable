@@ -230,7 +230,7 @@ func adHocQuery(c *cli.Command, source string, p transit.Provider, stops []strin
 // one named.
 func boardsQuery(c *cli.Command, args []string) (query, error) {
 	path := c.String("config")
-	cfg, err := loadConfig(c)
+	cfg, err := loadConfig(c, warnOn(c))
 	var noConfig *noConfigError
 	switch {
 	case errors.As(err, &noConfig):
@@ -277,9 +277,9 @@ func blocksFor(cfg *config.Config, boards []config.Board) map[string]map[string]
 	used := map[string]map[string]any{}
 	for _, b := range boards {
 		for _, s := range b.Stops {
-			used[s.Provider] = cfg.Providers[s.Provider]
+			used[s.System] = cfg.Providers[s.System]
 			if fb := s.Fallback; fb != nil {
-				used[fb.Provider] = cfg.Providers[fb.Provider]
+				used[fb.System] = cfg.Providers[fb.System]
 			}
 		}
 	}
@@ -294,12 +294,12 @@ func savedBoard(c *cli.Command, b config.Board, sb scheduler.Board) fetch.Board 
 		fb.Window = c.Duration("window")
 	}
 	for i, s := range b.Stops {
-		fb.Sources = append(fb.Sources, s.Provider)
+		fb.Sources = append(fb.Sources, s.System)
 		src := &fb.Stops[i]
 		src.Filter = flagFilter(c, src.Filter)
 		if src.Fallback != nil {
 			src.Fallback.Filter = flagFilter(c, src.Fallback.Filter)
-			fb.FallbackBlocks[src.Fallback.Name] = s.Fallback.Provider
+			fb.FallbackBlocks[src.Fallback.Name] = s.Fallback.System
 		}
 	}
 	return fb

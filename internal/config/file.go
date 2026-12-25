@@ -10,11 +10,20 @@ import (
 	"strings"
 
 	"github.com/pelletier/go-toml/v2"
+
+	"github.com/mjrossi/urbanist-timetable/pkg/transit/catalog"
 )
 
 // File is a configuration file as written: ${NAME} references are not
 // expanded, and nothing is validated. The zero value is an empty file.
-type File struct{ cfg Config }
+type File struct {
+	cfg Config
+	old bool
+}
+
+// Old reports whether the file is in the format of v0.11 and earlier. The
+// File holds it as the new one.
+func (f *File) Old() bool { return f.old }
 
 // Read decodes the file at path. The File is never nil: with an error it
 // holds what could be decoded, so completion and suggestions work on a file
@@ -33,7 +42,12 @@ func Decode(b []byte) (*File, error) {
 	var f File
 	dec := toml.NewDecoder(bytes.NewReader(b))
 	dec.DisallowUnknownFields()
-	if err := dec.Decode(&f.cfg); err != nil {
+	if dec.Decode(&f.cfg) != nil {
+		var err error
+		if f.cfg, err = decodeLegacy(b); err == nil {
+			f.old = true
+			return &f, nil
+		}
 		var strict *toml.StrictMissingError
 		if errors.As(err, &strict) {
 			return &f, fmt.Errorf("config: %s", strict.String())
@@ -85,23 +99,28 @@ func (f *File) BoardNames() []string {
 // not change them.
 func (f *File) Blocks() map[string]map[string]any { return f.cfg.Providers }
 
-// BlockFor names a block that reads the same system as settings: by the key
-// that says which system a generated block reads. Blocks written by hand in
-// another way are not found.
+// BlockFor names a block that reads the same system as settings, a generated
+// block: the same catalog system, or the same schedule or feed. Blocks
+// written by hand in another way are not found.
 func (f *File) BlockFor(settings map[string]any) (string, bool) {
 	for _, name := range slices.Sorted(maps.Keys(f.cfg.Providers)) {
-		if sameSystem(f.cfg.Providers[name], settings) {
+		if sameSystem(name, f.cfg.Providers[name], settings) {
 			return name, true
 		}
 	}
 	return "", false
 }
 
-func sameSystem(a, b map[string]any) bool {
-	if a["type"] != b["type"] {
+func sameSystem(name string, a, b map[string]any) bool {
+	sysA, typA := catalog.Identify(name, a)
+	sysB, typB := catalog.Identify("", b)
+	if sysA != sysB || typA != typB {
 		return false
 	}
-	for _, k := range []string{"system", "static_url", "feed"} {
+	if sysB != "" {
+		return true
+	}
+	for _, k := range []string{"static_url", "feed"} {
 		if v, ok := b[k].(string); ok && v != "" {
 			return a[k] == v
 		}
@@ -124,8 +143,9 @@ func (f *File) LongWaits() (LongWaits, error) {
 // ShowTimezone returns the file's show_timezone, for the same reason.
 func (f *File) ShowTimezone() bool { return f.cfg.ShowTimezone }
 
-// Provider returns the settings of the [providers.NAME] block, expanding
-// ${NAME} references in that block only, so a missing variable or a mistake
+// Provider returns the settings of the [providers.NAME] block, with its
+// ${NAME} references expanded and any keys its system needs read from the
+// environment. Only that block is read, so a missing variable or a mistake
 // elsewhere does not stop a query. found is false when there is no such
 // block.
 func (f *File) Provider(name string) (settings map[string]any, found bool, err error) {
@@ -134,7 +154,8 @@ func (f *File) Provider(name string) (settings map[string]any, found bool, err e
 		return nil, false, nil
 	}
 	missing := map[string]bool{}
-	settings = expandTable(raw, expander(os.LookupEnv, missing))
+	settings = withKeys(name, raw, false, os.LookupEnv, missing)
+	settings = expandTable(settings, expander(os.LookupEnv, missing))
 	if err := missingError(missing); err != nil {
 		return nil, false, fmt.Errorf("config: providers.%s: %w", name, err)
 	}
@@ -148,22 +169,19 @@ func (f *File) Config(lookup func(string) (string, bool)) (*Config, error) {
 	c := f.cfg
 	// Validation fills in defaults, which must not show in f.
 	c.Boards = slices.Clone(c.Boards)
-	if err := c.expandEnv(lookup); err != nil {
+	if err := c.fillStops(); err != nil {
 		return nil, fmt.Errorf("config: %w", err)
 	}
-	if err := c.validate(); err != nil {
+	missing := map[string]bool{}
+	unresolved := c.resolveSystems(lookup, missing)
+	c.expandEnv(lookup, missing)
+	if err := missingError(missing); err != nil {
+		return nil, fmt.Errorf("config: %w", errors.Join(unresolved, err))
+	}
+	if err := errors.Join(unresolved, c.validate()); err != nil {
 		return nil, fmt.Errorf("config: %w", err)
 	}
 	return &c, nil
-}
-
-// Load reads, expands and validates the file at path.
-func Load(path string) (*Config, error) {
-	f, err := Read(path)
-	if err != nil {
-		return nil, err
-	}
-	return f.Config(os.LookupEnv)
 }
 
 // Parse decodes, expands and validates a file's contents.

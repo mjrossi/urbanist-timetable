@@ -78,11 +78,11 @@ func (c *Config) EstimateRequests(refresh map[string]time.Duration) map[string]i
 	boards := map[source][]Board{}
 	for _, b := range c.Boards {
 		for _, s := range b.Stops {
-			srcs := []source{{s.Provider, s.Stop}}
+			srcs := []source{{s.System, s.ID}}
 			// A fallback is counted as always polled, so a long outage of
 			// the primary cannot exceed the quota.
 			if fb := s.Fallback; fb != nil {
-				srcs = append(srcs, source{fb.Provider, fb.Stop})
+				srcs = append(srcs, source{fb.System, fb.ID})
 			}
 			for _, k := range srcs {
 				if _, ok := refresh[k.provider]; ok {
@@ -119,7 +119,7 @@ func (c *Config) EstimateRequests(refresh map[string]time.Duration) map[string]i
 // span starts with a poll.
 func (c *Config) pollTimes(b Board, day time.Time) []time.Duration {
 	// A zero interval would never advance.
-	poll := max(b.PollInterval.D(), MinPollInterval)
+	poll := max(b.Clock.PollInterval.D(), MinPollInterval)
 	var out []time.Duration
 	var due time.Duration
 	for start := time.Duration(0); start < 24*time.Hour; start += time.Minute {

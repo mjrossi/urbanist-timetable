@@ -1,0 +1,19 @@
+[providers.cta]
+system = "cta"
+api_key = "${MY_CTA_KEY}"
+
+[providers.chicago]
+system = "cta"
+api_key = "${CTA_API_KEY}"
+
+[providers.boston]
+type = "gtfsrt"
+static_url = "https://cdn.mbta.com/MBTA_GTFS.zip"
+
+[providers.boston.headers]
+X-Api-Key = "${BOSTON_KEY}"
+
+[[boards]]
+name = "clark"
+system = "chicago"
+stop = "40380"

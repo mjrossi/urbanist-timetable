@@ -7,7 +7,34 @@ version may break configuration.
 
 ## [Unreleased]
 
+### Breaking
+
+- The configuration format is shorter. This version still reads the old one,
+  with a warning; the next will not. `config tidy` converts a file, and
+  v0.11 and earlier cannot read the result:
+  - A board with one stop takes `system`, `stop` and its filters directly;
+    `[[boards.stops]]` is for several.
+  - `system` replaces `provider`, and names a verified system without a
+    `[providers]` section. Its keys are read from the environment.
+  - `timezone` and `quiet_hours` move into `[clock]`, and a board's
+    `poll_interval`, `active_hours`, `max_stale` and `timezone` into its
+    `clock`.
+
+  With Docker, pull the new image first, then see "Updating from v0.11 or
+  earlier" in [docs/clock.md](docs/clock.md).
+- `systems ID` prints a board to paste for a verified system, which needs no
+  `[providers]` section.
+
 ### Added
+
+- `config tidy` puts the configuration in order and in the new format,
+  without changing what it means or losing a comment. It shows the difference
+  and asks before saving, and keeps the old file as `config.toml.bak`;
+  `--stdout` prints the result instead.
+- A `[providers]` section with `static_url` or `realtime_urls` needs no
+  `type`, and one named after a verified system needs no `system`.
+- `catalog.Identify` in the library: the system or provider type that a
+  provider block reads.
 
 - `show_timezone = true` in the configuration, `--show-timezone` or
   `TIMETABLE_SHOW_TIMEZONE=true` names the time zone beside the time in

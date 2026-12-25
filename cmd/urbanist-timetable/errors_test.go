@@ -395,3 +395,34 @@ func TestUnknownStopHints(t *testing.T) {
 		t.Errorf("directions: %q, %v", stderr, err)
 	}
 }
+
+func TestConfigMistakesGetAHint(t *testing.T) {
+	t.Setenv("CTA_API_KEY", "")
+	board := func(system string) string {
+		return "[[boards]]\nname = \"a\"\nsystem = \"" + system + "\"\nstop = \"x\"\n"
+	}
+	tests := map[string]struct{ src, wantErr, wantHint string }{
+		"not a system": {
+			board("mdb-54"), `no verified system or [providers] section is called "mdb-54"`,
+			"find it with `urbanist-timetable agencies <agency or city>` and add it with `urbanist-timetable config add`",
+		},
+		"a verified system's key": {
+			board("cta"), "environment variables not set: CTA_API_KEY",
+			"see `urbanist-timetable systems cta`",
+		},
+		"another variable": {
+			"[clock]\npassword = \"${TT_UNSET}\"\n", "environment variables not set: TT_UNSET", "",
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			_, _, err := runCLIOut(t, tt.src, "config", "validate")
+			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+				t.Fatalf("err = %v, want %q", err, tt.wantErr)
+			}
+			if got := hint(err); got != tt.wantHint {
+				t.Errorf("hint %q, want %q", got, tt.wantHint)
+			}
+		})
+	}
+}

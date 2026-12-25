@@ -23,9 +23,9 @@ func newClock(cfg *config.Config) (*awtrix.Client, error) {
 func boardFor(cfg *config.Config, b config.Board, provs map[string]transit.Provider) (scheduler.Board, error) {
 	sb := scheduler.Board{
 		Name:         b.Name,
-		PollInterval: b.PollInterval.D(),
+		PollInterval: b.Clock.PollInterval.D(),
 		Window:       b.Window.D(),
-		MaxStale:     b.MaxStale.D(),
+		MaxStale:     b.Clock.MaxStale.D(),
 		PerRow:       b.PerRow,
 		Active:       b.Active,
 		Quiet:        cfg.Quiet,
@@ -39,12 +39,12 @@ func boardFor(cfg *config.Config, b config.Board, provs map[string]transit.Provi
 		return scheduler.Source{Name: provider + ":" + stop, Provider: p, StopID: stop, Filter: f}, nil
 	}
 	for _, s := range b.Stops {
-		src, err := source(s.Provider, s.Stop, s.Filter())
+		src, err := source(s.System, s.ID, s.Filter())
 		if err != nil {
 			return scheduler.Board{}, err
 		}
 		if fb := s.Fallback; fb != nil {
-			fsrc, err := source(fb.Provider, fb.Stop, s.FallbackFilter())
+			fsrc, err := source(fb.System, fb.ID, s.FallbackFilter())
 			if err != nil {
 				return scheduler.Board{}, err
 			}
