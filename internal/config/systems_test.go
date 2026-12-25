@@ -94,6 +94,36 @@ func TestBoardSystemErrors(t *testing.T) {
 	}
 }
 
+// A variable that is set but empty is named too, also when the section that
+// refers to it is written out.
+func TestEmptyKeyInASection(t *testing.T) {
+	const feed = "[providers.x]\nrealtime_urls = [\"https://x.example/a\"]\n"
+	tests := map[string]struct {
+		src     string
+		missing []string
+	}{
+		"required":      {"[providers.cta]\napi_key = \"${K}\"\n" + boardFrom("cta"), []string{"K"}},
+		"unverified":    {feed + "api_key = \"${K}\"\napi_key_param = \"key\"\n" + boardFrom("x"), []string{"K"}},
+		"optional":      {"[providers.tfl]\napp_key = \"${K}\"\n" + boardFrom("tfl"), nil},
+		"other setting": {feed + "headers = { X-Key = \"${K}\" }\n" + boardFrom("x"), nil},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			_, err := config.Parse([]byte(tt.src), env(map[string]string{"K": ""}))
+			var got []string
+			var missing *config.MissingEnvError
+			if errors.As(err, &missing) {
+				got = missing.Names
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			if diff := cmp.Diff(tt.missing, got); diff != "" {
+				t.Errorf("missing (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
 func TestBoardSystemIsShared(t *testing.T) {
 	const src = `
 [[boards]]

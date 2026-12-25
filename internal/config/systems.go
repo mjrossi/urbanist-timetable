@@ -93,12 +93,20 @@ func findSection(sections map[string]map[string]any, system string) (string, err
 
 // withKeys returns settings with a ${NAME} reference for each key that the
 // section's verified system requires and settings leaves out, and with
-// optional, for the other keys that are set in the environment. A required
-// variable that is unset, or empty as Compose passes an unset one, goes in
-// missing.
+// optional, for the other keys that are set in the environment. The variable
+// of a required key that is unset, or empty as Compose passes an unset one,
+// goes in missing.
 func withKeys(name string, settings map[string]any, optional bool, lookup func(string) (string, bool), missing map[string]bool) map[string]any {
 	id, _ := catalog.Identify(name, settings)
 	sys, ok := catalog.Get(id)
+	required := sys.RequiredOptions
+	if !ok {
+		// Only the catalog says that a system works without its key.
+		required = []string{"api_key"}
+	}
+	for _, k := range required {
+		nameEmpty(settings[k], lookup, missing)
+	}
 	if !ok {
 		return settings
 	}
@@ -121,4 +129,17 @@ func withKeys(name string, settings map[string]any, optional bool, lookup func(s
 		}
 	}
 	return out
+}
+
+// nameEmpty puts the variables that v refers to in missing when they leave
+// nothing of it.
+func nameEmpty(v any, lookup func(string) (string, bool), missing map[string]bool) {
+	s, _ := v.(string)
+	refs := envRef.FindAllStringSubmatch(s, -1)
+	if len(refs) == 0 || expander(lookup, map[string]bool{})(s) != "" {
+		return
+	}
+	for _, ref := range refs {
+		missing[ref[1]] = true
+	}
 }

@@ -34,8 +34,8 @@ Authorization = "Bearer hunter2"
 name = "keys"
 stop = "key=1"
 `
-	const want = `# password = "(hidden)"
-# see https://x.example/?api_key=(hidden) or https://(hidden)@x.example
+	const want = `# password = (hidden)
+# see https://x.example/?api_key=(hidden)
 [clock]
 username = "admin"
 password = "(hidden)"  # hunter
@@ -58,6 +58,27 @@ stop = "key=1"
 `
 	if diff := cmp.Diff(want, configedit.Mask(in)); diff != "" {
 		t.Errorf("(-want +got):\n%s", diff)
+	}
+	for in, want := range map[string]string{
+		"# key = hunt\n# key = hunter2":                  "# key = (hidden)\n# key = (hidden)",
+		`url = "http://admin:p@ssw0rd@clock.local"`:      `url = "http://(hidden)@clock.local"`,
+		`url = "https://u:it's@x.example/a"`:             `url = "https://(hidden)@x.example/a"`,
+		`url = "https://u:a\"b@x.example/a"`:             `url = "https://(hidden)@x.example/a"`,
+		`url = "https://x.example/a?k=it's&b=a\"b"`:      `url = "https://x.example/a?k=(hidden)&b=(hidden)"`,
+		`url = "https://x.example/@a"`:                   `url = "https://x.example/@a"`,
+		"# password = hunter2":                           "# password = (hidden)",
+		"# old password: hunter2 # x":                    "# old password: (hidden)",
+		`# password = """hunter2"""`:                     "# password = (hidden)",
+		`# headers = { "X-Foo" = "hunter2" }`:            "# headers = (hidden)",
+		`# api_key = ["hunter2"]`:                        "# api_key = (hidden)",
+		`# api_key_param = "key", api_key = hunter2`:     `# api_key_param = "key", api_key = (hidden)`,
+		`# app_key = "${TFL_APP_KEY}"`:                   `# app_key = "${TFL_APP_KEY}"`,
+		"# Optional, once TFL_APP_KEY is set:":           "# Optional, once TFL_APP_KEY is set:",
+		"[boards.clock.labels]\n\"Key: West\" = \"Key\"": "[boards.clock.labels]\n\"Key: West\" = \"Key\"",
+	} {
+		if got := configedit.Mask(in + "\n"); got != want+"\n" {
+			t.Errorf("%s:\n got %q\nwant %q", in, got, want+"\n")
+		}
 	}
 	// A file that does not parse is hidden as a whole, not shown unmasked.
 	if got := configedit.Mask("password = \"hunter2\nx ="); strings.Contains(got, "hunter2") {

@@ -50,11 +50,11 @@ func Tidy(src string) (string, error) {
 		return "", err
 	}
 	out := join(sections)
-	if err := checkTidy(file, src, out); err != nil {
-		return "", err
-	}
 	if strings.Contains(src, "\r\n") {
 		out = strings.ReplaceAll(out, "\n", "\r\n")
+	}
+	if err := checkTidy(file, src, out); err != nil {
+		return "", err
 	}
 	return out, nil
 }

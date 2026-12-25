@@ -80,6 +80,10 @@ func TestTidyKeepsLineEndings(t *testing.T) {
 	if diff := cmp.Diff(crlf(pair[1]), out); err != nil || diff != "" {
 		t.Errorf("err %v (-want +got):\n%s", err, diff)
 	}
+	const text = "[[boards]]\r\nname = \"a\"\r\nsystem = \"bart\"\r\nstop = \"EMBR\"\r\n\r\n[boards.clock]\r\nempty_text = \"\"\"a\r\nb\"\"\"\r\n"
+	if _, err := configedit.Tidy(text); err != nil {
+		t.Errorf("several lines of text: %v", err)
+	}
 	out, err = configedit.Tidy(strings.TrimSuffix(pair[0], "\n"))
 	if diff := cmp.Diff(pair[1], out); err != nil || diff != "" {
 		t.Errorf("without a final newline: err %v (-want +got):\n%s", err, diff)
