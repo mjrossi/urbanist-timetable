@@ -15,6 +15,7 @@ import (
 	"github.com/urfave/cli/v3"
 
 	"github.com/mjrossi/urbanist-timetable/internal/config"
+	"github.com/mjrossi/urbanist-timetable/internal/configedit"
 	"github.com/mjrossi/urbanist-timetable/internal/directory"
 	"github.com/mjrossi/urbanist-timetable/internal/render"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit"
@@ -227,67 +228,20 @@ func TestConfigAddFollowsALink(t *testing.T) {
 	}
 }
 
-func TestFindBlock(t *testing.T) {
-	blocks := map[string]map[string]any{
-		"metro":  {"system": "metro-lisboa", "client_id": "${ID}"},
-		"carris": {"type": "gtfsrt", "static_url": "https://example.com/carris.zip"},
-		"cp":     {"type": "transitland", "feed": "f-eyc-cp", "api_key": "${TRANSITLAND_API_KEY}"},
-	}
-	tests := []struct {
-		name     string
-		settings map[string]any
-		want     string
-	}{
-		{"catalog system", map[string]any{"system": "metro-lisboa"}, "metro"},
-		{"same schedule", map[string]any{"type": "gtfsrt", "static_url": "https://example.com/carris.zip", "realtime_urls": []any{"x"}}, "carris"},
-		{"same feed", map[string]any{"type": "transitland", "feed": "f-eyc-cp"}, "cp"},
-		{"another schedule", map[string]any{"type": "gtfsrt", "static_url": "https://example.com/other.zip"}, ""},
-		{"same URL, another type", map[string]any{"type": "transitland", "static_url": "https://example.com/carris.zip"}, ""},
-		{"another system", map[string]any{"system": "bart"}, ""},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got, ok := findBlock(blocks, tt.settings)
-			if got != tt.want || ok != (tt.want != "") {
-				t.Errorf("findBlock = %q, %v; want %q", got, ok, tt.want)
-			}
-		})
-	}
-}
-
-func TestUnused(t *testing.T) {
-	long := strings.Repeat("a", 32)
-	tests := []struct {
-		name  string
-		taken []string
-		want  string
-	}{
-		{"free", []string{"x"}, "free"},
-		{"home", []string{"home"}, "home-2"},
-		{"home", []string{"home", "home-2"}, "home-3"},
-		{long, []string{long}, strings.Repeat("a", 30) + "-2"},
-	}
-	for _, tt := range tests {
-		if got := unused(tt.name, tt.taken); got != tt.want {
-			t.Errorf("unused(%q, %v) = %q, want %q", tt.name, tt.taken, got, tt.want)
-		}
-	}
-}
-
 func TestPrompterForAnotherBoard(t *testing.T) {
 	tests := []struct {
 		name       string
 		askLayouts bool
-		given      boardAnswers
+		given      configedit.Board
 		input      string
 		board      string
 		layout     render.Layout
 	}{
 		// A taken name is refused, and the suggestion avoids it.
-		{"without a clock", false, boardAnswers{}, "mta-subway\ntimes\n1\n\ntimes-sq-42-st\n\n", "times-sq-42-st-2", ""},
-		{"with a clock", true, boardAnswers{}, "mta-subway\ntimes\n1\n\n\nbig\nGrid\n", "times-sq-42-st-2", render.LayoutGrid},
+		{"without a clock", false, configedit.Board{}, "mta-subway\ntimes\n1\n\ntimes-sq-42-st\n\n", "times-sq-42-st-2", ""},
+		{"with a clock", true, configedit.Board{}, "mta-subway\ntimes\n1\n\n\nbig\nGrid\n", "times-sq-42-st-2", render.LayoutGrid},
 		// Flags answer their questions, so only the system and stop are asked.
-		{"with flags", false, boardAnswers{lines: []string{"1"}, board: "work", layout: render.LayoutRows}, "mta-subway\ntimes\n1\n", "work", render.LayoutRows},
+		{"with flags", false, configedit.Board{Lines: []string{"1"}, Name: "work", Layout: render.LayoutRows}, "mta-subway\ntimes\n1\n", "work", render.LayoutRows},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -306,13 +260,13 @@ func TestPrompterForAnotherBoard(t *testing.T) {
 			if err != nil {
 				t.Fatalf("%v; prompts:\n%s", err, out.String())
 			}
-			if a.board != tt.board || a.layout != tt.layout {
-				t.Errorf("board %q, layout %q; want %q, %q", a.board, a.layout, tt.board, tt.layout)
+			if a.Name != tt.board || a.Layout != tt.layout {
+				t.Errorf("board %q, layout %q; want %q, %q", a.Name, a.Layout, tt.board, tt.layout)
 			}
 			if asked := strings.Contains(out.String(), "Clock layout"); asked != tt.askLayouts {
 				t.Errorf("asked for a layout: %v; prompts:\n%s", asked, out.String())
 			}
-			for prompt, given := range map[string]bool{"Only some lines": tt.given.lines != nil, "Board name": tt.given.board != ""} {
+			for prompt, given := range map[string]bool{"Only some lines": tt.given.Lines != nil, "Board name": tt.given.Name != ""} {
 				if asked := strings.Contains(out.String(), prompt); asked == given {
 					t.Errorf("asked %q: %v; prompts:\n%s", prompt, asked, out.String())
 				}
@@ -325,19 +279,19 @@ func TestGivenAnswers(t *testing.T) {
 	tests := []struct {
 		name string
 		args []string
-		want boardAnswers
+		want configedit.Board
 		err  string
 	}{
-		{"none", nil, boardAnswers{}, ""},
-		{"all", []string{"--lines", "1,2", "--name", "work", "--layout", "Grid"}, boardAnswers{lines: []string{"1", "2"}, board: "work", layout: render.LayoutGrid}, ""},
-		{"bad layout", []string{"--layout", "big"}, boardAnswers{}, "must be departure, rows or grid"},
-		{"bad name", []string{"--name", "a b"}, boardAnswers{}, "must be 1-32 letters"},
-		{"taken name", []string{"--name", "home"}, boardAnswers{}, "already exists"},
+		{"none", nil, configedit.Board{}, ""},
+		{"all", []string{"--lines", "1,2", "--name", "work", "--layout", "Grid"}, configedit.Board{Lines: []string{"1", "2"}, Name: "work", Layout: render.LayoutGrid}, ""},
+		{"bad layout", []string{"--layout", "big"}, configedit.Board{}, "must be departure, rows or grid"},
+		{"bad name", []string{"--name", "a b"}, configedit.Board{}, "must be 1-32 letters"},
+		{"taken name", []string{"--name", "home"}, configedit.Board{}, "already exists"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var (
-				got boardAnswers
+				got configedit.Board
 				err error
 			)
 			c := &cli.Command{Name: "add", Flags: boardFlags(), Action: func(_ context.Context, c *cli.Command) error {
@@ -356,36 +310,8 @@ func TestGivenAnswers(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if diff := cmp.Diff(tt.want, got, cmp.AllowUnexported(boardAnswers{})); diff != "" {
+			if diff := cmp.Diff(tt.want, got); diff != "" {
 				t.Errorf("answers (-want +got):\n%s", diff)
-			}
-		})
-	}
-}
-
-// The stop search opens the block the board will read, found by its
-// system rather than by its name.
-func TestOpenChosen(t *testing.T) {
-	sys, block := resolved(t, "bart")
-	for _, tt := range []struct {
-		name, file, err string
-	}{
-		{"no block", "", ""},
-		{"a block named for another system", "[providers.bart]\nsystem = \"mta-subway\"\napi_key = \"${UNSET_FOR_OPEN_CHOSEN}\"\n", ""},
-		{"a block for the system", "[providers.home]\nsystem = \"bart\"\napi_key = \"${UNSET_FOR_OPEN_CHOSEN}\"\n", "providers.home"},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			path := filepath.Join(t.TempDir(), "config.toml")
-			if err := os.WriteFile(path, []byte(tt.file), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			existing, err := config.Decode([]byte(tt.file))
-			if err != nil {
-				t.Fatal(err)
-			}
-			_, err = openChosen(t.Context(), path, existing, sys, block, nil)
-			if tt.err == "" && err != nil || tt.err != "" && (err == nil || !strings.Contains(err.Error(), tt.err)) {
-				t.Errorf("error %v, want %q", err, tt.err)
 			}
 		})
 	}

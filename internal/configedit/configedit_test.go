@@ -1,0 +1,80 @@
+package configedit
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/google/go-cmp/cmp"
+
+	"github.com/mjrossi/urbanist-timetable/internal/directory"
+	"github.com/mjrossi/urbanist-timetable/pkg/transit"
+)
+
+func TestAppendToANewFile(t *testing.T) {
+	sys, block, err := (&directory.Directory{}).Resolve(t.Context(), "metro-lisboa")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, added, err := Append(Header, Board{
+		System: sys, Block: block,
+		Stops: []transit.Stop{{ID: "MP", Name: "Marquês de Pombal"}},
+		Lines: []string{"Azul", `Q"uote`},
+		Name:  "marques",
+	})
+	if err != nil || added != "metro-lisboa" {
+		t.Fatalf("added %q, err %v", added, err)
+	}
+	want := Header + `
+# Metro de Lisboa, Lisbon. More: ` + sys.InfoURL + `
+[providers.metro-lisboa]
+system = "metro-lisboa"
+client_id = "${METRO_LISBOA_CLIENT_ID}"
+client_secret = "${METRO_LISBOA_CLIENT_SECRET}"
+
+# ` + "`urbanist-timetable departures` shows every board; `departures marques`" + `, this one.
+[[boards]]
+name = "marques"
+
+[[boards.stops]]
+provider = "metro-lisboa"
+stop = "MP"  # Marquês de Pombal
+lines = ["Azul", "Q\"uote"]
+`
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("Append mismatch (-want +got):\n%s", diff)
+	}
+}
+
+func TestBoardName(t *testing.T) {
+	tests := map[string]string{
+		"Times Sq-42 St":          "times-sq-42-st",
+		"Marquês de Pombal":       "marques-de-pombal",
+		"  ** ":                   "stop",
+		"bart-EMBR":               "bart-embr",
+		strings.Repeat("ab ", 20): "ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab",
+	}
+	for in, want := range tests {
+		if got := BoardName(in, nil); got != want {
+			t.Errorf("BoardName(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestUnused(t *testing.T) {
+	long := strings.Repeat("a", 32)
+	tests := []struct {
+		name  string
+		taken []string
+		want  string
+	}{
+		{"free", []string{"x"}, "free"},
+		{"home", []string{"home"}, "home-2"},
+		{"home", []string{"home", "home-2"}, "home-3"},
+		{long, []string{long}, strings.Repeat("a", 30) + "-2"},
+	}
+	for _, tt := range tests {
+		if got := unused(tt.name, tt.taken); got != tt.want {
+			t.Errorf("unused(%q, %v) = %q, want %q", tt.name, tt.taken, got, tt.want)
+		}
+	}
+}

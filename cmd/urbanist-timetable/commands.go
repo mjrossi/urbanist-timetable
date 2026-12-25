@@ -23,9 +23,9 @@ import (
 	"github.com/mjrossi/urbanist-timetable/internal/recent"
 	"github.com/mjrossi/urbanist-timetable/internal/render"
 	"github.com/mjrossi/urbanist-timetable/internal/scheduler"
+	"github.com/mjrossi/urbanist-timetable/internal/source"
 	"github.com/mjrossi/urbanist-timetable/internal/termout"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit"
-	"github.com/mjrossi/urbanist-timetable/pkg/transit/catalog"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit/providers"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit/registry"
 )
@@ -84,7 +84,7 @@ func runBoards(ctx context.Context, c *cli.Command) error {
 	if err != nil {
 		return err
 	}
-	provs, err := buildProviders(cfg.Providers, providerOptions(c)...)
+	provs, err := newOpener(c, nil).OpenBlocks(cfg.Providers)
 	if err != nil {
 		return err
 	}
@@ -180,7 +180,7 @@ func preview(ctx context.Context, c *cli.Command) error {
 		}
 	}
 	out := newClockOutput(cfg, pusher)
-	provs, err := buildProviders(cfg.Providers, providerOptions(c)...)
+	provs, err := newOpener(c, nil).OpenBlocks(cfg.Providers)
 	if err != nil {
 		return err
 	}
@@ -242,7 +242,7 @@ func configCommand() *cli.Command {
 				if err != nil {
 					return err
 				}
-				provs, err := buildProviders(cfg.Providers, providerOptions(c)...)
+				provs, err := newOpener(c, nil).OpenBlocks(cfg.Providers)
 				if err != nil {
 					return err
 				}
@@ -296,11 +296,7 @@ func stopsCommand() *cli.Command {
 				}
 				name := c.Args().First()
 				search := strings.Join(c.Args().Tail(), " ")
-				path, err := queryConfig(c)
-				if err != nil {
-					return err
-				}
-				p, err := openSource(ctx, path, name, newDirectory(c), providerOptions(c)...)
+				p, err := openSource(ctx, c, name)
 				if err != nil {
 					return err
 				}
@@ -333,51 +329,32 @@ func queryConfig(c *cli.Command) (string, error) {
 	return path, nil
 }
 
-// openSource builds the provider name refers to: a [providers.NAME] block
-// in the file at path, else a catalog system, with required options read
-// from <SYSTEM>_<OPTION> environment variables, else, with dir, a
-// Mobility Database or Transitland system, else a provider type that needs
-// no settings. Only that block is read, so a query works before the rest
-// of the configuration does.
-func openSource(ctx context.Context, path, name string, dir *directory.Directory, opts ...providers.Option) (transit.Provider, error) {
+// newOpener opens providers with the options the global flags give. dir may
+// be nil when only configured blocks are opened.
+func newOpener(c *cli.Command, dir *directory.Directory) source.Opener {
+	return source.Opener{Dir: dir, Options: providerOptions(c)}
+}
+
+// openSource opens the block, system or provider type a command names.
+func openSource(ctx context.Context, c *cli.Command, name string) (transit.Provider, error) {
+	path, err := queryConfig(c)
+	if err != nil {
+		return nil, err
+	}
 	file, err := config.Read(path)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
 	}
-	settings, found, err := file.Provider(name)
-	if err != nil {
-		return nil, err
-	}
-	if found {
-		return providers.Open(name, settings, opts...)
-	}
-	if sys, ok := catalog.Get(name); ok {
-		return providers.Open(name, envSettings(sys), opts...)
-	}
-	if dir != nil && directory.IsID(name) {
-		return openDirectorySystem(ctx, dir, name, opts...)
-	}
-	p, err := providers.Open(name, map[string]any{}, opts...)
-	if err == nil {
-		return p, nil
-	}
-	serr := &sourceError{name: name, configPath: path, err: err}
-	if errors.Is(err, registry.ErrUnknownProvider) {
-		serr.suggestion = closest(name, sourceNames(path, false))
-	}
-	return nil, serr
-}
-
-// envSettings is the settings block for sys, with each required or
-// optional option that is set in the environment.
-func envSettings(sys catalog.System) map[string]any {
-	settings := map[string]any{"system": sys.ID}
-	for _, k := range sys.EnvOptions() {
-		if v := os.Getenv(sys.EnvName(k)); v != "" {
-			settings[k] = v
+	p, err := newOpener(c, newDirectory(c)).Open(ctx, file, name)
+	var te *source.TypeError
+	if errors.As(err, &te) {
+		serr := &sourceError{name: name, configPath: path, err: te.Err}
+		if errors.Is(err, registry.ErrUnknownProvider) {
+			serr.suggestion = closest(name, sourceNames(path, false))
 		}
+		return nil, serr
 	}
-	return settings
+	return p, err
 }
 
 // sourceNames lists what can name a source: the file's provider blocks and

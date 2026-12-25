@@ -13,15 +13,13 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/google/go-cmp/cmp"
-
 	"github.com/mjrossi/urbanist-timetable/internal/config"
 	"github.com/mjrossi/urbanist-timetable/internal/render"
+	"github.com/mjrossi/urbanist-timetable/internal/source"
 	"github.com/mjrossi/urbanist-timetable/pkg/awtrix"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit/catalog"
@@ -205,48 +203,6 @@ func TestConfigValidateBuildsClock(t *testing.T) {
 	}
 }
 
-func TestOpenSource(t *testing.T) {
-	dir := t.TempDir()
-	missing := filepath.Join(dir, "missing.toml")
-	if _, err := openSource(t.Context(), missing, "hsl", nil); err != nil {
-		t.Errorf("without a config file: %v", err)
-	}
-
-	unrelated := filepath.Join(dir, "config.toml")
-	if err := os.WriteFile(unrelated, []byte("[clock]\nurl = \"${TT_TEST_UNSET_CLOCK}\"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := openSource(t.Context(), unrelated, "hsl", nil); err != nil {
-		t.Errorf("an unset variable outside the block stopped the query: %v", err)
-	}
-
-	t.Setenv("METRO_LISBOA_CLIENT_ID", "id")
-	t.Setenv("METRO_LISBOA_CLIENT_SECRET", "secret")
-	if _, err := openSource(t.Context(), missing, "metro-lisboa", nil); err != nil {
-		t.Errorf("keys from the environment: %v", err)
-	}
-	t.Setenv("METRO_LISBOA_CLIENT_SECRET", "")
-	var me *catalog.MissingOptionsError
-	if _, err := openSource(t.Context(), missing, "metro-lisboa", nil); !errors.As(err, &me) || !slices.Equal(me.Options, []string{"client_secret"}) {
-		t.Errorf("err = %v, want client_secret missing", err)
-	}
-}
-
-func TestEnvSettingsOptional(t *testing.T) {
-	sys, ok := catalog.Get("tfl")
-	if !ok {
-		t.Fatal("tfl missing")
-	}
-	t.Setenv("TFL_APP_KEY", "")
-	if diff := cmp.Diff(map[string]any{"system": "tfl"}, envSettings(sys)); diff != "" {
-		t.Errorf("without the key (-want +got):\n%s", diff)
-	}
-	t.Setenv("TFL_APP_KEY", "k")
-	if diff := cmp.Diff(map[string]any{"system": "tfl", "app_key": "k"}, envSettings(sys)); diff != "" {
-		t.Errorf("with the key (-want +got):\n%s", diff)
-	}
-}
-
 // preview must mark the same rows hidden that the renderer leaves out.
 func TestPrintRowsMarksHiddenRows(t *testing.T) {
 	now := time.Date(2026, 11, 22, 8, 0, 0, 0, time.UTC)
@@ -384,7 +340,7 @@ stop = "f-x:1"
 			if err != nil {
 				t.Fatal(err)
 			}
-			provs, err := buildProviders(cfg.Providers)
+			provs, err := source.Opener{}.OpenBlocks(cfg.Providers)
 			if err != nil {
 				t.Fatal(err)
 			}

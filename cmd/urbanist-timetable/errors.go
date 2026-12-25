@@ -12,6 +12,7 @@ import (
 
 	"github.com/urfave/cli/v3"
 
+	"github.com/mjrossi/urbanist-timetable/internal/fetch"
 	"github.com/mjrossi/urbanist-timetable/internal/termout"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit/catalog"
@@ -66,17 +67,9 @@ func (e *noConfigError) Error() string {
 }
 func (e *noConfigError) Unwrap() error { return e.err }
 
-// contextError names what err happened to, such as a board or a stop, so
-// explain keeps it when it tells an upstream problem as a sentence.
-type contextError struct {
-	context string
-	err     error
+func inContext(context string, err error) error {
+	return &fetch.ContextError{Context: context, Err: err}
 }
-
-func (e *contextError) Error() string { return e.context + ": " + e.err.Error() }
-func (e *contextError) Unwrap() error { return e.err }
-
-func inContext(context string, err error) error { return &contextError{context: context, err: err} }
 
 // explain is err as lines for a person: one per joined error, each after
 // its context. An error that carries only upstream problems is told as
@@ -84,10 +77,10 @@ func inContext(context string, err error) error { return &contextError{context: 
 // server responses, so control characters are removed.
 func explain(err error) []string {
 	switch e := err.(type) { //nolint:errorlint // walks every branch of the tree, which errors.As cannot
-	case *contextError:
-		lines := explain(e.err)
+	case *fetch.ContextError:
+		lines := explain(e.Err)
 		for i, l := range lines {
-			lines[i] = termout.Clean(e.context) + ": " + l
+			lines[i] = termout.Clean(e.Context) + ": " + l
 		}
 		return lines
 	case interface{ Unwrap() []error }:

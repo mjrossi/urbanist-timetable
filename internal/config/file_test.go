@@ -113,3 +113,37 @@ func TestReadGivesWhatItCan(t *testing.T) {
 		t.Errorf("missing file: %+v, %v", f, err)
 	}
 }
+
+func TestBlockFor(t *testing.T) {
+	f := decode(t, `[providers.metro]
+system = "metro-lisboa"
+client_id = "${ID}"
+[providers.carris]
+type = "gtfsrt"
+static_url = "https://example.com/carris.zip"
+[providers.cp]
+type = "transitland"
+feed = "f-eyc-cp"
+api_key = "${TRANSITLAND_API_KEY}"
+`)
+	tests := []struct {
+		name     string
+		settings map[string]any
+		want     string
+	}{
+		{"catalog system", map[string]any{"system": "metro-lisboa"}, "metro"},
+		{"same schedule", map[string]any{"type": "gtfsrt", "static_url": "https://example.com/carris.zip", "realtime_urls": []any{"x"}}, "carris"},
+		{"same feed", map[string]any{"type": "transitland", "feed": "f-eyc-cp"}, "cp"},
+		{"another schedule", map[string]any{"type": "gtfsrt", "static_url": "https://example.com/other.zip"}, ""},
+		{"same URL, another type", map[string]any{"type": "transitland", "static_url": "https://example.com/carris.zip"}, ""},
+		{"another system", map[string]any{"system": "bart"}, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, ok := f.BlockFor(tt.settings)
+			if got != tt.want || ok != (tt.want != "") {
+				t.Errorf("BlockFor = %q, %v; want %q", got, ok, tt.want)
+			}
+		})
+	}
+}

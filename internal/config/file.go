@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -59,6 +60,30 @@ func (f *File) BoardNames() []string {
 // Blocks holds the settings of each [providers.NAME] block. Callers must
 // not change them.
 func (f *File) Blocks() map[string]map[string]any { return f.cfg.Providers }
+
+// BlockFor names a block that reads the same system as settings: by the key
+// that says which system a generated block reads. Blocks written by hand in
+// another way are not found.
+func (f *File) BlockFor(settings map[string]any) (string, bool) {
+	for _, name := range slices.Sorted(maps.Keys(f.cfg.Providers)) {
+		if sameSystem(f.cfg.Providers[name], settings) {
+			return name, true
+		}
+	}
+	return "", false
+}
+
+func sameSystem(a, b map[string]any) bool {
+	if a["type"] != b["type"] {
+		return false
+	}
+	for _, k := range []string{"system", "static_url", "feed"} {
+		if v, ok := b[k].(string); ok && v != "" {
+			return a[k] == v
+		}
+	}
+	return false
+}
 
 // HasClock reports whether the file sets a clock's address.
 func (f *File) HasClock() bool { return f.cfg.Clock.URL != "" }

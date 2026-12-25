@@ -10,12 +10,9 @@ import (
 
 	"github.com/urfave/cli/v3"
 
-	"github.com/mjrossi/urbanist-timetable/internal/config"
 	"github.com/mjrossi/urbanist-timetable/internal/directory"
 	"github.com/mjrossi/urbanist-timetable/internal/termout"
-	"github.com/mjrossi/urbanist-timetable/pkg/transit"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit/catalog"
-	"github.com/mjrossi/urbanist-timetable/pkg/transit/providers"
 )
 
 func systemsCommand() *cli.Command {
@@ -178,20 +175,3 @@ func newDirectory(c *cli.Command) *directory.Directory {
 
 // directoryURLs replace the directories' addresses in tests.
 var directoryURLs struct{ mobilityDB, transitland string }
-
-// openDirectorySystem builds the provider for a directory ID, reading the
-// keys its block needs from the environment.
-func openDirectorySystem(ctx context.Context, dir *directory.Directory, id string, opts ...providers.Option) (transit.Provider, error) {
-	sys, b, err := dir.Resolve(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	settings, err := config.ExpandSettings(id, b.Settings(), sys.Needs)
-	if err != nil {
-		if sys.KeyInfo != "" {
-			return nil, fmt.Errorf("%w (get a key: %s)", err, sys.KeyInfo)
-		}
-		return nil, err
-	}
-	return providers.Open(id, settings, opts...)
-}

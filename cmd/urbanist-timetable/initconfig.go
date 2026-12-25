@@ -16,16 +16,13 @@ import (
 	"github.com/urfave/cli/v3"
 
 	"github.com/mjrossi/urbanist-timetable/internal/config"
+	"github.com/mjrossi/urbanist-timetable/internal/configedit"
 	"github.com/mjrossi/urbanist-timetable/internal/directory"
-	"github.com/mjrossi/urbanist-timetable/internal/fold"
 	"github.com/mjrossi/urbanist-timetable/internal/recent"
 	"github.com/mjrossi/urbanist-timetable/internal/render"
 	"github.com/mjrossi/urbanist-timetable/internal/termout"
-	"github.com/mjrossi/urbanist-timetable/internal/tomlout"
 	"github.com/mjrossi/urbanist-timetable/pkg/awtrix"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit"
-	"github.com/mjrossi/urbanist-timetable/pkg/transit/catalog"
-	"github.com/mjrossi/urbanist-timetable/pkg/transit/providers"
 )
 
 // maxListed caps the stops a search lists, so a short search does not fill
@@ -65,18 +62,6 @@ func boardFlags() []cli.Flag {
 	}
 }
 
-// boardAnswers is what a new board holds: its system, its stops, and how it
-// shows on the clock.
-type boardAnswers struct {
-	system directory.System
-	block  directory.Block
-	stops  []transit.Stop
-	lines  []string
-	board  string
-	// layout is empty for the default.
-	layout render.Layout
-}
-
 // missingVars lists the environment variables sys needs that are not set.
 func missingVars(sys directory.System) []string {
 	var out []string
@@ -114,7 +99,7 @@ func initConfig(ctx context.Context, c *cli.Command) error {
 	if err != nil {
 		return err
 	}
-	src, err := renderConfig(a)
+	src, _, err := configedit.Append(configedit.Header, a)
 	if err != nil {
 		return err
 	}
@@ -122,8 +107,8 @@ func initConfig(ctx context.Context, c *cli.Command) error {
 		if _, err := io.WriteString(c.Root().Writer, src); err != nil {
 			return err
 		}
-		if missing := missingVars(a.system); len(missing) > 0 {
-			printKeyHint(c.Root().ErrWriter, a.system, missing, "")
+		if missing := missingVars(a.System); len(missing) > 0 {
+			printKeyHint(c.Root().ErrWriter, a.System, missing, "")
 		}
 		return nil
 	}
@@ -135,7 +120,7 @@ func initConfig(ctx context.Context, c *cli.Command) error {
 	}
 	w := c.Root().Writer
 	fmt.Fprintf(w, "Saved %s.\n", path)
-	printTry(w, a.system, missingVars(a.system), "urbanist-timetable departures")
+	printTry(w, a.System, missingVars(a.System), "urbanist-timetable departures")
 	return nil
 }
 
@@ -160,21 +145,20 @@ func printKeyHint(w io.Writer, sys directory.System, missing []string, then stri
 // board is added to, if any: its board names are taken, its blocks are
 // where stops are searched, and the layout is asked for only when it sets a
 // clock.
-func askAnswers(ctx context.Context, c *cli.Command, existing *config.File) (boardAnswers, error) {
+func askAnswers(ctx context.Context, c *cli.Command, existing *config.File) (configedit.Board, error) {
 	dir := newDirectory(c)
 	if c.IsSet("system") || c.IsSet("stop") || !isTerminal(c.Root().Reader) || !isTerminal(c.Root().ErrWriter) {
 		return answersFromFlags(ctx, c, dir, existing.BoardNames())
 	}
 	given, err := givenAnswers(c, existing.BoardNames())
 	if err != nil {
-		return boardAnswers{}, err
+		return configedit.Board{}, err
 	}
-	path := c.String("config")
 	p := prompter{
 		in:  bufio.NewReader(c.Root().Reader),
 		out: c.Root().ErrWriter,
 		open: func(sys directory.System, b directory.Block) (transit.Provider, error) {
-			return openChosen(ctx, path, existing, sys, b, dir, providerOptions(c)...)
+			return newOpener(c, dir).OpenSystem(ctx, existing, sys.ID, b)
 		},
 		find: func(ctx context.Context, words string) (directory.Results, error) {
 			res, err := dir.Search(ctx, words)
@@ -190,63 +174,50 @@ func askAnswers(ctx context.Context, c *cli.Command, existing *config.File) (boa
 	}
 	a, err := p.ask(ctx)
 	if err == nil {
-		rememberStops(c, a.system.ID, stopEntries(a.stops))
+		rememberStops(c, a.System.ID, stopEntries(a.Stops))
 	}
 	return a, err
 }
 
-// openChosen opens sys for the stop search. A block in the file for sys is
-// the one the board will read, so it is opened; otherwise sys is opened by
-// its ID, and a block that only shares that name is not used.
-func openChosen(ctx context.Context, path string, existing *config.File, sys directory.System, b directory.Block, dir *directory.Directory, opts ...providers.Option) (transit.Provider, error) {
-	if name, ok := findBlock(existing.Blocks(), b.Settings()); ok {
-		return openSource(ctx, path, name, dir, opts...)
-	}
-	if cs, ok := catalog.Get(sys.ID); ok {
-		return providers.Open(sys.ID, envSettings(cs), opts...)
-	}
-	return openDirectorySystem(ctx, dir, sys.ID, opts...)
-}
-
 // givenAnswers reads the board flags other than --system and --stop. They
 // are checked before any question, so a bad flag does not waste answers.
-func givenAnswers(c *cli.Command, taken []string) (boardAnswers, error) {
+func givenAnswers(c *cli.Command, taken []string) (configedit.Board, error) {
 	layout, err := parseLayout(c, c.String("layout"))
 	if err != nil {
-		return boardAnswers{}, err
+		return configedit.Board{}, err
 	}
-	a := boardAnswers{board: c.String("name"), layout: layout}
+	a := configedit.Board{Name: c.String("name"), Layout: layout}
 	// An unset --lines reads as empty, not nil, and nil is what asks.
 	if c.IsSet("lines") {
-		a.lines = c.StringSlice("lines")
+		a.Lines = c.StringSlice("lines")
 	}
 	switch {
-	case a.board == "":
-	case !awtrix.ValidAppName(a.board):
-		return boardAnswers{}, newUsageError(c, "board name %q must be 1-32 letters, digits, - or _", a.board)
-	case slices.Contains(taken, a.board):
-		return boardAnswers{}, newUsageError(c, "a board named %q already exists; choose another --name", a.board)
+	case a.Name == "":
+	case !awtrix.ValidAppName(a.Name):
+		return configedit.Board{}, newUsageError(c, "board name %q must be 1-32 letters, digits, - or _", a.Name)
+	case slices.Contains(taken, a.Name):
+		return configedit.Board{}, newUsageError(c, "a board named %q already exists; choose another --name", a.Name)
 	}
 	return a, nil
 }
 
-func answersFromFlags(ctx context.Context, c *cli.Command, dir *directory.Directory, taken []string) (boardAnswers, error) {
+func answersFromFlags(ctx context.Context, c *cli.Command, dir *directory.Directory, taken []string) (configedit.Board, error) {
 	id, stops := c.String("system"), c.StringSlice("stop")
 	if id == "" || len(stops) == 0 {
-		return boardAnswers{}, newUsageError(c, "give --system and --stop, such as `config %s --system mta-subway --stop 127N`; find stop IDs with `stops search`", c.Name)
+		return configedit.Board{}, newUsageError(c, "give --system and --stop, such as `config %s --system mta-subway --stop 127N`; find stop IDs with `stops search`", c.Name)
 	}
 	a, err := givenAnswers(c, taken)
 	if err != nil {
-		return boardAnswers{}, err
+		return configedit.Board{}, err
 	}
-	if a.system, a.block, err = chooseSystem(ctx, c.Root().ErrWriter, dir, id); err != nil {
-		return boardAnswers{}, err
+	if a.System, a.Block, err = chooseSystem(ctx, c.Root().ErrWriter, dir, id); err != nil {
+		return configedit.Board{}, err
 	}
 	for _, s := range dedupe(stops) {
-		a.stops = append(a.stops, transit.Stop{ID: s})
+		a.Stops = append(a.Stops, transit.Stop{ID: s})
 	}
-	if a.board == "" {
-		a.board = unused(slug(a.system.BlockName()+"-"+stops[0]), taken)
+	if a.Name == "" {
+		a.Name = configedit.BoardName(a.System.BlockName()+"-"+stops[0], taken)
 	}
 	return a, nil
 }
@@ -270,21 +241,6 @@ func layoutNamed(s string) (render.Layout, bool) {
 	return "", false
 }
 
-// unused returns name, or name with the first free -2, -3 … suffix, kept
-// within 32 characters.
-func unused(name string, taken []string) string {
-	if !slices.Contains(taken, name) {
-		return name
-	}
-	for n := 2; ; n++ {
-		suffix := "-" + strconv.Itoa(n)
-		next := strings.TrimRight(name[:min(len(name), 32-len(suffix))], "-") + suffix
-		if !slices.Contains(taken, next) {
-			return next
-		}
-	}
-}
-
 // errInputEnded is returned when the person stops answering, such as with
 // Ctrl-D.
 var errInputEnded = errors.New("config: input ended before the answers were complete")
@@ -303,19 +259,19 @@ type prompter struct {
 	// given holds the answers from flags. Its lines when not nil and its
 	// board when not empty are not asked; its layout stands unless
 	// askLayouts.
-	given boardAnswers
+	given configedit.Board
 	// askLayouts asks for the board's clock layout, which only the clock
 	// uses.
 	askLayouts bool
 }
 
-func (p prompter) ask(ctx context.Context) (boardAnswers, error) {
+func (p prompter) ask(ctx context.Context) (configedit.Board, error) {
 	sys, block, err := p.askSystem(ctx)
 	if err != nil {
-		return boardAnswers{}, err
+		return configedit.Board{}, err
 	}
 	a := p.given
-	a.system, a.block = sys, block
+	a.System, a.Block = sys, block
 
 	var prov transit.Provider
 	if missing := missingVars(sys); len(missing) > 0 {
@@ -329,23 +285,23 @@ func (p prompter) ask(ctx context.Context) (boardAnswers, error) {
 
 	stop, err := p.askStop(ctx, prov)
 	if err != nil {
-		return boardAnswers{}, err
+		return configedit.Board{}, err
 	}
-	a.stops = []transit.Stop{stop}
+	a.Stops = []transit.Stop{stop}
 
-	if a.lines == nil {
-		if a.lines, err = p.askLines(ctx, prov, stop.ID); err != nil {
-			return boardAnswers{}, err
+	if a.Lines == nil {
+		if a.Lines, err = p.askLines(ctx, prov, stop.ID); err != nil {
+			return configedit.Board{}, err
 		}
 	}
-	if a.board == "" {
-		if a.board, err = p.askBoard(ctx, unused(slug(cmp.Or(stop.Name, stop.ID)), p.taken)); err != nil {
-			return boardAnswers{}, err
+	if a.Name == "" {
+		if a.Name, err = p.askBoard(ctx, configedit.BoardName(cmp.Or(stop.Name, stop.ID), p.taken)); err != nil {
+			return configedit.Board{}, err
 		}
 	}
 	if p.askLayouts {
-		if a.layout, err = p.askLayout(ctx); err != nil {
-			return boardAnswers{}, err
+		if a.Layout, err = p.askLayout(ctx); err != nil {
+			return configedit.Board{}, err
 		}
 	}
 	return a, nil
@@ -493,7 +449,7 @@ func (p prompter) askLines(ctx context.Context, prov transit.Provider, stop stri
 	if prov != nil {
 		// A failed fetch only loses the hint, so its error is ignored.
 		deps, _ := prov.Departures(ctx, transit.Query{StopID: stop, Now: clock(), Window: config.DefaultWindow})
-		if names := lineNames(deps); len(names) > 0 {
+		if names := termout.LineNames(deps); len(names) > 0 {
 			fmt.Fprintf(p.out, "Lines here now: %s.\n", strings.Join(names, ", "))
 		}
 	}
@@ -587,95 +543,4 @@ func (p prompter) required(ctx context.Context, prompt string) (string, error) {
 			return s, err
 		}
 	}
-}
-
-// renderConfig writes the answers as a commented configuration file, and
-// checks that it loads.
-func renderConfig(a boardAnswers) (string, error) {
-	var b strings.Builder
-	b.WriteString("# Written by `urbanist-timetable config init`.\n")
-	b.WriteString("# `urbanist-timetable config example` explains every setting.\n\n")
-	section, err := systemSection(a.system, a.block, a.system.BlockName())
-	if err != nil {
-		return "", err
-	}
-	b.WriteString(section)
-	b.WriteString("\n")
-	b.WriteString(boardSection(a, a.system.BlockName()))
-	b.WriteString("\n# To show the boards on an AWTRIX NG clock, add its address and run\n")
-	b.WriteString("# `urbanist-timetable clock preview`, then `clock run`:\n")
-	b.WriteString("# [clock]\n")
-	b.WriteString("# url = \"http://192.168.1.50\"\n")
-
-	src := b.String()
-	if err := checkConfig(src); err != nil {
-		return "", fmt.Errorf("config init made an invalid file: %w", err)
-	}
-	return src, nil
-}
-
-// checkConfig reports whether src loads, with every ${NAME} set.
-func checkConfig(src string) error {
-	anyValue := func(string) (string, bool) { return "x", true }
-	_, err := config.Parse([]byte(src), anyValue)
-	return err
-}
-
-// systemSection is the system's [providers] block, named name, after a line
-// naming the system.
-func systemSection(sys directory.System, block directory.Block, name string) (string, error) {
-	text, err := block.TOML(name)
-	if err != nil {
-		return "", err
-	}
-	var b strings.Builder
-	fmt.Fprintf(&b, "# %s", termout.Clean(sys.Title()))
-	if sys.Place != "" {
-		fmt.Fprintf(&b, ", %s", termout.Clean(sys.Place))
-	}
-	if sys.InfoURL != "" {
-		fmt.Fprintf(&b, ". More: %s", sys.InfoURL)
-	}
-	b.WriteString("\n")
-	if block.Comment != "" {
-		fmt.Fprintf(&b, "# %s\n", termout.Clean(block.Comment))
-	}
-	b.WriteString(text)
-	return b.String(), nil
-}
-
-// boardSection is the board, its stops reading from the block named provider.
-func boardSection(a boardAnswers, provider string) string {
-	var b strings.Builder
-	fmt.Fprintf(&b, "# `urbanist-timetable departures` shows every board; `departures %s`, this one.\n", a.board)
-	b.WriteString("[[boards]]\n")
-	fmt.Fprintf(&b, "name = %s\n", tomlout.String(a.board))
-	lines := ""
-	if len(a.lines) > 0 {
-		quoted := make([]string, len(a.lines))
-		for i, l := range a.lines {
-			quoted[i] = tomlout.String(l)
-		}
-		lines = fmt.Sprintf("lines = [%s]\n", strings.Join(quoted, ", "))
-	}
-	for _, s := range a.stops {
-		b.WriteString("\n[[boards.stops]]\n")
-		fmt.Fprintf(&b, "provider = %s\n", tomlout.String(provider))
-		fmt.Fprintf(&b, "stop = %s", tomlout.String(s.ID))
-		if name := termout.Clean(s.Name); name != "" {
-			fmt.Fprintf(&b, "  # %s", name)
-		}
-		b.WriteString("\n")
-		b.WriteString(lines)
-	}
-	if a.layout != "" {
-		fmt.Fprintf(&b, "\n[boards.clock]\nlayout = %s\n", tomlout.String(string(a.layout)))
-	}
-	return b.String()
-}
-
-// slug turns s into a board name: lowercase letters, digits and dashes, at
-// most 32 characters.
-func slug(s string) string {
-	return cmp.Or(fold.Slug(s, '-', 32), "stop")
 }

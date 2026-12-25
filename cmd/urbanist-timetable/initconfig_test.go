@@ -15,75 +15,11 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/mjrossi/urbanist-timetable/internal/config"
+	"github.com/mjrossi/urbanist-timetable/internal/configedit"
 	"github.com/mjrossi/urbanist-timetable/internal/directory"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit/catalog"
 )
-
-// resolved is a catalog system and its block.
-func resolved(t *testing.T, id string) (directory.System, directory.Block) {
-	t.Helper()
-	sys, b, err := (&directory.Directory{}).Resolve(t.Context(), id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return sys, b
-}
-
-func TestRenderConfig(t *testing.T) {
-	sys, block := resolved(t, "metro-lisboa")
-	got, err := renderConfig(boardAnswers{
-		system: sys,
-		block:  block,
-		stops:  []transit.Stop{{ID: "MP", Name: "Marquês de Pombal"}},
-		lines:  []string{"Azul", `Q"uote`},
-		board:  "marques",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := `# Written by ` + "`urbanist-timetable config init`" + `.
-# ` + "`urbanist-timetable config example`" + ` explains every setting.
-
-# Metro de Lisboa, Lisbon. More: ` + sys.InfoURL + `
-[providers.metro-lisboa]
-system = "metro-lisboa"
-client_id = "${METRO_LISBOA_CLIENT_ID}"
-client_secret = "${METRO_LISBOA_CLIENT_SECRET}"
-
-# ` + "`urbanist-timetable departures` shows every board; `departures marques`" + `, this one.
-[[boards]]
-name = "marques"
-
-[[boards.stops]]
-provider = "metro-lisboa"
-stop = "MP"  # Marquês de Pombal
-lines = ["Azul", "Q\"uote"]
-
-# To show the boards on an AWTRIX NG clock, add its address and run
-# ` + "`urbanist-timetable clock preview`, then `clock run`" + `:
-# [clock]
-# url = "http://192.168.1.50"
-`
-	if diff := cmp.Diff(want, got); diff != "" {
-		t.Errorf("renderConfig mismatch (-want +got):\n%s", diff)
-	}
-}
-
-func TestSlug(t *testing.T) {
-	tests := map[string]string{
-		"Times Sq-42 St":          "times-sq-42-st",
-		"Marquês de Pombal":       "marques-de-pombal",
-		"  ** ":                   "stop",
-		"bart-EMBR":               "bart-embr",
-		strings.Repeat("ab ", 20): "ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab",
-	}
-	for in, want := range tests {
-		if got := slug(in); got != want {
-			t.Errorf("slug(%q) = %q, want %q", in, got, want)
-		}
-	}
-}
 
 func TestConfigInitFromFlags(t *testing.T) {
 	dir := t.TempDir()
@@ -190,11 +126,11 @@ func TestPrompterAsksForEverything(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v; prompts:\n%s", err, out.String())
 	}
-	if opened != "mta-subway" || a.system.ID != "mta-subway" {
-		t.Errorf("opened %q, system %q", opened, a.system.ID)
+	if opened != "mta-subway" || a.System.ID != "mta-subway" {
+		t.Errorf("opened %q, system %q", opened, a.System.ID)
 	}
-	want := boardAnswers{system: a.system, block: a.block, stops: []transit.Stop{{ID: "R16", Name: "Times Sq-42 St"}}, lines: []string{"1", "2"}, board: "times-sq-42-st"}
-	if diff := cmp.Diff(want, a, cmp.AllowUnexported(boardAnswers{})); diff != "" {
+	want := configedit.Board{System: a.System, Block: a.Block, Stops: []transit.Stop{{ID: "R16", Name: "Times Sq-42 St"}}, Lines: []string{"1", "2"}, Name: "times-sq-42-st"}
+	if diff := cmp.Diff(want, a); diff != "" {
 		t.Errorf("answers (-want +got):\n%s", diff)
 	}
 	for _, s := range []string{"No systems found", "No stops found", "Lines here now: 1, 2.", "Use 1-32 letters"} {
@@ -220,7 +156,7 @@ func TestPrompterWithoutKeysAsksForAStopID(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a.stops[0].ID != "MP" || a.board != "mp" || !strings.Contains(out.String(), "needs METRO_LISBOA_CLIENT_ID and METRO_LISBOA_CLIENT_SECRET") {
+	if a.Stops[0].ID != "MP" || a.Name != "mp" || !strings.Contains(out.String(), "needs METRO_LISBOA_CLIENT_ID and METRO_LISBOA_CLIENT_SECRET") {
 		t.Errorf("answers %+v, prompts:\n%s", a, out.String())
 	}
 }
@@ -293,8 +229,8 @@ func TestPrompterPicksFromASearch(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v; prompts:\n%s", err, out.String())
 	}
-	if a.system.ID != "carris-metropolitana" || !strings.Contains(out.String(), "  2  Metro de Lisboa") || !strings.Contains(out.String(), "Give a number from 1 to") {
-		t.Errorf("chose %q; prompts:\n%s", a.system.ID, out.String())
+	if a.System.ID != "carris-metropolitana" || !strings.Contains(out.String(), "  2  Metro de Lisboa") || !strings.Contains(out.String(), "Give a number from 1 to") {
+		t.Errorf("chose %q; prompts:\n%s", a.System.ID, out.String())
 	}
 }
 
@@ -319,7 +255,7 @@ func TestPrompterPicksADirectorySystem(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v; prompts:\n%s", err, out.String())
 	}
-	if a.system.ID != "mdb-54" || a.system.BlockName() != "caltrain" || a.stops[0].ID != "70011" {
+	if a.System.ID != "mdb-54" || a.System.BlockName() != "caltrain" || a.Stops[0].ID != "70011" {
 		t.Errorf("answers %+v", a)
 	}
 	for _, want := range []string{"Searching…", "  1  Caltrain  mdb-54", "mdb-54 needs CALTRAIN_API_KEY", "Set TRANSITLAND_API_KEY to also search Transitland"} {
@@ -327,7 +263,7 @@ func TestPrompterPicksADirectorySystem(t *testing.T) {
 			t.Errorf("prompts lack %q:\n%s", want, out.String())
 		}
 	}
-	src, err := renderConfig(a)
+	src, _, err := configedit.Append(configedit.Header, a)
 	if err != nil {
 		t.Fatal(err)
 	}

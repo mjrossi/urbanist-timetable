@@ -11,7 +11,9 @@ import (
 
 	"github.com/pelletier/go-toml/v2"
 
+	"github.com/mjrossi/urbanist-timetable/internal/config"
 	"github.com/mjrossi/urbanist-timetable/internal/directory"
+	"github.com/mjrossi/urbanist-timetable/internal/source"
 )
 
 // fakeDirectories serves the directory package's recorded Mobility Database
@@ -79,12 +81,12 @@ func TestSystemsShowDirectory(t *testing.T) {
 func TestDirectorySystemAsSource(t *testing.T) {
 	fakeDirectories(t)
 	dir := &directory.Directory{MobilityDBURL: directoryURLs.mobilityDB}
-	if _, err := openSource(t.Context(), filepath.Join(t.TempDir(), "none.toml"), "mdb-53", dir); err != nil {
+	if _, err := (source.Opener{Dir: dir}).Open(t.Context(), &config.File{}, "mdb-53"); err != nil {
 		t.Errorf("mdb-53: %v", err)
 	}
 	t.Setenv("CALTRAIN_API_KEY", "")
 	os.Unsetenv("CALTRAIN_API_KEY")
-	_, err := openSource(t.Context(), filepath.Join(t.TempDir(), "none.toml"), "mdb-54", dir)
+	_, err := (source.Opener{Dir: dir}).Open(t.Context(), &config.File{}, "mdb-54")
 	if err == nil || !strings.Contains(err.Error(), "CALTRAIN_API_KEY") {
 		t.Errorf("err = %v, want the key to set", err)
 	}

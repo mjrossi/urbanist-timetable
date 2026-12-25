@@ -433,3 +433,16 @@ func jsonFor(b Board) jsonBoard {
 	}
 	return out
 }
+
+// LineNames lists the distinct lines of deps, cleaned for a terminal and
+// sorted.
+func LineNames(deps []transit.Departure) []string {
+	var names []string
+	for _, d := range deps {
+		if n := Clean(cmp.Or(d.Line.ShortName, d.Line.ID)); n != "" {
+			names = append(names, n)
+		}
+	}
+	slices.Sort(names)
+	return slices.Compact(names)
+}
