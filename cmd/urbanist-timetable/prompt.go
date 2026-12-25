@@ -14,6 +14,7 @@ import (
 	"github.com/mjrossi/urbanist-timetable/internal/config"
 	"github.com/mjrossi/urbanist-timetable/internal/configedit"
 	"github.com/mjrossi/urbanist-timetable/internal/directory"
+	"github.com/mjrossi/urbanist-timetable/internal/fetch"
 	"github.com/mjrossi/urbanist-timetable/internal/render"
 	"github.com/mjrossi/urbanist-timetable/internal/termout"
 	"github.com/mjrossi/urbanist-timetable/pkg/awtrix"
@@ -58,12 +59,12 @@ func (p prompter) ask(ctx context.Context) (configedit.Board, error) {
 
 	var prov transit.Provider
 	if missing := missingVars(sys); len(missing) > 0 {
-		fmt.Fprintf(p.out, "\n%s needs %s. The file will read them from the environment; set them to search for stops.\n", sys.ID, strings.Join(missing, " and "))
+		fmt.Fprintf(p.out, "\n%s needs %s. The file will read them from the environment; set them to search for stops.\n", termout.Clean(sys.ID), strings.Join(missing, " and "))
 		if sys.KeyInfo != "" {
 			fmt.Fprintf(p.out, "Get a key at %s\n", termout.Clean(sys.KeyInfo))
 		}
 	} else if prov, err = p.open(sys, block); err != nil {
-		fmt.Fprintf(p.out, "\nCould not open %s: %s\n", sys.ID, oneLine(err))
+		fmt.Fprintf(p.out, "\nCould not open %s: %s\n", termout.Clean(sys.ID), oneLine(err))
 	}
 
 	stop, err := p.askStop(ctx, prov)
@@ -169,7 +170,7 @@ func (p prompter) pickSystem(ctx context.Context, systems []directory.System) (s
 			return sys, block, "", ctx.Err()
 		}
 		if err != nil {
-			fmt.Fprintf(p.out, "Could not use %s: %s\n", row.ID, oneLine(err))
+			fmt.Fprintf(p.out, "Could not use %s: %s\n", termout.Clean(row.ID), oneLine(err))
 			continue
 		}
 		return found.As(row), block, "", nil
@@ -310,7 +311,7 @@ func (p prompter) askLines(ctx context.Context, prov transit.Provider, stop stri
 				lines = append(lines, l)
 			}
 		}
-		absent := absentLines(lines, deps)
+		absent := fetch.AbsentLines(lines, deps)
 		if len(absent) == 0 {
 			return lines, nil
 		}

@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -19,6 +18,7 @@ import (
 	"github.com/mjrossi/urbanist-timetable/internal/recent"
 	"github.com/mjrossi/urbanist-timetable/internal/render"
 	"github.com/mjrossi/urbanist-timetable/internal/scheduler"
+	"github.com/mjrossi/urbanist-timetable/internal/termout"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit"
 )
 
@@ -204,9 +204,7 @@ func writePreview(w io.Writer, b config.Board, out *clockout.Output, snap schedu
 		next, _ := snap.Next(snap.At)
 		printRows(w, b, snap.Rows(snap.At), snap.At, next)
 	}
-	enc := json.NewEncoder(w)
-	enc.SetIndent("", "  ")
-	return enc.Encode(app)
+	return termout.WriteJSON(w, app)
 }
 
 // printRows prints the rows a preview shows; next is the departure the

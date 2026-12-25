@@ -65,7 +65,7 @@ Mobility Database's feed list, and Transitland lookups of directory IDs.
 | `internal/directory` | systems from every directory: searching the catalog, the Mobility Database's feed list (cached a week) and Transitland's operators, and turning an ID into a system and its provider block (Transitland lookups cached a week) | `atomicfile`, `fold`, `tomlout`, `catalog` |
 | `internal/source` | opening providers by name: a configuration block, a system, or a type (`Opener`) | `transit`, `config`, `directory`, `catalog`, `providers` |
 | `internal/configedit` | adding a board to the configuration file as text, so comments stay | `transit`, `atomicfile`, `config`, `directory`, `fold`, `render`, `termout`, `tomlout` |
-| `internal/fetch` | one fetch of each board for the terminal, with fallbacks and warnings | `scheduler` (`Source`), `termout`, `transit` |
+| `internal/fetch` | one fetch of each board for the terminal, with fallbacks and warnings, and checking the stops of a new board (`CheckStops`) | `scheduler` (`Source`), `termout`, `transit` |
 | `internal/atomicfile` | replacing a file in one step | none |
 | `internal/clockout` | the clock `Output`: snapshot → TC002 app → push or expire; cleanup of removed boards | `atomicfile`, `scheduler`, `render`, `awtrix` |
 | `internal/config` | TOML decoding, `${NAME}` expansion, validation, the file as written (`File`), with one block expanded (`File.Provider`), expanding a block from elsewhere (`ExpandSettings`), monthly request estimates | `transit`, `catalog`, `render`, `awtrix` |

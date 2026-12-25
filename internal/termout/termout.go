@@ -340,7 +340,7 @@ type jsonDeparture struct {
 // JSON writes b as one indented JSON object, departures soonest first. The
 // shape may change before 1.0.
 func JSON(w io.Writer, b Board) error {
-	return encode(w, jsonFor(b))
+	return WriteJSON(w, jsonFor(b))
 }
 
 // JSONList writes boards as an indented JSON array of the objects JSON
@@ -350,34 +350,21 @@ func JSONList(w io.Writer, boards []Board) error {
 	for i, b := range boards {
 		out[i] = jsonFor(b)
 	}
-	return encode(w, out)
+	return WriteJSON(w, out)
 }
 
 // Stops writes stop search results as aligned ID and name columns, with
 // numbered set to number them from 1 for a prompt, and after each name the
 // lines lines gives for its stop and where they go, if any.
 func Stops(w io.Writer, stops []transit.Stop, numbered bool, lines map[string][]transit.StopLine) {
-	if len(lines) > 0 {
-		rows := make([][]string, len(stops))
-		for i, s := range stops {
-			rows[i] = []string{s.ID, s.Name, stopLineList(lines[s.ID])}
-			if numbered {
-				rows[i] = append([]string{"  " + strconv.Itoa(i+1)}, rows[i]...)
-			}
-		}
-		Table(w, rows)
-		return
-	}
-	idWidth := 0
-	for _, s := range stops {
-		idWidth = max(idWidth, width(Clean(s.ID)))
-	}
+	rows := make([][]string, len(stops))
 	for i, s := range stops {
+		rows[i] = []string{s.ID, s.Name, stopLineList(lines[s.ID])}
 		if numbered {
-			fmt.Fprintf(w, "  %d  ", i+1)
+			rows[i] = append([]string{"  " + strconv.Itoa(i+1)}, rows[i]...)
 		}
-		fmt.Fprintf(w, "%s  %s\n", pad(Clean(s.ID), idWidth), Clean(s.Name))
 	}
+	Table(w, rows)
 }
 
 // maxLines caps the lines listed for one stop, so a busy station does not
@@ -462,10 +449,11 @@ func StopsJSON(w io.Writer, stops []transit.Stop) error {
 	for i, s := range stops {
 		out[i] = jsonStop{ID: s.ID, Name: s.Name, Station: s.Station}
 	}
-	return encode(w, out)
+	return WriteJSON(w, out)
 }
 
-func encode(w io.Writer, v any) error {
+// WriteJSON writes v as indented JSON.
+func WriteJSON(w io.Writer, v any) error {
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
 	return enc.Encode(v)

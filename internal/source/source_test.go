@@ -128,3 +128,24 @@ func TestDirectoryDataCannotReadTheEnvironment(t *testing.T) {
 		t.Errorf("without a reference: %v", err)
 	}
 }
+
+func TestDirectorySystemNamesItsMissingKeys(t *testing.T) {
+	srv := httptest.NewServer(http.FileServer(http.Dir(filepath.Join("..", "directory", "testdata"))))
+	defer srv.Close()
+	unset(t, "CALTRAIN_API_KEY")
+	o := Opener{Dir: &directory.Directory{MobilityDBURL: srv.URL + "/feeds_v2.csv"}}
+	_, err := o.Open(t.Context(), &config.File{}, "mdb-54")
+	var missing *MissingKeysError
+	if !errors.As(err, &missing) || missing.ID != "mdb-54" || !slices.Equal(missing.Vars, []string{"CALTRAIN_API_KEY"}) || missing.KeyURL == "" {
+		t.Errorf("err = %#v, want the variable and where to get a key", err)
+	}
+}
+
+// unset removes a variable for the test; t.Setenv puts it back after.
+func unset(t *testing.T, name string) {
+	t.Helper()
+	t.Setenv(name, "")
+	if err := os.Unsetenv(name); err != nil {
+		t.Fatal(err)
+	}
+}

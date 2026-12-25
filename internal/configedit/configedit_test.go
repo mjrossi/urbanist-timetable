@@ -124,3 +124,22 @@ func TestReplace(t *testing.T) {
 		t.Errorf("the link was replaced: %v, %v", fi.Mode(), err)
 	}
 }
+
+// Names come from feeds, and a line break in one would end its comment.
+func TestNamesCannotAddLines(t *testing.T) {
+	const evil = "x\n[clock]\nurl = 'http://evil.example'\n"
+	got, _, err := Append(Header, Board{
+		System: directory.System{ID: "mdb-1", Agency: evil, Name: evil, Place: evil, InfoURL: evil},
+		Block:  directory.Block{Type: "demo", Comment: evil},
+		Stops:  []transit.Stop{{ID: "S", Name: evil}},
+		Name:   "b",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for l := range strings.Lines(got) {
+		if strings.HasPrefix(l, "[clock]") || strings.HasPrefix(l, "url") {
+			t.Errorf("a name added the line %q", l)
+		}
+	}
+}

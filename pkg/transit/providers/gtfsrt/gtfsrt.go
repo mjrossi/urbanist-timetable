@@ -101,6 +101,15 @@ type Provider struct {
 	warnedUnmatched atomic.Bool
 }
 
+// A method that does not match its interface would turn a feature off.
+var (
+	_ transit.Provider      = (*Provider)(nil)
+	_ transit.StopSearcher  = (*Provider)(nil)
+	_ transit.StopNamer     = (*Provider)(nil)
+	_ transit.StopTimezoner = (*Provider)(nil)
+	_ transit.StopLiner     = (*Provider)(nil)
+)
+
 // Register adds the provider to r, built with opts.
 func Register(r *registry.Registry, opts ...Option) {
 	registry.RegisterConfig(r, Name, func(cfg Config) (*Provider, error) { return New(cfg, nil, opts...) })

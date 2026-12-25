@@ -506,3 +506,18 @@ func TestTimesAreInTheBoardsZone(t *testing.T) {
 		}
 	}
 }
+
+func TestNumberedStopsAlignPastNine(t *testing.T) {
+	var stops []transit.Stop
+	for i := 1; i <= 10; i++ {
+		stops = append(stops, transit.Stop{ID: "S" + strconv.Itoa(i), Name: "Hub"})
+	}
+	var b bytes.Buffer
+	termout.Stops(&b, stops, true, nil)
+	want := strings.Index(b.String(), "Hub")
+	for l := range strings.Lines(b.String()) {
+		if got := strings.Index(l, "Hub"); got != want {
+			t.Errorf("name at column %d, want %d: %q", got, want, l)
+		}
+	}
+}

@@ -404,6 +404,7 @@ func TestGivenAnswers(t *testing.T) {
 	}{
 		{"none", nil, configedit.Board{}, ""},
 		{"all", []string{"--lines", "1,2", "--name", "work", "--layout", "Grid"}, configedit.Board{Lines: []string{"1", "2"}, Name: "work", Layout: render.LayoutGrid}, ""},
+		{"empty lines", []string{"--lines", ""}, configedit.Board{Lines: []string{}}, ""},
 		{"bad layout", []string{"--layout", "big"}, configedit.Board{}, "must be departure, rows or grid"},
 		{"bad name", []string{"--name", "a b"}, configedit.Board{}, "must be 1-32 letters"},
 		{"taken name", []string{"--name", "home"}, configedit.Board{}, "already exists"},
@@ -482,6 +483,14 @@ func TestConfigAddWarnsWhenAFeedIsDown(t *testing.T) {
 	src := "[providers.nyc]\nsystem = \"mta-subway\"\nstatic_url = \"" + srv.URL + "/gtfs.zip\"\nrealtime_urls = [\"" + srv.URL + "/realtime.pb\"]\n"
 	_, stderr, err := runCLIOut(t, src, "--log-level", "error", "config", "add", "--system", "mta-subway", "--stop", "BOGUS", "--lines", "1")
 	if err != nil || !strings.Contains(stderr, "warning: could not check stop BOGUS") || strings.Contains(stderr, "nothing on 1") {
+		t.Errorf("err %v, stderr %q", err, stderr)
+	}
+}
+
+func TestConfigAddWithoutKeysSaysTheStopIsUnchecked(t *testing.T) {
+	t.Setenv("CTA_API_KEY", "")
+	_, stderr, err := runCLIOut(t, "[providers.demo]\n", "config", "add", "--system", "cta", "--stop", "NOPE")
+	if err != nil || !strings.Contains(stderr, "warning: could not check the stops: CTA_API_KEY not set") {
 		t.Errorf("err %v, stderr %q", err, stderr)
 	}
 }
