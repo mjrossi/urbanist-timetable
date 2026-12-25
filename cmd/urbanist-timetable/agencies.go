@@ -36,9 +36,6 @@ func agenciesCommand() *cli.Command {
 }
 
 func searchAgencies(ctx context.Context, c *cli.Command) error {
-	if err := movedError(c, "search", "<agency or city>"); err != nil {
-		return err
-	}
 	if !c.Args().Present() {
 		return newUsageError(c, "give an agency or city to search for, such as `agencies lisbon`")
 	}

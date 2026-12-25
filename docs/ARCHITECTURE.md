@@ -39,8 +39,8 @@ data. `Snapshot.Rows(now)` filters and groups them, and drops the
 predictions of a failing source, which are as old as its last good fetch.
 
 The program makes outgoing requests only: to transit APIs and to the clock.
-It listens on no ports. Besides the state file and the file `config add`
-writes, it writes only to the cache directory (`--cache-dir`): GTFS
+It listens on no ports. Besides the state file and the configuration
+file, which only `config add`, `edit`, `remove` and `tidy` write, it writes only to the cache directory (`--cache-dir`): GTFS
 schedules, the stop times read from them for configured stops, the
 Mobility Database's feed list, and Transitland lookups of directory IDs.
 
@@ -63,7 +63,7 @@ Mobility Database's feed list, and Transitland lookups of directory IDs.
 | `internal/recent` | the systems and stops searches found, kept in the cache directory for shell completion | `atomicfile` |
 | `internal/directory` | systems from every directory: searching the catalog, the Mobility Database's feed list (cached a week) and Transitland's operators, and turning an ID into a system and its provider block (Transitland lookups cached a week) | `atomicfile`, `fold`, `tomlout`, `catalog` |
 | `internal/source` | opening providers by name: a configuration block, a system, or a type (`Opener`) | `transit`, `config`, `directory`, `catalog`, `providers` |
-| `internal/configedit` | changing the configuration file as text, so comments stay: adding a board, converting and ordering the file (`Tidy`), comparing what two files mean (`SameMeaning`), and hiding secrets in one for showing (`Mask`) | `transit`, `catalog`, `atomicfile`, `config`, `directory`, `fold`, `render`, `termout`, `tomlout` |
+| `internal/configedit` | changing the configuration file as text, so comments stay: adding or removing a board (`Append`, `RemoveBoard`), changing settings (`Set`), converting and ordering the file (`Tidy`), comparing what two files mean (`SameMeaning`), and hiding secrets in one for showing (`Mask`) | `transit`, `catalog`, `atomicfile`, `config`, `directory`, `fold`, `render`, `termout`, `tomlout` |
 | `internal/fetch` | one fetch of each board for the terminal, with fallbacks and warnings, and checking the stops of a new board (`CheckStops`) | `scheduler` (`Source`), `termout`, `transit` |
 | `internal/atomicfile` | replacing a file in one step | none |
 | `internal/linediff` | the lines that differ between two texts | none |

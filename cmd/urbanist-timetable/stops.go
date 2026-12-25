@@ -28,9 +28,6 @@ func stopsCommand() *cli.Command {
 		Flags:         []cli.Flag{&cli.BoolFlag{Name: "json", Usage: "print JSON instead of text"}},
 		ShellComplete: completeFirst(completeSources(false)),
 		Action: func(ctx context.Context, c *cli.Command) error {
-			if err := movedError(c, "search", "<system> <words>"); err != nil {
-				return err
-			}
 			if c.Args().Len() < 2 {
 				return newUsageError(c, "give a system and words to search for, such as `stops mta-subway times sq`")
 			}

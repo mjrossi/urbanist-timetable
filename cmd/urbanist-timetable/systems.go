@@ -35,9 +35,6 @@ func systemsCommand() *cli.Command {
 			"   urbanist-timetable systems mdb-2929",
 		ShellComplete: completeFirst(completeSystems),
 		Action: func(ctx context.Context, c *cli.Command) error {
-			if err := movedError(c, "show", "<id>"); err != nil {
-				return err
-			}
 			switch c.Args().Len() {
 			case 0:
 				return listSystems(c)

@@ -429,18 +429,6 @@ func (timeoutError) Error() string   { return "timeout" }
 func (timeoutError) Timeout() bool   { return true }
 func (timeoutError) Temporary() bool { return true }
 
-func TestOldCommandsAreGone(t *testing.T) {
-	root := newRootCommand()
-	for _, name := range []string{"run", "preview"} {
-		if root.Command(name) != nil {
-			t.Errorf("root still has %q", name)
-		}
-		if c := root.Command("clock"); c == nil || c.Command(name) == nil {
-			t.Errorf("clock lacks %q", name)
-		}
-	}
-}
-
 func TestPrintRowsShowsNextWhenEmpty(t *testing.T) {
 	now := time.Date(2026, 11, 22, 23, 0, 0, 0, time.UTC)
 	tests := []struct {

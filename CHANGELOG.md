@@ -24,6 +24,9 @@ version may break configuration.
   earlier" in [docs/clock.md](docs/clock.md).
 - `config add` writes the new format, and asks for `config tidy` first on a file
   in the old one.
+- The commands that v0.11 renamed are no longer explained: `agencies search`,
+  `stops search`, `systems show` and `config init`. "search" and "show" are now
+  read as words to search for and as an ID.
 - `systems ID` prints a board to paste for a verified system, which needs no
   `[providers]` section.
 

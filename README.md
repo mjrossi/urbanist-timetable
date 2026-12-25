@@ -204,6 +204,8 @@ urbanist-timetable systems ID                   # print a system's block for con
 urbanist-timetable systems                      # list the verified systems
 urbanist-timetable config add                   # add a board to the configuration, creating it if needed
 urbanist-timetable config show [BOARD]          # list the settings, their values and what they do
+urbanist-timetable config edit [BOARD]          # change settings by answering questions
+urbanist-timetable config remove BOARD          # take a board out
 urbanist-timetable config tidy                  # put it in order, and in the current format
 urbanist-timetable config validate              # check the configuration
 urbanist-timetable config example               # print an example that explains every setting
@@ -230,8 +232,27 @@ which can take a while on a first run, are logged at `info`; at `debug`,
 
 ## Configuration
 
-See [`config.example.toml`](./config.example.toml). In short: a
-`[[boards]]` entry per board, with its `system`, `stop` and filters, or
+Commands manage the file, `~/.config/urbanist-timetable/config.toml` unless
+`--config` names another:
+
+- `config add` adds a board, and creates the file with the first one.
+- `config show` lists the boards and the settings for the whole file, and
+  `config show BOARD` every setting a board can take, each with its value or
+  default and what it does.
+- `config edit` lists the same settings and changes the ones you pick. It checks
+  each answer, and searches for stops as `add` does.
+- `config remove BOARD` takes a board out, and offers to take out a
+  `[providers]` section that no other board uses.
+- `config tidy` puts the file in order without changing what it means, and
+  converts one written for v0.11 or earlier.
+
+`edit`, `remove` and `tidy` show the difference and ask before saving. `edit` and
+`remove` leave the rest of the file as it is, and `tidy` keeps every comment.
+`--stdout` prints the result instead, for a file that is mounted read-only. No
+command writes a key or password into the file.
+
+To edit it yourself, see [`config.example.toml`](./config.example.toml). In
+short: a `[[boards]]` entry per board, with its `system`, `stop` and filters, or
 several `[[boards.stops]]`; optional `long_waits` and `show_timezone`; and
 for a clock, `[clock]` with its address, `timezone` and `quiet_hours`, and
 each board's `clock` settings, such as its `active_hours` and
@@ -240,14 +261,6 @@ what the tool does not know, such as the feeds of an agency without a
 [verified system](#systems). `${NAME}` in the
 `[clock]` and `[providers.*]` settings is read from the environment, so
 keys and passwords can stay out of the file.
-
-`config show` lists the boards and the settings for the whole file, and
-`config show BOARD` every setting a board can take, each with its value or
-default and what it does.
-
-`config tidy` puts a file in order without changing what it means, and
-converts one written for v0.11 or earlier. It shows the difference and asks
-before saving.
 
 ## Systems
 

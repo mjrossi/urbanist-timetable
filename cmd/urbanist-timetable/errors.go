@@ -303,19 +303,6 @@ func unanswered(err error) bool {
 		errors.As(err, &ne) && ne.Timeout()
 }
 
-// movedError explains a call that names old, once a subcommand and now the
-// command itself. usage stands in for arguments not given. It is nil for any
-// other call.
-func movedError(c *cli.Command, old, usage string) error {
-	if c.Args().First() != old {
-		return nil
-	}
-	if args := c.Args().Tail(); len(args) > 0 {
-		usage = strings.Join(args, " ")
-	}
-	return newUsageError(c, "`%s %s` is now `%s`: use `%s %s`", c.Name, old, c.Name, c.Name, usage)
-}
-
 // onUsageError replaces urfave/cli's response to a bad flag, which prints
 // the whole help, with an error and a hint.
 func onUsageError(_ context.Context, c *cli.Command, err error, _ bool) error {

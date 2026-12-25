@@ -60,6 +60,14 @@ func TestAgenciesSearch(t *testing.T) {
 	}
 }
 
+// "search" was once a subcommand, and is a word like any other.
+func TestAgenciesSearchesForEveryWord(t *testing.T) {
+	fakeDirectories(t)
+	if out, _, err := runCLIOut(t, demoConfig, "agencies", "search", "caltrain"); err != nil || strings.Contains(out, "mdb-") {
+		t.Errorf("err %v, output:\n%s", err, out)
+	}
+}
+
 func TestSystemsShowDirectory(t *testing.T) {
 	fakeDirectories(t)
 	out, _, err := runCLIOut(t, demoConfig, "systems", "mdb-54")
