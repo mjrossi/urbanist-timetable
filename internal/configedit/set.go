@@ -10,6 +10,7 @@ import (
 
 	"github.com/mjrossi/urbanist-timetable/internal/config"
 	"github.com/mjrossi/urbanist-timetable/internal/termout"
+	"github.com/mjrossi/urbanist-timetable/internal/tomlout"
 )
 
 // Change is a new value for one setting.
@@ -160,6 +161,19 @@ func (c Change) find(src string) (place, error) {
 func CanSet(src string, board, stop int) error {
 	_, err := Change{Board: board, Stop: stop}.find(src)
 	return err
+}
+
+// Rename returns the file src with another name for a board.
+func Rename(src string, board int, name string) (string, error) {
+	p, err := Change{Board: board, Stop: -1}.find(src)
+	if err != nil {
+		return "", err
+	}
+	out, ok := p.replace([]string{"name"}, Change{Value: tomlout.String(name)})
+	if !ok {
+		return "", errors.New("the board has no name in the file")
+	}
+	return out, Check(out)
 }
 
 func (c Change) apply(src string) (string, error) {

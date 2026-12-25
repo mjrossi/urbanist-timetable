@@ -103,6 +103,10 @@ func maskComment(c string, inHeaders bool) string {
 	}
 	for _, m := range setting.FindAllStringSubmatchIndex(c, -1) {
 		name, value := strings.ToLower(c[m[2]:m[3]]), c[m[1]:]
+		if strings.HasPrefix(value, "https://") || strings.HasPrefix(value, "http://") {
+			// Such as where to get a key. Mask hides what is secret in it.
+			continue
+		}
 		if (name == "headers" || isSecret([]string{name})) && isLiteral(strings.Trim(value, `"' `)) {
 			return c[:m[1]] + hidden
 		}

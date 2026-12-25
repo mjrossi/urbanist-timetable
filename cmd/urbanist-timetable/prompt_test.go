@@ -338,7 +338,8 @@ func TestPrompterNotesAbsentLines(t *testing.T) {
 		input string
 		want  []string
 	}{
-		"kept":      {"1, SL9\n\n", []string{"1", "SL9"}},
+		"kept":      {"1, SL9\nkeep\n", []string{"1", "SL9"}},
+		"all":       {"SL9\n\n", nil},
 		"corrected": {"SL9\n2\n", []string{"2"}},
 	}
 	for name, tt := range tests {

@@ -158,23 +158,52 @@ the repository and run `docker build -t urbanist-timetable .`.
 `${NAME}` in the `[clock]` and `[providers.*]` settings is read from the
 environment, so keys and passwords can stay out of `config.toml`. Pass
 them with `-e NAME=...` or Compose's `environment:`. A variable that is
-referenced but not set is a configuration error.
+referenced but not set is a configuration error for the clock; `departures`
+shows the boards that do not need it, and the schedule where that needs no key.
 
 ### Updating from v0.11 or earlier
 
 The configuration format changed after v0.11. This version still reads the
-old one, with a warning in the logs; the next will not. Update the container
-first, then convert the file with the new image:
+old one, with a warning in the logs; the next will not.
 
-```bash
-cp -p config.toml config.toml.bak
-(umask 077; urbanist-timetable config tidy --stdout > config.new) && cat config.new > config.toml && rm config.new
-docker restart urbanist-timetable
-```
+1. Keep a copy of the file, which v0.11 needs if you go back:
 
-`urbanist-timetable` is the alias from [step 1](#1-create-the-config). `cat`
-keeps the file's owner and permissions. To go back, put `config.toml.bak` in
-its place first: v0.11 cannot read the new format.
+   ```bash
+   cp -p config.toml config.toml.v0.11
+   ```
+
+2. Replace the container with one from the new image. If you pinned a version,
+   change it first, in the alias from [step 1](#1-create-the-config) too. With
+   Compose:
+
+   ```bash
+   docker compose pull && docker compose up -d
+   ```
+
+   With `docker run`, restarting is not enough, because a container keeps its
+   image:
+
+   ```bash
+   docker pull ghcr.io/mjrossi/urbanist-timetable:latest
+   docker rm -f urbanist-timetable    # then `docker run` again, as in step 6
+   ```
+
+3. Convert the file, with the alias. `urbanist-timetable --version` must say
+   0.12 or later. `cat` keeps the file's owner and permissions:
+
+   ```bash
+   (umask 077; urbanist-timetable config tidy --stdout > config.new) && cat config.new > config.toml && rm config.new
+   ```
+
+4. Restart the container, with `docker compose restart` or
+   `docker restart urbanist-timetable`.
+
+To go back, put `config.toml.v0.11` in place of `config.toml` before you change
+the image. v0.11 cannot read the new format, and its error prints the lines
+around each setting it does not know, which can include a password.
+
+`config tidy` does not convert boards that are written as one inline list: write
+them as `[[boards]]` first.
 
 ## Layouts
 

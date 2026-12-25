@@ -51,7 +51,7 @@ func addCommand() *cli.Command {
 		Flags: append(append(boardFlags(), feedFlags()...),
 			&cli.BoolFlag{Name: "stdout", Usage: "print the file with the board added instead of writing it"},
 		),
-		Action: addConfig,
+		Action: savesLast(addConfig),
 	}
 }
 
@@ -67,6 +67,9 @@ func boardFlags() []cli.Flag {
 }
 
 func addConfig(ctx context.Context, c *cli.Command) error {
+	if c.Args().Present() {
+		return newUsageError(c, "add takes no words: run `config add` alone to search, or give --system and --stop")
+	}
 	path := c.String("config")
 	old, exists, err := readForAdding(c, path)
 	if err != nil {

@@ -822,3 +822,37 @@ func TestLongWaitsRefusesOtherValues(t *testing.T) {
 		})
 	}
 }
+
+// A system whose key is not set must not stop the boards of the others.
+func TestBoardsWithoutTheirKeys(t *testing.T) {
+	t.Setenv("METRO_LISBOA_CLIENT_ID", "")
+	t.Setenv("METRO_LISBOA_CLIENT_SECRET", "")
+	t.Setenv("TOWN_API_KEY", "")
+	srv := townServer(t)
+	zip := "static_url = \"" + srv.URL + "/gtfs.zip\"\n"
+	src := "[providers.free]\n" + zip + "\n[providers.town]\n" + zip + "realtime_urls = [\"" + srv.URL + "/rt\"]\napi_key = \"${TOWN_API_KEY}\"\n" +
+		"\n[[boards]]\nname = \"home\"\nsystem = \"free\"\nstop = \"235\"\n" +
+		"\n[[boards]]\nname = \"keyed\"\nsystem = \"town\"\nstop = \"236\"\n" +
+		"\n[[boards]]\nname = \"lisbon\"\nsystem = \"metro-lisboa\"\nstop = \"BC\"\n"
+	const note = "note: town is from the schedule only, without live times: set TOWN_API_KEY in the environment\n"
+
+	out, stderr, err := runCLIOut(t, src, "departures")
+	if err != nil || !strings.Contains(out, "Town Hall") || !strings.Contains(out, "Harbor") {
+		t.Errorf("all: err %v, output:\n%s", err, out)
+	}
+	if !strings.Contains(stderr, note) || !strings.Contains(stderr, "board lisbon: ") || !strings.Contains(stderr, "METRO_LISBOA_CLIENT_ID and METRO_LISBOA_CLIENT_SECRET") {
+		t.Errorf("all: stderr:\n%s", stderr)
+	}
+	if out, stderr, err := runCLIOut(t, src, "departures", "home"); err != nil || stderr != "" || !strings.Contains(out, "Town Hall") {
+		t.Errorf("home: err %v, stderr %q, output:\n%s", err, stderr, out)
+	}
+	if _, _, err := runCLIOut(t, src, "departures", "lisbon"); err == nil || !strings.HasPrefix(hint(err), "get a key at ") {
+		t.Errorf("lisbon: err %v, hint %q", err, hint(err))
+	}
+	if out, stderr, err := runCLIOut(t, src, "stops", "town", "harbor"); err != nil || !strings.Contains(stderr, note) || !strings.Contains(out, "236") {
+		t.Errorf("stops: err %v, stderr %q, output:\n%s", err, stderr, out)
+	}
+	if _, _, err := runCLIOut(t, src, "config", "validate"); err == nil {
+		t.Error("config validate passes without the keys that the clock needs")
+	}
+}

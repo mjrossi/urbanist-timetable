@@ -98,7 +98,7 @@ func TestStopsSearchPrintsMatches(t *testing.T) {
 	src := demoConfig + fmt.Sprintf("[providers.carrismetropolitana]\nbase_url = %q\n", srv.URL)
 	tests := map[string]struct{ search, want string }{
 		"match":    {"cais", "010001  Cais do Sodré\n"},
-		"no match": {"nowhere", "no stops found; try fewer words, or only the start of one\n"},
+		"no match": {"nowhere", "no stops found; check the spelling, or try fewer words, or only the start of one\n"},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -469,5 +469,17 @@ stop = "x"
 		if !strings.Contains(out, `"lifetimeMs"`) {
 			t.Errorf("%q: the other board is missing:\n%s", args, out)
 		}
+	}
+}
+
+func TestRankStops(t *testing.T) {
+	stops := []transit.Stop{{ID: "a", Name: "Beverly"}, {ID: "b", Name: "Cedar Park Street"}, {ID: "c", Name: "Park Street Station"}, {ID: "d", Name: "Park Street"}, {ID: "e", Name: "park street"}}
+	rankStops(stops, "Park Street")
+	var got strings.Builder
+	for _, s := range stops {
+		got.WriteString(s.ID)
+	}
+	if got.String() != "decba" {
+		t.Errorf("order %s, want decba", got.String())
 	}
 }

@@ -64,7 +64,7 @@ func writeSystemsJSON(w io.Writer, systems []directory.System) error {
 func writeSystems(c *cli.Command, res directory.Results) {
 	w, ew := c.Root().Writer, c.Root().ErrWriter
 	if len(res.Systems) == 0 {
-		fmt.Fprintln(w, "no agencies found; try the city or region, or the country for national railways and other countrywide feeds")
+		fmt.Fprintln(w, "no agencies found; check the spelling, or try the city or region, or the country for national railways and other countrywide feeds")
 	}
 	if len(res.Systems) > 0 {
 		termout.Table(w, systemRows(res.Systems, false))

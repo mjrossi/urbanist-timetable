@@ -214,3 +214,51 @@ api_key_param = "key"
 		}
 	}
 }
+
+func TestMistakesAreExplained(t *testing.T) {
+	const board = "[[boards]]\nname = \"a\"\n"
+	for src, want := range map[string]string{
+		board + "stop = 127\n":              "config: line 3: boards.stop: put the value in quotes",
+		board + "lines = \"1\"\n":           `config: line 3: boards.lines: give a list, such as ["1", "2"]`,
+		board + "per_row = \"2\"\n":         "config: line 3: boards.per_row: give a whole number, without quotes",
+		board + "keep_canceled = \"yes\"\n": "config: line 3: boards.keep_canceled: give true or false, without quotes",
+		board + "stop = \"127\nx = 1\n":     "config: line 3: basic strings cannot have new lines: is a closing quote missing?",
+	} {
+		if _, err := config.Decode([]byte(src)); err == nil || err.Error() != want {
+			t.Errorf("%q:\n got %v\nwant %s", src, err, want)
+		}
+	}
+}
+
+func TestConfigWithoutKeys(t *testing.T) {
+	f := decode(t, `[clock]
+url = "http://c"
+password = "${CLOCK_PASSWORD}"
+[providers.town]
+static_url = "https://town.example/${PLACE}.zip"
+api_key = "${TOWN_KEY}"
+[[boards]]
+name = "a"
+system = "town"
+stop = "1"
+[[boards]]
+name = "b"
+system = "cta"
+stop = "1"
+[[boards]]
+name = "c"
+system = "tfl"
+stop = "1"
+`)
+	env := map[string]string{"PLACE": "town", "TOWN_KEY": ""}
+	cfg, missing, err := f.ConfigWithoutKeys(func(name string) (string, bool) { v, ok := env[name]; return v, ok })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if diff := cmp.Diff(map[string][]string{"town": {"TOWN_KEY"}, "cta": {"CTA_API_KEY"}}, missing); diff != "" {
+		t.Errorf("missing (-want +got):\n%s", diff)
+	}
+	if _, set := cfg.Providers["tfl"]["app_key"]; set {
+		t.Error("tfl has a key that is not set")
+	}
+}

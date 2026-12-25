@@ -488,6 +488,14 @@ func (b *Board) validate() error {
 	if b.Window < 0 || b.Clock.MaxStale < 0 || b.Clock.Duration < 0 {
 		errs = append(errs, errors.New("durations must not be negative"))
 	}
+	for _, d := range []struct {
+		name  string
+		value Duration
+	}{{"window", b.Window}, {"clock.max_stale", b.Clock.MaxStale}, {"clock.duration", b.Clock.Duration}} {
+		if err := checkUnit(d.name, d.value); err != nil {
+			errs = append(errs, err)
+		}
+	}
 	for j, s := range b.Stops {
 		for _, err := range s.validate() {
 			errs = append(errs, fmt.Errorf("%s%w", b.stopLabel(j), err))
@@ -505,6 +513,15 @@ func (b *Board) stopLabel(j int) string {
 	return fmt.Sprintf("stops[%d]: ", j)
 }
 
+// checkUnit reports a duration written as a bare number, which decodes as
+// nanoseconds.
+func checkUnit(name string, d Duration) error {
+	if d > 0 && d.D() < time.Millisecond {
+		return fmt.Errorf(`%s: give a time with its unit, in quotes, such as "90s" or "5m"`, name)
+	}
+	return nil
+}
+
 func (s Stop) validate() []error {
 	if err := checkSource(s.System, s.ID); err != nil {
 		return []error{err}
@@ -512,6 +529,9 @@ func (s Stop) validate() []error {
 	var errs []error
 	if s.MinLead < 0 {
 		errs = append(errs, errors.New("min_lead must not be negative"))
+	}
+	if err := checkUnit("min_lead", s.MinLead); err != nil {
+		errs = append(errs, err)
 	}
 	if fb := s.Fallback; fb != nil {
 		if err := checkSource(fb.System, fb.ID); err != nil {

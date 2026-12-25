@@ -37,7 +37,7 @@ func editCommand() *cli.Command {
 			&cli.BoolFlag{Name: "stdout", Usage: "print the changed file instead of saving it"},
 		},
 		ShellComplete: completeFirst(completeBoards),
-		Action: func(ctx context.Context, c *cli.Command) error {
+		Action: savesLast(func(ctx context.Context, c *cli.Command) error {
 			if c.Args().Len() > 1 {
 				return newUsageError(c, "edit takes one board")
 			}
@@ -64,7 +64,7 @@ func editCommand() *cli.Command {
 				return openNamed(ctx, c, dir, file, system)
 			}}
 			return e.save(ctx, c.Root().Writer, board, c.Bool("stdout"))
-		},
+		}),
 	}
 }
 
@@ -87,6 +87,8 @@ type editor struct {
 	path string
 	// src is the file with the changes so far.
 	src string
+	// shown is how many settings the list has numbers for.
+	shown int
 	// open opens a system as a board names it. missing lists the variables it
 	// lacks, and with them p can be nil.
 	open func(ctx context.Context, file *config.File, system string) (p transit.Provider, missing []string, err error)
@@ -159,14 +161,24 @@ func (e *editor) askSettings(ctx context.Context, name string) error {
 			return err
 		}
 	}
+	rename := ""
+	if board >= 0 {
+		rename = ", \"name\" to rename the board"
+	}
 	settings := e.list(board, stop)
 	for {
-		answer, err := e.line(ctx, fmt.Sprintf("\nSetting to change [1-%d or its name], ? to list them again, or Enter to finish: ", len(settings)))
+		answer, err := e.line(ctx, fmt.Sprintf("\nSetting to change [1-%d or its name]%s, ? to list them again, or Enter to finish: ", e.shown, rename))
 		if err != nil || answer == "" {
 			return err
 		}
 		if answer == "?" {
 			settings = e.list(board, stop)
+			continue
+		}
+		if a := strings.ToLower(answer); board >= 0 && (a == "name" || a == "rename") {
+			if err := e.rename(ctx, board); err != nil {
+				return err
+			}
 			continue
 		}
 		s, problem := pickSetting(settings, answer)
@@ -260,6 +272,7 @@ func (e *editor) list(board, stop int) []placed {
 			}
 			fmt.Fprintf(e.out, "\n%s %s changed in %s itself.\n", sectionNames(names, "and"), verb, e.path)
 		}
+		e.shown = len(out)
 		return out
 	}
 	l.scope, l.stop = config.ScopeStop, stop
@@ -270,8 +283,35 @@ func (e *editor) list(board, stop int) []placed {
 	l.print(heading, false)
 	l.scope, l.stop = config.ScopeBoard, -1
 	l.print("The board", false)
+	e.shown = len(out)
+	if !file.HasClock() {
+		l.w = io.Discard
+		fmt.Fprintln(e.out, "\nThe settings for a clock are not listed, as the file has no clock's address.")
+	}
 	l.print("On the clock", true)
+	if file.HasClock() {
+		e.shown = len(out)
+	}
 	return out
+}
+
+// rename asks for a board's new name.
+func (e *editor) rename(ctx context.Context, board int) error {
+	names := e.file().BoardNames()
+	old := e.file().Boards()[board].Name
+	e.taken = slices.DeleteFunc(names, func(n string) bool { return n == old })
+	name, err := e.askBoard(ctx, old)
+	if err != nil || name == old {
+		return err
+	}
+	src, err := configedit.Rename(e.src, board, name)
+	if err != nil {
+		e.refuse(err)
+		return nil
+	}
+	e.src = src
+	fmt.Fprintf(e.out, "Now name = %s\n", tomlout.String(name))
+	return nil
 }
 
 // pickSetting finds a setting by its number or name. The part of the name
@@ -348,7 +388,7 @@ func (e *editor) change(ctx context.Context, s placed) error {
 	prompt := "New value"
 	switch {
 	case s.Key == "clock.password":
-		prompt = "Environment variable that holds it"
+		prompt = "Name of the environment variable that holds it, not the password"
 	case s.Kind == config.KindList:
 		prompt += ", with commas between several"
 	case s.Kind == config.KindYesNo:

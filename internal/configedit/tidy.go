@@ -172,7 +172,7 @@ func arrange(sections []section, drop map[string]string) ([]section, error) {
 	root := sections[0]
 	var clock, providers []section
 	var boards [][]section
-	var dropped []string
+	var dropped []item
 	for _, s := range sections[1:] {
 		switch {
 		case s.board >= 0:
@@ -183,7 +183,10 @@ func arrange(sections []section, drop map[string]string) ([]section, error) {
 		case s.key[0] == "clock":
 			clock = append(clock, s)
 		case len(s.key) > 1 && drop[s.key[1]] != "":
-			dropped = append(dropped, s.comments()...)
+			if about := s.comments(); len(about) > 0 {
+				from := "# From [providers." + tomlout.Key(s.key[1]) + "], which is not needed:"
+				dropped = append(dropped, item{gap: true, lead: append([]string{from}, about...)})
+			}
 		default:
 			providers = append(providers, s)
 		}
@@ -200,9 +203,7 @@ func arrange(sections []section, drop map[string]string) ([]section, error) {
 		}
 		clock[0].add(append(written, moved...)...)
 	}
-	if len(dropped) > 0 {
-		root.items = append(root.items, item{gap: true, lead: dropped})
-	}
+	root.items = append(root.items, dropped...)
 
 	out := append([]section{root}, clock...)
 	out = append(out, providers...)

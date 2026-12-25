@@ -27,7 +27,7 @@ func removeCommand() *cli.Command {
 			&cli.BoolFlag{Name: "stdout", Usage: "print the file without the board instead of saving it"},
 		},
 		ShellComplete: completeFirst(completeBoards),
-		Action: func(ctx context.Context, c *cli.Command) error {
+		Action: savesLast(func(ctx context.Context, c *cli.Command) error {
 			if c.Args().Len() != 1 {
 				return newUsageError(c, "give the name of a board to remove")
 			}
@@ -59,7 +59,7 @@ func removeCommand() *cli.Command {
 				return errCannotAsk(c)
 			}
 			return removeBoard(ctx, newPrompter(c), c.Root().Writer, path, old, name, c.Bool("yes"))
-		},
+		}),
 	}
 }
 

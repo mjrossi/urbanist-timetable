@@ -22,8 +22,9 @@ version may break configuration.
     `poll_interval`, `active_hours`, `max_stale` and `timezone` into its
     `clock`.
 
-  With Docker, pull the new image first, then see "Updating from v0.11 or
-  earlier" in [docs/clock.md](docs/clock.md).
+  With Docker, follow "Updating from v0.11 or earlier" in
+  [docs/clock.md](docs/clock.md). Keep a copy of the old file: v0.11 cannot
+  read the new one, and its error can print a password from it.
 - `config add` writes the new format, and asks for `config tidy` first on a file
   in the old one.
 - The commands that v0.11 renamed are no longer explained: `agencies search`,
@@ -44,6 +45,10 @@ version may break configuration.
 - `config edit [BOARD]` changes settings by question: it lists them as `show`
   does, checks each answer, searches for stops as `add` does, and saves once at
   the end, after showing the difference. The rest of the file stays as it is.
+  It also renames a board.
+- `departures` and `stops` use a system's schedule when its key is not set and
+  the schedule needs none. A board whose system needs a key for everything no
+  longer stops the others.
 - `config remove BOARD` takes a board out, after showing what goes, and offers to
   remove a `[providers]` section that no other board uses. The rest of the file
   stays as it is.
@@ -69,8 +74,15 @@ version may break configuration.
   `departures` even when it is yours. Earlier versions refuse a file with
   this key, so remove it before going back to one.
 
+### Changed
+
+- `stops` lists the stops with the name you searched for first.
+- A mistake in the configuration is explained with its line and what to write.
+
 ### Fixed
 
+- A time without its unit, such as `window = 60`, is an error. It was read as
+  60 nanoseconds, so the board showed nothing.
 - An error about an unknown setting names it and its line, and no longer
   prints the lines around it, which could hold a password.
 - When `config add` cannot write the file, as with a read-only mount, it says

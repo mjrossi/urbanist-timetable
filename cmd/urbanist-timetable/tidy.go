@@ -18,6 +18,7 @@ import (
 	"github.com/mjrossi/urbanist-timetable/internal/configedit"
 	"github.com/mjrossi/urbanist-timetable/internal/linediff"
 	"github.com/mjrossi/urbanist-timetable/internal/termout"
+	"github.com/mjrossi/urbanist-timetable/internal/tomlout"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit/catalog"
 )
 
@@ -35,7 +36,7 @@ func tidyCommand() *cli.Command {
 			&cli.BoolFlag{Name: "yes", Usage: "save without asking"},
 			&cli.BoolFlag{Name: "stdout", Usage: "print the tidied file instead of saving it"},
 		},
-		Action: tidyConfig,
+		Action: savesLast(tidyConfig),
 	}
 }
 
@@ -106,7 +107,22 @@ func noteRenamed(w io.Writer, old *config.File, src string) {
 		}
 		if id, _ := catalog.Identify(name, old.Blocks()[name]); id != name {
 			fmt.Fprintf(w, "note: without [providers.%s], commands such as `departures %s` need %s in its place\n", termout.Clean(name), termout.Clean(name), id)
+			if strings.Contains(src, tomlout.String(name)) {
+				fmt.Fprintf(w, "note: a comment still names %s, perhaps in a board that is commented out: write system = %s there\n", tomlout.String(name), tomlout.String(id))
+			}
 		}
+	}
+}
+
+// savesLast is action, which saves as its last step, saying so when it is
+// interrupted before that.
+func savesLast(action cli.ActionFunc) cli.ActionFunc {
+	return func(ctx context.Context, c *cli.Command) error {
+		err := action(ctx, c)
+		if errors.Is(err, context.Canceled) {
+			fmt.Fprintln(c.Root().ErrWriter, "Nothing was saved.")
+		}
+		return err
 	}
 }
 

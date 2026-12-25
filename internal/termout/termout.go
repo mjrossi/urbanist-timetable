@@ -236,13 +236,17 @@ func colored(name, color string) string {
 // printed elsewhere can scroll away or be cleared by a redraw.
 func footer(b Board) string {
 	var sb strings.Builder
-	if b.Partial {
+	problems := Sentences(b.Problems...)
+	switch {
+	case b.Partial && len(problems) == 0:
+		sb.WriteString("Some data is missing: see the warning.\n")
+	case b.Partial:
 		sb.WriteString("Some data could not be loaded.\n")
 	}
 	if len(b.Fallbacks) > 0 {
 		sb.WriteString("Stop source unavailable; showing " + strings.Join(b.Fallbacks, ", ") + ".\n")
 	}
-	for _, s := range Sentences(b.Problems...) {
+	for _, s := range problems {
 		sb.WriteString(s + "\n")
 	}
 	return sb.String()
@@ -495,7 +499,8 @@ func jsonFor(b Board) jsonBoard {
 func LineNames(deps []transit.Departure) []string {
 	var names []string
 	for _, d := range deps {
-		if n := Clean(cmp.Or(d.Line.ShortName, d.Line.ID)); n != "" {
+		// A feed without its schedule can leave a line without a name.
+		if n := Clean(cmp.Or(d.Line.ShortName, d.Line.ID)); n != "" && n != "unknown" {
 			names = append(names, n)
 		}
 	}

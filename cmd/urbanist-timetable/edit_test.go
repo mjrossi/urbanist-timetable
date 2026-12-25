@@ -179,6 +179,21 @@ func TestConfigEditSaysFirstWhatItCannotChange(t *testing.T) {
 	}
 }
 
+func TestConfigEditRenames(t *testing.T) {
+	file, out, err := runEdit(t, editFileText, "harvard", "name\ntimes-sq\nmy board\nhome\n\ny\n")
+	want := strings.Replace(editFileText, `name = "harvard"`, `name = "home"`, 1)
+	if diff := cmp.Diff(want, file); err != nil || diff != "" || !strings.Contains(out, "already exists") || !strings.Contains(out, `Now name = "home"`) {
+		t.Errorf("err %v, file (-want +got):\n%s\noutput:\n%s", err, diff, out)
+	}
+}
+
+func TestConfigEditWithoutAClockLeavesItsSettingsOut(t *testing.T) {
+	file, out, err := runEdit(t, harvardBoard, "harvard", "clock.layout\nrows\n\ny\n")
+	if err != nil || file != harvardBoard+"clock = { layout = \"rows\" }\n" || strings.Contains(out, "clock.font") {
+		t.Errorf("err %v, file:\n%s\noutput:\n%s", err, file, out)
+	}
+}
+
 func TestConfigEditWithoutBoards(t *testing.T) {
 	src := "[providers.town]\nstatic_url = \"https://town.example/gtfs.zip\"\n"
 	file, out, err := runEdit(t, src, "", "show_timezone\ny\n\ny\n")

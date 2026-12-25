@@ -170,7 +170,7 @@ func TestPartialBoardSaysSo(t *testing.T) {
 	if err := termout.Text(&out, empty, termout.Options{}); err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Contains(out.Bytes(), []byte("Some data could not be loaded")) {
+	if !bytes.Contains(out.Bytes(), []byte("Some data is missing")) {
 		t.Errorf("empty partial board: %q", out.String())
 	}
 }
@@ -192,8 +192,8 @@ func TestFooterExplainsProblems(t *testing.T) {
 		problems  []error
 		want      string
 	}{
-		"none":        {partial: true, want: partial},
-		"other error": {partial: true, problems: []error{errors.New("timeout")}, want: partial},
+		"none":        {partial: true, want: "Some data is missing: see the warning.\n"},
+		"other error": {partial: true, problems: []error{errors.New("timeout")}, want: "Some data is missing: see the warning.\n"},
 		"problem": {
 			partial:  true,
 			problems: []error{&transit.PartialError{Err: fmt.Errorf("gtfsrt: GET x: %w", forbidden)}},

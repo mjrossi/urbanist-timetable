@@ -67,6 +67,8 @@ stop = "key=1"
 		`url = "https://x.example/a?k=it's&b=a\"b"`:                      `url = "https://x.example/a?k=(hidden)&b=(hidden)"`,
 		`url = "https://x.example/@a"`:                                   `url = "https://x.example/@a"`,
 		"# pass = hunter2":                                               "# pass = (hidden)",
+		"# Get a key: https://x.example/a":                               "# Get a key: https://x.example/a",
+		"# key: https://x.example/?k=hunter2":                            "# key: https://x.example/?k=(hidden)",
 		"# pwd: hunter2":                                                 "# pwd: (hidden)",
 		"[a.headers]\n# X-Foo = \"hunter2\"\n[b]\n# X-Foo = \"hunter2\"": "[a.headers]\n# X-Foo = (hidden)\n[b]\n# X-Foo = (hidden)",
 		"# me:hunter2@clock.local":                                       "# (hidden)@clock.local",

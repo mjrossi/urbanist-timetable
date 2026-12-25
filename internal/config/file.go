@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -59,12 +60,44 @@ func Decode(b []byte) (*File, error) {
 			f = names
 		}
 		var de *toml.DecodeError
-		if errors.As(err, &de) && len(de.Key()) > 0 {
-			return &f, fmt.Errorf("config: %s: %w", strings.Join(de.Key(), "."), err)
+		if errors.As(err, &de) {
+			return &f, decodeError(de)
 		}
 		return &f, fmt.Errorf("config: %w", err)
 	}
 	return &f, nil
+}
+
+var wrongType = regexp.MustCompile(`^cannot decode TOML \w+ into .* of type (\S+)$`)
+
+// decodeError says where a mistake is, and in the words of the file rather
+// than of the program that reads it.
+func decodeError(err *toml.DecodeError) error {
+	line, _ := err.Position()
+	msg := strings.TrimPrefix(err.Error(), "toml: ")
+	if m := wrongType.FindStringSubmatch(msg); m != nil {
+		switch typ := m[1]; {
+		case typ == "string":
+			msg = "put the value in quotes"
+		case typ == "bool":
+			msg = "give true or false, without quotes"
+		case strings.HasPrefix(typ, "int"):
+			msg = "give a whole number, without quotes"
+		case strings.HasSuffix(typ, ".DailyWindow"):
+			msg = `give hours in quotes, such as "06:00-23:00"`
+		case strings.HasSuffix(typ, ".Duration"):
+			msg = `give a time with its unit, in quotes, such as "90s" or "5m"`
+		case typ == "[]string":
+			msg = `give a list, such as ["1", "2"]`
+		}
+	}
+	if strings.Contains(msg, "strings cannot have new lines") {
+		msg += ": is a closing quote missing?"
+	}
+	if key := strings.Join(err.Key(), "."); key != "" {
+		msg = key + ": " + msg
+	}
+	return fmt.Errorf("config: line %d: %s", line, msg)
 }
 
 // unknownSettings names the settings in err. Its own text quotes the lines
@@ -222,6 +255,39 @@ func (f *File) Config(lookup func(string) (string, bool)) (*Config, error) {
 		return nil, fmt.Errorf("config: %w", err)
 	}
 	return &c, nil
+}
+
+// ConfigWithoutKeys is Config for a query that can do without some systems:
+// variables that are not set are no error. missing lists them for each
+// [providers] section that lacks any, whose settings are left unexpanded. The
+// clock's settings are not usable.
+func (f *File) ConfigWithoutKeys(lookup func(string) (string, bool)) (cfg *Config, missing map[string][]string, err error) {
+	cfg, err = f.Config(func(name string) (string, bool) {
+		if v, _ := lookup(name); v != "" {
+			return v, true
+		}
+		return "x", true
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	missing = map[string][]string{}
+	for name := range cfg.Providers {
+		raw, written := f.cfg.Providers[name]
+		if !written {
+			raw = map[string]any{"system": name}
+		}
+		unset := map[string]bool{}
+		settings := withKeys(name, raw, !written, lookup, unset)
+		expanded := expandTable(settings, expander(lookup, unset))
+		if len(unset) > 0 {
+			missing[name] = slices.Sorted(maps.Keys(unset))
+			cfg.Providers[name] = settings
+			continue
+		}
+		cfg.Providers[name] = expanded
+	}
+	return cfg, missing, nil
 }
 
 // Parse decodes, expands and validates a file's contents.

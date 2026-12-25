@@ -76,6 +76,16 @@ func loadConfig(c *cli.Command, note func(msg string)) (*config.Config, error) {
 	return file.Config(os.LookupEnv)
 }
 
+// loadWithoutKeys is loadConfig for a query, which systems whose keys are not
+// set do not stop. missing is as File.ConfigWithoutKeys gives it.
+func loadWithoutKeys(c *cli.Command) (cfg *config.Config, missing map[string][]string, err error) {
+	file, err := readConfig(c, warnOn(c))
+	if err != nil {
+		return nil, nil, err
+	}
+	return file.ConfigWithoutKeys(os.LookupEnv)
+}
+
 // readConfig is loadConfig without the checks and the environment.
 func readConfig(c *cli.Command, note func(msg string)) (*config.File, error) {
 	path := c.String("config")

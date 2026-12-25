@@ -165,6 +165,8 @@ func TestInvalid(t *testing.T) {
 		"unquoted quiet int":           {inClock("quiet_hours = 6", minimal), "clock.quiet_hours: "},
 		"unquoted quiet num":           {inClock("quiet_hours = 6.5", minimal), "clock.quiet_hours: "},
 		"unquoted quiet bool":          {inClock("quiet_hours = true", minimal), "clock.quiet_hours: "},
+		"window without a unit":        {minimal + "window = 60\n", "window: give a time with its unit"},
+		"min_lead without a unit":      {minimal + "min_lead = 4\n", "min_lead: give a time with its unit"},
 		"bad zone":                     {inClock("timezone = \"Mars/Olympus\"", minimal), "clock.timezone"},
 		"bad layout":                   {withClock("layout = \"columns\""), "clock: layout"},
 		"bad overflow":                 {withClock("overflow = \"wrap\""), "overflow"},
