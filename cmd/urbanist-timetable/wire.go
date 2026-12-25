@@ -55,14 +55,14 @@ func boardFor(cfg *config.Config, b config.Board, provs map[string]transit.Provi
 	return sb, nil
 }
 
-func newRunners(cfg *config.Config, provs map[string]transit.Provider, out scheduler.Output, log *slog.Logger, now func() time.Time) ([]*scheduler.Runner, error) {
+func newRunners(cfg *config.Config, provs map[string]transit.Provider, out scheduler.Output, log *slog.Logger) ([]*scheduler.Runner, error) {
 	runners := make([]*scheduler.Runner, 0, len(cfg.Boards))
 	for _, b := range cfg.Boards {
 		sb, err := boardFor(cfg, b, provs)
 		if err != nil {
 			return nil, err
 		}
-		runners = append(runners, scheduler.NewRunner(sb, out, log, now))
+		runners = append(runners, scheduler.NewRunner(sb, out, log, nil))
 	}
 	return runners, nil
 }

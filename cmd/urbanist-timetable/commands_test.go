@@ -69,8 +69,8 @@ func TestSystemsCommands(t *testing.T) {
 		want []string
 	}{
 		"list":              {[]string{"systems"}, []string{"Verified systems", "bart", "optional TFL_APP_KEY", "Show how to configure one"}},
-		"show":              {[]string{"systems", "show", "bart"}, []string{"[providers.bart]\nsystem = \"bart\"\n", "# Example stop: "}},
-		"show optional key": {[]string{"systems", "show", "tfl"}, []string{"system = \"tfl\"\n# Optional, once TFL_APP_KEY is set:\n# app_key = \"${TFL_APP_KEY}\"\n"}},
+		"show":              {[]string{"systems", "bart"}, []string{"[providers.bart]\nsystem = \"bart\"\n", "# Example stop: "}},
+		"show optional key": {[]string{"systems", "tfl"}, []string{"system = \"tfl\"\n# Optional, once TFL_APP_KEY is set:\n# app_key = \"${TFL_APP_KEY}\"\n"}},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -85,7 +85,7 @@ func TestSystemsCommands(t *testing.T) {
 			}
 		})
 	}
-	if _, err := runCLI(t, demoConfig, "systems", "show", "nowhere"); err == nil || !strings.Contains(err.Error(), `unknown system "nowhere"`) {
+	if _, err := runCLI(t, demoConfig, "systems", "nowhere"); err == nil || !strings.Contains(err.Error(), `unknown system "nowhere"`) {
 		t.Errorf("err = %v, want unknown system", err)
 	}
 }
@@ -102,7 +102,7 @@ func TestStopsSearchPrintsMatches(t *testing.T) {
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			out, err := runCLI(t, src, "stops", "search", "carrismetropolitana", tt.search)
+			out, err := runCLI(t, src, "stops", "carrismetropolitana", tt.search)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -111,11 +111,11 @@ func TestStopsSearchPrintsMatches(t *testing.T) {
 			}
 		})
 	}
-	out, err := runCLI(t, src, "stops", "search", "--json", "carrismetropolitana", "cais")
+	out, err := runCLI(t, src, "stops", "--json", "carrismetropolitana", "cais")
 	if want := "[\n  {\n    \"id\": \"010001\",\n    \"name\": \"Cais do Sodré\"\n  }\n]\n"; err != nil || out != want {
 		t.Errorf("--json: %q, %v; want %q", out, err, want)
 	}
-	if _, err := runCLI(t, src, "stops", "search", "demo", "x"); err == nil || !strings.Contains(err.Error(), "cannot search stops") {
+	if _, err := runCLI(t, src, "stops", "demo", "x"); err == nil || !strings.Contains(err.Error(), "cannot search stops") {
 		t.Errorf("err = %v, want the provider to lack search", err)
 	}
 }
@@ -393,7 +393,7 @@ func TestHint(t *testing.T) {
 		want string
 	}{
 		"unknown system": {fmt.Errorf("providers.x: %w", fmt.Errorf("%w %q", catalog.ErrUnknownSystem, "atlantis")), "run `urbanist-timetable systems`"},
-		"missing keys":   {errors.Join(errors.New("other"), &catalog.MissingOptionsError{System: "metro-lisboa", Options: []string{"client_id"}}), "run `urbanist-timetable systems show metro-lisboa`"},
+		"missing keys":   {errors.Join(errors.New("other"), &catalog.MissingOptionsError{System: "metro-lisboa", Options: []string{"client_id"}}), "run `urbanist-timetable systems metro-lisboa`"},
 		"refused": {
 			fmt.Errorf("stop search: schedule: gtfsrt: GET http://example.org/gtfs.zip: %w", &net.OpError{Op: "dial", Net: "tcp", Err: errors.New("connection refused")}),
 			noAnswerHint,

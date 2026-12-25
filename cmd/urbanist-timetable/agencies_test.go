@@ -35,7 +35,7 @@ func fakeDirectories(t *testing.T) {
 
 func TestAgenciesSearch(t *testing.T) {
 	fakeDirectories(t)
-	out, stderr, err := runCLIOut(t, demoConfig, "agencies", "search", "mta")
+	out, stderr, err := runCLIOut(t, demoConfig, "agencies", "mta")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +50,7 @@ func TestAgenciesSearch(t *testing.T) {
 		t.Errorf("stderr %q does not say how to add Transitland", stderr)
 	}
 
-	out, _, err = runCLIOut(t, demoConfig, "agencies", "search", "--json", "caltrain")
+	out, _, err = runCLIOut(t, demoConfig, "agencies", "--json", "caltrain")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +62,7 @@ func TestAgenciesSearch(t *testing.T) {
 
 func TestSystemsShowDirectory(t *testing.T) {
 	fakeDirectories(t)
-	out, _, err := runCLIOut(t, demoConfig, "systems", "show", "mdb-54")
+	out, _, err := runCLIOut(t, demoConfig, "systems", "mdb-54")
 	if err != nil {
 		t.Fatal(err)
 	}

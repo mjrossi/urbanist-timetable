@@ -21,14 +21,14 @@ import (
 	"github.com/mjrossi/urbanist-timetable/pkg/transit"
 )
 
-// startConfig writes the file `config init --system bart --stop EMBR`
+// startConfig writes the file `config add --system bart --stop EMBR`
 // would, plus extra, and returns its path.
 func startConfig(t *testing.T, extra string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "config.toml")
 	run := newRootCommand()
 	run.Writer, run.ErrWriter, run.Reader = &bytes.Buffer{}, &bytes.Buffer{}, strings.NewReader("")
-	if err := run.Run(t.Context(), []string{"urbanist-timetable", "--config", path, "config", "init", "--system", "bart", "--stop", "EMBR"}); err != nil {
+	if err := run.Run(t.Context(), []string{"urbanist-timetable", "--config", path, "config", "add", "--system", "bart", "--stop", "EMBR"}); err != nil {
 		t.Fatal(err)
 	}
 	if extra != "" {
@@ -189,10 +189,129 @@ func TestConfigAddToAFileThatCannotTakeABoard(t *testing.T) {
 	}
 }
 
-func TestConfigAddWithoutAFile(t *testing.T) {
-	_, err := runAdd(t, filepath.Join(t.TempDir(), "none.toml"), "--system", "bart", "--stop", "MONT")
-	if err == nil || !strings.Contains(err.Error(), "config init") {
-		t.Errorf("err = %v, want a hint to run config init", err)
+func TestConfigAddCreatesTheFile(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "sub", "config.toml")
+	run := func(args ...string) (string, error) {
+		cmd := newRootCommand()
+		var out, errOut bytes.Buffer
+		cmd.Writer, cmd.ErrWriter = &out, &errOut
+		cmd.Reader = strings.NewReader("")
+		err := cmd.Run(t.Context(), append([]string{"urbanist-timetable", "--config", path, "config", "add"}, args...))
+		return out.String(), err
+	}
+
+	out, err := run("--system", "bart", "--stop", "EMBR", "--lines", "Red-S")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "Saved " + path + ".\nTry: urbanist-timetable departures\n"; out != want {
+		t.Errorf("output %q, want %q", out, want)
+	}
+	cfg, err := config.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.Boards) != 1 || cfg.Boards[0].Name != "bart-embr" || cfg.Boards[0].Stops[0].Stop != "EMBR" || cfg.Boards[0].Stops[0].Lines[0] != "Red-S" {
+		t.Errorf("boards %+v", cfg.Boards)
+	}
+	if fi, err := os.Stat(path); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Errorf("file mode %v, %v", fi.Mode(), err)
+	}
+
+	if diff := cmp.Diff(configedit.Header, readFile(t, path)[:len(configedit.Header)]); diff != "" {
+		t.Errorf("header (-want +got):\n%s", diff)
+	}
+
+	// Another add keeps the first board.
+	if _, err := run("--system", "bart", "--stop", "MONT", "--name", "work"); err != nil {
+		t.Fatal(err)
+	}
+	if cfg, err := config.Load(path); err != nil || len(cfg.Boards) != 2 || cfg.Boards[1].Name != "work" || len(cfg.Providers) != 1 {
+		t.Errorf("after a second add: %+v, %v", cfg, err)
+	}
+
+	out, err = run("--system", "metro-lisboa", "--stop", "MP", "--stdout")
+	if err != nil || !strings.Contains(out, `client_id = "${METRO_LISBOA_CLIENT_ID}"`) {
+		t.Errorf("--stdout: %q, %v", out, err)
+	}
+
+	out, err = run("--system", "bart", "--stop", "EMBR", "--layout", "grid", "--stdout")
+	if err != nil || !strings.Contains(out, "\n[boards.clock]\nlayout = \"grid\"\n") {
+		t.Errorf("--layout: %q, %v", out, err)
+	}
+
+	usage := map[string][]string{
+		"bad layout":     {"--system", "bart", "--stop", "x", "--layout", "big"},
+		"no flags":       nil,
+		"no stop":        {"--system", "bart"},
+		"unknown system": {"--system", "sf-brat", "--stop", "x"},
+		"bad name":       {"--system", "bart", "--stop", "x", "--name", "my board"},
+	}
+	for name, args := range usage {
+		t.Run(name, func(t *testing.T) {
+			if _, err := run(append(args, "--stdout")...); err == nil {
+				t.Error("no error")
+			}
+		})
+	}
+}
+
+func TestConfigAddFromADirectorySystem(t *testing.T) {
+	fakeDirectories(t)
+	path := filepath.Join(t.TempDir(), "config.toml")
+	cmd := newRootCommand()
+	var out, errOut bytes.Buffer
+	cmd.Writer, cmd.ErrWriter = &out, &errOut
+	cmd.Reader = strings.NewReader("")
+	t.Setenv("CALTRAIN_API_KEY", "")
+	if err := cmd.Run(t.Context(), []string{"urbanist-timetable", "--config", path, "config", "add", "--system", "mdb-54", "--stop", "70011"}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "Set CALTRAIN_API_KEY in the environment") {
+		t.Errorf("output %q does not name the key", out.String())
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(b)
+	for _, want := range []string{"# From the Mobility Database (mdb-54).", "[providers.caltrain]\ntype = \"gtfsrt\"", "api_key=${CALTRAIN_API_KEY}", "provider = \"caltrain\"", "name = \"caltrain-70011\""} {
+		if !strings.Contains(src, want) {
+			t.Errorf("config lacks %q:\n%s", want, src)
+		}
+	}
+	t.Setenv("CALTRAIN_API_KEY", "k")
+	if _, err := config.Load(path); err != nil {
+		t.Errorf("written config does not load: %v", err)
+	}
+}
+
+func TestConfigAddToADanglingLink(t *testing.T) {
+	dir := t.TempDir()
+	link, target := filepath.Join(dir, "link.toml"), filepath.Join(dir, "gone.toml")
+	if err := os.Symlink(target, link); err != nil {
+		t.Skip(err)
+	}
+	_, err := runAdd(t, link, "--system", "bart", "--stop", "MONT")
+	if err == nil || !strings.Contains(err.Error(), "link to a file that does not exist") {
+		t.Errorf("err = %v", err)
+	}
+	if _, err := os.Lstat(target); err == nil {
+		t.Error("the link's target was created")
+	}
+}
+
+func TestConfigAddToAnEmptyFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := runAdd(t, path, "--system", "bart", "--stop", "MONT"); err != nil || !strings.HasPrefix(out, "Added board bart-mont") {
+		t.Errorf("out %q, err %v", out, err)
+	}
+	if _, err := config.Load(path); err != nil {
+		t.Error(err)
 	}
 }
 

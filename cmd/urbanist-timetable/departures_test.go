@@ -169,7 +169,7 @@ func TestDeparturesWithOneStopFailing(t *testing.T) {
 		t.Errorf("completions %q; want only the stop that answered", out)
 	}
 	_, _, err = runCLIOut(t, src, "departures", "cm", "999998", "999999")
-	if !errors.Is(err, transit.ErrUnknownStop) || hint(err) != "find stop IDs with `urbanist-timetable stops search cm 999998 999999`" {
+	if !errors.Is(err, transit.ErrUnknownStop) || hint(err) != "find stop IDs with `urbanist-timetable stops cm 999998 999999`" {
 		t.Errorf("all failing: err = %v, hint %q", err, hint(err))
 	}
 }

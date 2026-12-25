@@ -19,30 +19,29 @@ import (
 
 func agenciesCommand() *cli.Command {
 	return &cli.Command{
-		Name:  "agencies",
-		Usage: "find the transit system of an agency",
-		Commands: []*cli.Command{{
-			Name:      "search",
-			Usage:     "search agencies by name or place, for the systems that carry them",
-			ArgsUsage: "<words...>",
-			Description: "Searches the verified systems, the Mobility Database's list of feeds, and,\n" +
-				"with " + directory.TransitlandKeyVar + " set, Transitland's operators. Each result is an agency\n" +
-				"and the system that carries it, whose ID works in `departures`, `stops search`\n" +
-				"and `systems show`. A regional or national feed carries many agencies, so its\n" +
-				"ID can appear on several rows. The agency is whoever published the data, so\n" +
-				"if a name finds nothing, try the city. Countrywide feeds, such as national\n" +
-				"railways, are found by the country's name.\n\n" +
-				"   urbanist-timetable agencies search lisbon\n" +
-				"   urbanist-timetable agencies search metro-north",
-			Flags:  []cli.Flag{&cli.BoolFlag{Name: "json", Usage: "print JSON instead of text"}},
-			Action: searchAgencies,
-		}},
+		Name:      "agencies",
+		Usage:     "search agencies by name or place, for the systems that carry them",
+		ArgsUsage: "<words...>",
+		Description: "Searches the verified systems, the Mobility Database's list of feeds, and,\n" +
+			"with " + directory.TransitlandKeyVar + " set, Transitland's operators. Each result is an agency\n" +
+			"and the system that carries it, whose ID works in `departures`, `stops`\n" +
+			"and `systems`. A regional or national feed carries many agencies, so its\n" +
+			"ID can appear on several rows. The agency is whoever published the data, so\n" +
+			"if a name finds nothing, try the city. Countrywide feeds, such as national\n" +
+			"railways, are found by the country's name.\n\n" +
+			"   urbanist-timetable agencies lisbon\n" +
+			"   urbanist-timetable agencies metro-north",
+		Flags:  []cli.Flag{&cli.BoolFlag{Name: "json", Usage: "print JSON instead of text"}},
+		Action: searchAgencies,
 	}
 }
 
 func searchAgencies(ctx context.Context, c *cli.Command) error {
+	if err := movedError(c, "search", "<agency or city>"); err != nil {
+		return err
+	}
 	if !c.Args().Present() {
-		return newUsageError(c, "give an agency or city to search for, such as `agencies search lisbon`")
+		return newUsageError(c, "give an agency or city to search for, such as `agencies lisbon`")
 	}
 	res, err := newDirectory(c).Search(ctx, strings.Join(c.Args().Slice(), " "))
 	for _, p := range res.Problems {
@@ -86,14 +85,14 @@ func writeSystems(c *cli.Command, res directory.Results) {
 		fmt.Fprintln(ew, unsureNote)
 	}
 	if len(res.Systems) > 0 && isTerminal(c.Root().Writer) {
-		fmt.Fprintf(ew, "\nFind a stop: urbanist-timetable stops search %s <words...>\n", res.Systems[0].ID)
+		fmt.Fprintf(ew, "\nFind a stop: urbanist-timetable stops %s <words...>\n", res.Systems[0].ID)
 	}
 }
 
 // unsureNote explains dataLabel's "realtime?". A search row cannot tell
 // whether the system will read the agency's feeds directly or through
-// Transitland: working that out costs requests, so `systems show` does it.
-const unsureNote = "realtime? = the agency publishes predictions; read through Transitland they may be missing, and `systems show` tells which way a system is read; departures mark schedule-only times with *"
+// Transitland: working that out costs requests, so `systems ID` does it.
+const unsureNote = "realtime? = the agency publishes predictions; read through Transitland they may be missing, and `systems ID` tells which way a system is read; departures mark schedule-only times with *"
 
 // dataLabel names what departures a system gives. Through Transitland,
 // that the agency publishes predictions does not mean Transitland merges

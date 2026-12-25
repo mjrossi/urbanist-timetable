@@ -1,6 +1,10 @@
 package configedit
 
 import (
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -76,5 +80,18 @@ func TestUnused(t *testing.T) {
 		if got := unused(tt.name, tt.taken); got != tt.want {
 			t.Errorf("unused(%q, %v) = %q, want %q", tt.name, tt.taken, got, tt.want)
 		}
+	}
+}
+
+func TestCreateNeverOverwrites(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "sub", "config.toml")
+	if err := Create(path, "first"); err != nil {
+		t.Fatal(err)
+	}
+	if err := Create(path, "second"); !errors.Is(err, fs.ErrExist) {
+		t.Errorf("err = %v, want ErrExist", err)
+	}
+	if b, err := os.ReadFile(path); err != nil || string(b) != "first" {
+		t.Errorf("read %q, %v", b, err)
 	}
 }

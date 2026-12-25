@@ -174,7 +174,7 @@ func completeBoards(c *cli.Command) []recent.Entry {
 	return bare(file.BoardNames())
 }
 
-// boardFlagValues completes `config init` and `config add`: --stop offers
+// boardFlagValues completes `config add`: --stop offers
 // the stops found in the system that --system names.
 var boardFlagValues = map[string]func(*cli.Command) []recent.Entry{
 	"system": completeSystems,

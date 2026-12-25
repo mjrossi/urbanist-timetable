@@ -6,86 +6,17 @@ import (
 	"context"
 	"errors"
 	"io"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/go-cmp/cmp"
 
-	"github.com/mjrossi/urbanist-timetable/internal/config"
 	"github.com/mjrossi/urbanist-timetable/internal/configedit"
 	"github.com/mjrossi/urbanist-timetable/internal/directory"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit/catalog"
 )
-
-func TestConfigInitFromFlags(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "sub", "config.toml")
-	run := func(args ...string) (string, error) {
-		cmd := newRootCommand()
-		var out, errOut bytes.Buffer
-		cmd.Writer, cmd.ErrWriter = &out, &errOut
-		cmd.Reader = strings.NewReader("")
-		err := cmd.Run(t.Context(), append([]string{"urbanist-timetable", "--config", path, "config", "init"}, args...))
-		return out.String(), err
-	}
-
-	out, err := run("--system", "bart", "--stop", "EMBR", "--lines", "Red-S")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := "Saved " + path + ".\nTry: urbanist-timetable departures\n"; out != want {
-		t.Errorf("output %q, want %q", out, want)
-	}
-	cfg, err := config.Load(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(cfg.Boards) != 1 || cfg.Boards[0].Name != "bart-embr" || cfg.Boards[0].Stops[0].Stop != "EMBR" || cfg.Boards[0].Stops[0].Lines[0] != "Red-S" {
-		t.Errorf("boards %+v", cfg.Boards)
-	}
-	if fi, err := os.Stat(path); err != nil || fi.Mode().Perm() != 0o600 {
-		t.Errorf("file mode %v, %v", fi.Mode(), err)
-	}
-
-	if _, err := run("--system", "bart", "--stop", "MONT"); err == nil || !strings.Contains(err.Error(), "already exists") {
-		t.Errorf("second init: err = %v, want a refusal", err)
-	}
-	if _, err := run("--system", "bart", "--stop", "MONT", "--name", "work", "--force"); err != nil {
-		t.Errorf("--force: %v", err)
-	}
-	if cfg, _ := config.Load(path); cfg == nil || cfg.Boards[0].Name != "work" {
-		t.Errorf("--force did not replace the file")
-	}
-
-	out, err = run("--system", "metro-lisboa", "--stop", "MP", "--stdout")
-	if err != nil || !strings.Contains(out, `client_id = "${METRO_LISBOA_CLIENT_ID}"`) {
-		t.Errorf("--stdout: %q, %v", out, err)
-	}
-
-	out, err = run("--system", "bart", "--stop", "EMBR", "--layout", "grid", "--stdout")
-	if err != nil || !strings.Contains(out, "\n[boards.clock]\nlayout = \"grid\"\n") {
-		t.Errorf("--layout: %q, %v", out, err)
-	}
-
-	usage := map[string][]string{
-		"bad layout":     {"--system", "bart", "--stop", "x", "--layout", "big"},
-		"no flags":       nil,
-		"no stop":        {"--system", "bart"},
-		"unknown system": {"--system", "sf-brat", "--stop", "x"},
-		"bad name":       {"--system", "bart", "--stop", "x", "--name", "my board"},
-	}
-	for name, args := range usage {
-		t.Run(name, func(t *testing.T) {
-			if _, err := run(append(args, "--stdout")...); err == nil {
-				t.Error("no error")
-			}
-		})
-	}
-}
 
 // fakeSource searches a fixed list of stops and has one line at each.
 type fakeSource struct{ stops []transit.Stop }
@@ -292,36 +223,6 @@ func TestPrompterReportsAFailedLookup(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "Could not use mdb-54: mobility database: offline") {
 		t.Errorf("prompts:\n%s", out.String())
-	}
-}
-
-func TestConfigInitFromADirectorySystem(t *testing.T) {
-	fakeDirectories(t)
-	path := filepath.Join(t.TempDir(), "config.toml")
-	cmd := newRootCommand()
-	var out, errOut bytes.Buffer
-	cmd.Writer, cmd.ErrWriter = &out, &errOut
-	cmd.Reader = strings.NewReader("")
-	t.Setenv("CALTRAIN_API_KEY", "")
-	if err := cmd.Run(t.Context(), []string{"urbanist-timetable", "--config", path, "config", "init", "--system", "mdb-54", "--stop", "70011"}); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(out.String(), "Set CALTRAIN_API_KEY in the environment") {
-		t.Errorf("output %q does not name the key", out.String())
-	}
-	b, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	src := string(b)
-	for _, want := range []string{"# From the Mobility Database (mdb-54).", "[providers.caltrain]\ntype = \"gtfsrt\"", "api_key=${CALTRAIN_API_KEY}", "provider = \"caltrain\"", "name = \"caltrain-70011\""} {
-		if !strings.Contains(src, want) {
-			t.Errorf("config lacks %q:\n%s", want, src)
-		}
-	}
-	t.Setenv("CALTRAIN_API_KEY", "k")
-	if _, err := config.Load(path); err != nil {
-		t.Errorf("written config does not load: %v", err)
 	}
 }
 

@@ -37,7 +37,7 @@ func departuresCommand() *cli.Command {
 		Usage:     "print the next departures at one or more stops",
 		ArgsUsage: "[<board> | <source> <stop>...]",
 		Description: "Without arguments, prints every [[boards]] entry in the config; with one, that\n" +
-			"board. Otherwise <source> is a system ID from `agencies search` or a\n" +
+			"board. Otherwise <source> is a system ID from `agencies` or a\n" +
 			"[providers.NAME] block in the config.\n" +
 			"With --static or --realtime there is no source. Flags replace a board's\n" +
 			"settings, including those of stops' fallbacks. Times marked * are\n" +
@@ -176,7 +176,7 @@ func boardsQuery(c *cli.Command, args []string) (query, error) {
 		if len(args) == 1 {
 			return query{}, oneArgumentError(c, path, args[0])
 		}
-		return query{}, newUsageError(c, "no saved boards (%s does not exist); %s, or save boards with `urbanist-timetable config init`", path, departuresUsage)
+		return query{}, newUsageError(c, "no saved boards (%s does not exist); %s, or save boards with `urbanist-timetable config add`", path, departuresUsage)
 	case err != nil:
 		return query{}, err
 	}
@@ -188,7 +188,7 @@ func boardsQuery(c *cli.Command, args []string) (query, error) {
 		}
 	}
 	if len(boards) == 0 {
-		return query{}, newUsageError(c, "no saved boards in %s; %s, or save boards with `urbanist-timetable config init`", path, departuresUsage)
+		return query{}, newUsageError(c, "no saved boards in %s; %s, or save boards with `urbanist-timetable config add`", path, departuresUsage)
 	}
 
 	used := map[string]map[string]any{}
@@ -241,7 +241,7 @@ func boardsQuery(c *cli.Command, args []string) (query, error) {
 // oneArgumentError explains a single argument that names no board.
 func oneArgumentError(c *cli.Command, path, arg string) error {
 	if slices.Contains(sourceNames(path, false), arg) {
-		return newUsageError(c, "give one or more stop IDs after %s; find them with `urbanist-timetable stops search %s <words>`", arg, arg)
+		return newUsageError(c, "give one or more stop IDs after %s; find them with `urbanist-timetable stops %s <words>`", arg, arg)
 	}
 	file, _ := config.Read(path)
 	return newUsageError(c, "no board named %q in %s%s; %s", arg, path, didYouMean(arg, file.BoardNames()), departuresUsage)

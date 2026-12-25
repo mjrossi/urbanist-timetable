@@ -5,6 +5,7 @@ package configedit
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -39,7 +40,7 @@ type Board struct {
 }
 
 // Header starts a new file.
-const Header = "# Written by `urbanist-timetable config init`.\n" +
+const Header = "# Written by `urbanist-timetable config add`.\n" +
 	"# `urbanist-timetable config example` explains every setting.\n" +
 	"#\n" +
 	"# To show the boards on an AWTRIX NG clock, add its address and run\n" +
@@ -160,6 +161,24 @@ func unused(name string, taken []string) string {
 			return next
 		}
 	}
+}
+
+// Create writes src to a new file at path, and its directory. It fails if
+// anything is at path.
+func Create(path, src string) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = f.WriteString(src)
+	if err := errors.Join(err, f.Close()); err != nil {
+		_ = os.Remove(path)
+		return err
+	}
+	return nil
 }
 
 // Replace writes src to the existing file at path, following a symbolic link

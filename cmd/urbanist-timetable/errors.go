@@ -176,30 +176,30 @@ func hint(err error) string {
 	case errors.As(err, &usage):
 		return fmt.Sprintf("run `%s --help`", usage.command)
 	case errors.As(err, &noConfig):
-		return "create one with `urbanist-timetable config init`, or see `urbanist-timetable config example`"
+		return "create one with `urbanist-timetable config add`, or see `urbanist-timetable config example`"
 	case errors.As(err, &missing):
-		return "run `urbanist-timetable systems show " + missing.System + "`"
+		return "run `urbanist-timetable systems " + missing.System + "`"
 	case errors.As(err, &source) && errors.Is(source, registry.ErrUnknownProvider):
 		h := fmt.Sprintf("%q is not a system or a [providers] block in %s; ", source.name, source.configPath)
 		if source.suggestion != "" {
 			return h + fmt.Sprintf("did you mean %q?", source.suggestion)
 		}
-		return h + "find your agency's system with `urbanist-timetable agencies search <agency or city>`"
+		return h + "find your agency's system with `urbanist-timetable agencies <agency or city>`"
 	case errors.As(err, &source):
 		return fmt.Sprintf("%s needs settings: add a [providers.%s] block to %s (see `urbanist-timetable config example`)", source.name, source.name, source.configPath)
 	case errors.As(err, &stops):
-		return fmt.Sprintf("find stop IDs with `urbanist-timetable stops search %s %s`", stops.source, strings.Join(stops.stops, " "))
+		return fmt.Sprintf("find stop IDs with `urbanist-timetable stops %s %s`", stops.source, strings.Join(stops.stops, " "))
 	case errors.Is(err, catalog.ErrUnknownSystem):
 		return "run `urbanist-timetable systems`"
 	case errors.Is(err, transit.ErrUnknownStop):
-		return "find stop IDs with `urbanist-timetable stops search <source> <words>`"
+		return "find stop IDs with `urbanist-timetable stops <source> <words>`"
 	case unanswered(err):
 		return noAnswerHint
 	}
 	return ""
 }
 
-const noAnswerHint = "the server did not answer: try again later; if a system found with `urbanist-timetable agencies search` keeps failing, its feed may have moved, so try another result"
+const noAnswerHint = "the server did not answer: try again later; if a system found with `urbanist-timetable agencies` keeps failing, its feed may have moved, so try another result"
 
 // unanswered reports whether err is a server that could not be reached:
 // an unknown host, a refused connection, or a timeout. Other network
@@ -214,6 +214,19 @@ func unanswered(err error) bool {
 	return errors.As(err, &dns) ||
 		errors.As(err, &op) && op.Op == "dial" ||
 		errors.As(err, &ne) && ne.Timeout()
+}
+
+// movedError explains a call that names old, once a subcommand and now the
+// command itself. usage stands in for arguments not given. It is nil for any
+// other call.
+func movedError(c *cli.Command, old, usage string) error {
+	if c.Args().First() != old {
+		return nil
+	}
+	if args := c.Args().Tail(); len(args) > 0 {
+		usage = strings.Join(args, " ")
+	}
+	return newUsageError(c, "`%s %s` is now `%s`: use `%s %s`", c.Name, old, c.Name, c.Name, usage)
 }
 
 // onUsageError replaces urfave/cli's response to a bad flag, which prints
