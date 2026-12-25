@@ -47,7 +47,7 @@ func TestOldFormatMistakes(t *testing.T) {
 		"active hours twice":  {board + "active_hours = \"07:00-09:00\"\nclock = { active_hours = \"07:00-09:00\" }\n", "config: boards[0] (a): active_hours: set it only in the board's clock"},
 		"provider and system": {board + "[[boards.stops]]\nprovider = \"demo\"\nsystem = \"demo\"\nstop = \"x\"\n", "config: boards[0] (a): stops[0]: set only system"},
 		"fallback with both":  {board + "[[boards.stops]]\nprovider = \"demo\"\nstop = \"x\"\nfallback = { provider = \"demo\", system = \"demo\", stop = \"y\" }\n", "config: boards[0] (a): stops[0]: fallback: set only system"},
-		"a wrong type":        {board + "active_hours = 6\n", "config: boards.active_hours: "},
+		"a wrong type":        {board + "active_hours = 6\n", "config: line 3: boards.active_hours: give hours in quotes"},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {

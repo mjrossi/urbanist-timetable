@@ -30,7 +30,18 @@ func openSource(ctx context.Context, c *cli.Command, name string) (transit.Provi
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
 	}
-	p, err := newOpener(c, newDirectory(c)).Open(ctx, file, name)
+	o := newOpener(c, newDirectory(c))
+	p, err := o.Open(ctx, file, name)
+	if vars := missingVars(err); len(vars) > 0 {
+		settings, written := file.Blocks()[name]
+		if !written {
+			settings = map[string]any{"system": name}
+		}
+		if p, hasSchedule, _ := o.OpenWithoutKeys(name, settings, vars); hasSchedule {
+			noteScheduleOnly(c.Root().ErrWriter, name, vars)
+			return p, nil
+		}
+	}
 	var te *source.TypeError
 	if errors.As(err, &te) {
 		serr := &sourceError{name: name, configPath: path, hasBlocks: len(file.Blocks()) > 0, err: te.Err}
@@ -40,6 +51,19 @@ func openSource(ctx context.Context, c *cli.Command, name string) (transit.Provi
 		return nil, serr
 	}
 	return p, err
+}
+
+// missingVars lists the variables that err says are not set.
+func missingVars(err error) []string {
+	var keys *source.MissingKeysError
+	var vars *config.MissingEnvError
+	switch {
+	case errors.As(err, &keys):
+		return keys.Vars
+	case errors.As(err, &vars):
+		return vars.Names
+	}
+	return nil
 }
 
 // sourceNames lists what can name a source: the file's provider blocks and

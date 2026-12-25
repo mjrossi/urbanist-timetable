@@ -143,6 +143,20 @@ func CheckAddress(address string) error {
 	return nil
 }
 
+// LiteralParams names the parameters written in address, other than those of
+// a key that CheckAddress finds. Any of them can still hold one.
+func LiteralParams(address string) []string {
+	_, query, _ := strings.Cut(address, "?")
+	var names []string
+	for _, pair := range strings.FieldsFunc(query, func(r rune) bool { return r == '&' || r == ';' }) {
+		name, value, _ := strings.Cut(pair, "=")
+		if value != "" && !hasEnvRef(value) {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
 // MoveKey returns address with the key that CheckAddress found replaced by a
 // reference to variable.
 func MoveKey(address, variable string) string {

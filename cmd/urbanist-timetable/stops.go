@@ -45,10 +45,31 @@ func stopsCommand() *cli.Command {
 			if err != nil {
 				return err
 			}
+			rankStops(stops, search)
 			rememberStops(c, name, stopEntries(stops))
 			return writeStops(ctx, c, name, search, p, stops)
 		},
 	}
+}
+
+// rankStops puts the stops that search names first, then those whose names
+// start with it, those that have its words, and those found in another way,
+// such as by a station's address.
+func rankStops(stops []transit.Stop, search string) {
+	words := fold.String(strings.TrimSpace(search))
+	rank := func(s transit.Stop) int {
+		name := fold.String(s.Name)
+		switch {
+		case name == words || strings.EqualFold(s.ID, words):
+			return 0
+		case strings.HasPrefix(name, words):
+			return 1
+		case transit.MatchesSearch(s.Name, search):
+			return 2
+		}
+		return 3
+	}
+	slices.SortStableFunc(stops, func(a, b transit.Stop) int { return rank(a) - rank(b) })
 }
 
 // writeStops prints search results, and at a terminal the command that
@@ -59,7 +80,7 @@ func writeStops(ctx context.Context, c *cli.Command, source, search string, p tr
 		return termout.StopsJSON(w, stops)
 	}
 	if len(stops) == 0 {
-		fmt.Fprintln(w, "no stops found; try fewer words, or only the start of one")
+		fmt.Fprintln(w, "no stops found; check the spelling, or try fewer words, or only the start of one")
 		return nil
 	}
 	termout.Stops(w, stops, false, sharedNameLines(ctx, p, stops))

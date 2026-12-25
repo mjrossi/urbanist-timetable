@@ -353,9 +353,10 @@ func TestASystemNeedsNoConfigFile(t *testing.T) {
 }
 
 func TestMissingKeysNameTheVariables(t *testing.T) {
-	t.Setenv("CTA_API_KEY", "")
-	_, _, err := runCLIOut(t, "", "departures", "cta", "40380")
-	if err == nil || err.Error() != "cta needs CTA_API_KEY in the environment" || !strings.HasPrefix(hint(err), "get a key at https://") {
+	t.Setenv("METRO_LISBOA_CLIENT_ID", "x")
+	t.Setenv("METRO_LISBOA_CLIENT_SECRET", "")
+	_, _, err := runCLIOut(t, "", "departures", "metro-lisboa", "BC")
+	if err == nil || err.Error() != "metro-lisboa needs METRO_LISBOA_CLIENT_SECRET in the environment" || !strings.HasPrefix(hint(err), "get a key at https://") {
 		t.Errorf("err = %v, hint %q", err, hint(err))
 	}
 }

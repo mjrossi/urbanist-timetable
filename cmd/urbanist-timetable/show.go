@@ -38,7 +38,7 @@ func showCommand() *cli.Command {
 			name := c.Args().First()
 			i := slices.IndexFunc(file.Boards(), func(b config.Board) bool { return b.Name == name })
 			if i < 0 {
-				return newUsageError(c, "no board named %q in %s%s", name, c.String("config"), didYouMean(name, file.BoardNames()))
+				return noBoardError(c, name, file.BoardNames())
 			}
 			showBoard(c.Root().Writer, file, i)
 			return nil

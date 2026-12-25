@@ -165,6 +165,8 @@ func TestInvalid(t *testing.T) {
 		"unquoted quiet int":           {inClock("quiet_hours = 6", minimal), "clock.quiet_hours: "},
 		"unquoted quiet num":           {inClock("quiet_hours = 6.5", minimal), "clock.quiet_hours: "},
 		"unquoted quiet bool":          {inClock("quiet_hours = true", minimal), "clock.quiet_hours: "},
+		"window without a unit":        {minimal + "window = 60\n", "window: give a time with its unit"},
+		"min_lead without a unit":      {minimal + "min_lead = 4\n", "min_lead: give a time with its unit"},
 		"bad zone":                     {inClock("timezone = \"Mars/Olympus\"", minimal), "clock.timezone"},
 		"bad layout":                   {withClock("layout = \"columns\""), "clock: layout"},
 		"bad overflow":                 {withClock("overflow = \"wrap\""), "overflow"},
@@ -528,5 +530,25 @@ stop = "y"
 	}
 	if diff := cmp.Diff([]config.Stop{{System: "demo", ID: "x"}, {System: "other", ID: "y"}}, cfg.Boards[0].Stops); diff != "" {
 		t.Errorf("stops (-want +got):\n%s", diff)
+	}
+}
+
+// Every setting of a stop must be refused beside listed stops, as it would
+// be ignored there.
+func TestStopSettingsBesideStops(t *testing.T) {
+	values := map[string]string{"min_lead": `"4m"`, "keep_canceled": "true", "stop": `"x"`, "fallback.stop": `"x"`, "fallback.system": `"demo"`, "fallback.min_lead": `"4m"`}
+	for _, s := range config.Settings() {
+		if s.Scope != config.ScopeStop || s.Key == "system" {
+			continue
+		}
+		value, ok := values[s.Key]
+		if !ok {
+			value = `["x"]`
+		}
+		src := "[providers.demo]\n[[boards]]\nname = \"a\"\nsystem = \"demo\"\n" + s.Key + " = " + value + "\n[[boards.stops]]\nstop = \"s2\"\n"
+		_, err := config.Parse([]byte(src), noEnv)
+		if name, _, _ := strings.Cut(s.Key, "."); err == nil || !strings.Contains(err.Error(), name+": set them in each") {
+			t.Errorf("%s: err = %v", s.Key, err)
+		}
 	}
 }

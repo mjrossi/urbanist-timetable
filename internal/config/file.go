@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -59,12 +60,44 @@ func Decode(b []byte) (*File, error) {
 			f = names
 		}
 		var de *toml.DecodeError
-		if errors.As(err, &de) && len(de.Key()) > 0 {
-			return &f, fmt.Errorf("config: %s: %w", strings.Join(de.Key(), "."), err)
+		if errors.As(err, &de) {
+			return &f, decodeError(de)
 		}
 		return &f, fmt.Errorf("config: %w", err)
 	}
 	return &f, nil
+}
+
+var wrongType = regexp.MustCompile(`^cannot decode TOML \w+ into .* of type (\S+)$`)
+
+// decodeError says where a mistake is, and in the words of the file rather
+// than of the program that reads it.
+func decodeError(err *toml.DecodeError) error {
+	line, _ := err.Position()
+	msg := strings.TrimPrefix(err.Error(), "toml: ")
+	if m := wrongType.FindStringSubmatch(msg); m != nil {
+		switch typ := m[1]; {
+		case typ == "string":
+			msg = "put the value in quotes"
+		case typ == "bool":
+			msg = "give true or false, without quotes"
+		case strings.HasPrefix(typ, "int"):
+			msg = "give a whole number, without quotes"
+		case strings.HasSuffix(typ, ".DailyWindow"):
+			msg = `give hours in quotes, such as "06:00-23:00"`
+		case strings.HasSuffix(typ, ".Duration"):
+			msg = `give a time with its unit, in quotes, such as "90s" or "5m"`
+		case typ == "[]string":
+			msg = `give a list, such as ["1", "2"]`
+		}
+	}
+	if strings.Contains(msg, "strings cannot have new lines") {
+		msg += ": is a closing quote missing?"
+	}
+	if key := strings.Join(err.Key(), "."); key != "" {
+		msg = key + ": " + msg
+	}
+	return fmt.Errorf("config: line %d: %s", line, msg)
 }
 
 // unknownSettings names the settings in err. Its own text quotes the lines
@@ -113,14 +146,42 @@ func (f *File) Blocks() map[string]map[string]any { return f.cfg.Providers }
 
 // BlockFor names a block that reads the same system as settings, a generated
 // block: the same catalog system, or the same schedule or feed. Blocks
-// written by hand in another way are not found.
-func (f *File) BlockFor(settings map[string]any) (string, bool) {
+// written by hand in another way are not found. With all, for settings that a
+// person gave, the block must also read every feed in them, with that key.
+func (f *File) BlockFor(settings map[string]any, all bool) (string, bool) {
 	for _, name := range slices.Sorted(maps.Keys(f.cfg.Providers)) {
-		if sameSystem(name, f.cfg.Providers[name], settings) {
+		block := f.cfg.Providers[name]
+		if all && readsAll(name, block, settings) || !all && sameSystem(name, block, settings) {
 			return name, true
 		}
 	}
 	return "", false
+}
+
+// readsAll reports whether the block a reads the feeds in b, and has any key
+// settings in b.
+func readsAll(name string, a, b map[string]any) bool {
+	sysA, typA := catalog.Identify(name, a)
+	sysB, typB := catalog.Identify("", b)
+	if sysA != sysB || typA != typB {
+		return false
+	}
+	for k, v := range b {
+		switch k {
+		case "type":
+		case "realtime_urls":
+			has, _ := a[k].([]any)
+			want, _ := v.([]any)
+			if slices.ContainsFunc(want, func(u any) bool { return !slices.Contains(has, u) }) {
+				return false
+			}
+		default:
+			if !reflect.DeepEqual(a[k], v) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func sameSystem(name string, a, b map[string]any) bool {
@@ -194,6 +255,39 @@ func (f *File) Config(lookup func(string) (string, bool)) (*Config, error) {
 		return nil, fmt.Errorf("config: %w", err)
 	}
 	return &c, nil
+}
+
+// ConfigWithoutKeys is Config for a query that can do without some systems:
+// variables that are not set are no error. missing lists them for each
+// [providers] section that lacks any, whose settings are left unexpanded. The
+// clock's settings are not usable.
+func (f *File) ConfigWithoutKeys(lookup func(string) (string, bool)) (cfg *Config, missing map[string][]string, err error) {
+	cfg, err = f.Config(func(name string) (string, bool) {
+		if v, _ := lookup(name); v != "" {
+			return v, true
+		}
+		return "x", true
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	missing = map[string][]string{}
+	for name := range cfg.Providers {
+		raw, written := f.cfg.Providers[name]
+		if !written {
+			raw = map[string]any{"system": name}
+		}
+		unset := map[string]bool{}
+		settings := withKeys(name, raw, !written, lookup, unset)
+		expanded := expandTable(settings, expander(lookup, unset))
+		if len(unset) > 0 {
+			missing[name] = slices.Sorted(maps.Keys(unset))
+			cfg.Providers[name] = settings
+			continue
+		}
+		cfg.Providers[name] = expanded
+	}
+	return cfg, missing, nil
 }
 
 // Parse decodes, expands and validates a file's contents.

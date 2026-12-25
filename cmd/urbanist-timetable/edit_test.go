@@ -50,7 +50,7 @@ func runEdit(t *testing.T, src, board, answers string) (file, out string, err er
 			if system == "cta" {
 				return nil, []string{"CTA_API_KEY"}, nil
 			}
-			return fakeSource{stops: []transit.Stop{{ID: "70061", Name: "Alewife"}, {ID: "EMBR", Name: "Embarcadero"}}}, nil, nil
+			return fakeSource{stops: []transit.Stop{{ID: "70061", Name: "Alewife"}, {ID: "EMBR", Name: "Embarcadero"}, {ID: "place-harsq", Name: "Harvard"}}}, nil, nil
 		},
 	}
 	err = e.save(t.Context(), &stdout, board, false)
@@ -150,6 +150,47 @@ func TestConfigEdit(t *testing.T) {
 				t.Errorf("asked to save %d times", n)
 			}
 		})
+	}
+}
+
+func TestConfigEditKeepsANoteBesideAStop(t *testing.T) {
+	src := strings.Replace(editFileText, "# Harvard", "# Back exit!", 1)
+	file, out, err := runEdit(t, src, "harvard", "stop\nale\n1\n\ny\n")
+	want := strings.Replace(src, "stop = \"place-harsq\"  # Back exit!", "# Back exit!\nstop = \"70061\"  # Alewife", 1)
+	if diff := cmp.Diff(want, file); err != nil || diff != "" {
+		t.Errorf("err %v, file (-want +got):\n%s\noutput:\n%s", err, diff, out)
+	}
+}
+
+// The menu's numbers come before boards that are named with one.
+func TestConfigEditPicksByNumberFirst(t *testing.T) {
+	src := strings.Replace(harvardBoard, "\"harvard\"", "\"2\"", 1) + "\n" + harvardBoard
+	file, out, err := runEdit(t, src, "", "2\nper_row\n2\n\ny\n")
+	if err != nil || file != src+"per_row = 2\n" {
+		t.Errorf("err %v, file:\n%s\noutput:\n%s", err, file, out)
+	}
+}
+
+func TestConfigEditSaysFirstWhatItCannotChange(t *testing.T) {
+	src := "[[boards]]\nname = \"a\"\nsystem = \"mbta\"\nstops = [{ stop = \"1\" }, { stop = \"2\" }]\n"
+	file, out, err := runEdit(t, src, "a", "1\nmin_lead\nper_row\n2\n\ny\n")
+	if err != nil || file != src+"per_row = 2\n" || !strings.Contains(out, "Not changed: the file has its boards or stops on one line") {
+		t.Errorf("err %v, file:\n%s\noutput:\n%s", err, file, out)
+	}
+}
+
+func TestConfigEditRenames(t *testing.T) {
+	file, out, err := runEdit(t, editFileText, "harvard", "name\ntimes-sq\nmy board\nhome\n\ny\n")
+	want := strings.Replace(editFileText, `name = "harvard"`, `name = "home"`, 1)
+	if diff := cmp.Diff(want, file); err != nil || diff != "" || !strings.Contains(out, "already exists") || !strings.Contains(out, `Now name = "home"`) {
+		t.Errorf("err %v, file (-want +got):\n%s\noutput:\n%s", err, diff, out)
+	}
+}
+
+func TestConfigEditWithoutAClockLeavesItsSettingsOut(t *testing.T) {
+	file, out, err := runEdit(t, harvardBoard, "harvard", "clock.layout\nrows\n\ny\n")
+	if err != nil || file != harvardBoard+"clock = { layout = \"rows\" }\n" || strings.Contains(out, "clock.font") {
+		t.Errorf("err %v, file:\n%s\noutput:\n%s", err, file, out)
 	}
 }
 

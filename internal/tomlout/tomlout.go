@@ -31,6 +31,15 @@ func String(s string) string {
 	return b.String()
 }
 
+// Strings writes a list of strings inline.
+func Strings(ss []string) string {
+	quoted := make([]string, len(ss))
+	for i, s := range ss {
+		quoted[i] = String(s)
+	}
+	return "[" + strings.Join(quoted, ", ") + "]"
+}
+
 // Key quotes a key that is not a bare TOML key, such as one with "~".
 func Key(k string) string {
 	if k == "" {

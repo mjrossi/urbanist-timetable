@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -230,7 +231,7 @@ func adHocQuery(c *cli.Command, source string, p transit.Provider, stops []strin
 // one named.
 func boardsQuery(c *cli.Command, args []string) (query, error) {
 	path := c.String("config")
-	cfg, err := loadConfig(c, warnOn(c))
+	cfg, missing, err := loadWithoutKeys(c)
 	var noConfig *noConfigError
 	switch {
 	case errors.As(err, &noConfig):
@@ -252,7 +253,7 @@ func boardsQuery(c *cli.Command, args []string) (query, error) {
 		return query{}, newUsageError(c, "no saved boards in %s; %s, or save boards with `urbanist-timetable config add`", path, departuresUsage)
 	}
 
-	provs, err := newOpener(c, nil).OpenBlocks(blocksFor(cfg, boards))
+	provs, err := openWithoutKeys(c, blocksFor(cfg, boards), missing)
 	if err != nil {
 		return query{}, err
 	}
@@ -269,6 +270,38 @@ func boardsQuery(c *cli.Command, args []string) (query, error) {
 		q.boards, q.perRow = append(q.boards, savedBoard(c, b, sb)), append(q.perRow, perRow)
 	}
 	return q, nil
+}
+
+// openWithoutKeys opens blocks. One whose keys are missing gives its schedule,
+// or fails only the boards that read it.
+func openWithoutKeys(c *cli.Command, blocks map[string]map[string]any, missing map[string][]string) (map[string]transit.Provider, error) {
+	o := newOpener(c, nil)
+	keyless := map[string]transit.Provider{}
+	for _, name := range slices.Sorted(maps.Keys(blocks)) {
+		vars := missing[name]
+		if len(vars) == 0 {
+			continue
+		}
+		p, hasSchedule, err := o.OpenWithoutKeys(name, blocks[name], vars)
+		if err != nil {
+			return nil, err
+		}
+		if hasSchedule {
+			noteScheduleOnly(c.Root().ErrWriter, name, vars)
+		}
+		keyless[name] = p
+		delete(blocks, name)
+	}
+	provs, err := o.OpenBlocks(blocks)
+	if err != nil {
+		return nil, err
+	}
+	maps.Copy(provs, keyless)
+	return provs, nil
+}
+
+func noteScheduleOnly(w io.Writer, system string, vars []string) {
+	fmt.Fprintf(w, "note: %s is from the schedule only, without live times: set %s in the environment\n", termout.Clean(system), strings.Join(vars, " and "))
 }
 
 // blocksFor is the provider blocks that boards read, so a query does not

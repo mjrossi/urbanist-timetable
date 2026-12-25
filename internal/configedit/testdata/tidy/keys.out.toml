@@ -1,4 +1,7 @@
+# From [providers.metro], which is not needed:
 # Metro de Lisboa, Lisbon. More: https://api.metrolisboa.pt/store/
+
+# From [providers.london], which is not needed:
 # app_key = "${TFL_APP_KEY}"  # optional
 
 [[boards]]

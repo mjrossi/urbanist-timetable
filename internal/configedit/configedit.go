@@ -64,7 +64,7 @@ func Append(old string, b Board) (src, added string, err error) {
 	if file.Old() {
 		return "", "", ErrOldFormat
 	}
-	name, found := file.BlockFor(b.Block.Settings())
+	name, found := file.BlockFor(b.Block.Settings(), b.System.Source == directory.SourceGiven)
 	if !found {
 		name = b.Block.System
 		taken := slices.Collect(maps.Keys(file.Blocks()))
@@ -87,7 +87,7 @@ func Append(old string, b Board) (src, added string, err error) {
 		}
 	}
 	eol := lineEnd(old)
-	board := strings.ReplaceAll(boardSection(b, name), "\n", eol)
+	board := strings.ReplaceAll(BoardTOML(b, name), "\n", eol)
 	if added == "" {
 		src = joinBlank(old, board, eol)
 		err = Check(src)
@@ -146,7 +146,7 @@ func RemoveBoard(src, name string, sections bool) (out string, unused []string, 
 		want = file.Without(board, unused...)
 	}
 	out, err = cutSections(src, func(s section) bool {
-		return s.board == board && board >= 0 ||
+		return s.board == board ||
 			sections && len(s.key) > 1 && s.key[0] == "providers" && slices.Contains(unused, s.key[1])
 	})
 	if err != nil {
@@ -218,9 +218,9 @@ func systemSection(sys directory.System, block directory.Block, name string) (st
 	return b.String(), nil
 }
 
-// boardSection is the board, its stops in system. A board's only stop is
+// BoardTOML is the board, its stops in system. A board's only stop is
 // written on the board itself.
-func boardSection(a Board, system string) string {
+func BoardTOML(a Board, system string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "[[boards]]\nname = %s\nsystem = %s\n", tomlout.String(a.Name), tomlout.String(system))
 	clock := ""
@@ -246,11 +246,7 @@ func writeStop(b *strings.Builder, s transit.Stop, lines []string) {
 	}
 	b.WriteString("\n")
 	if len(lines) > 0 {
-		quoted := make([]string, len(lines))
-		for i, l := range lines {
-			quoted[i] = tomlout.String(l)
-		}
-		fmt.Fprintf(b, "lines = [%s]\n", strings.Join(quoted, ", "))
+		fmt.Fprintf(b, "lines = %s\n", tomlout.Strings(lines))
 	}
 }
 

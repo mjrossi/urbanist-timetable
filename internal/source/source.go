@@ -87,7 +87,7 @@ func (o Opener) Open(ctx context.Context, file *config.File, name string) (trans
 // is used, since boards will read it; a block that only shares the system's
 // ID as its name is not.
 func (o Opener) OpenSystem(ctx context.Context, file *config.File, sys directory.System, b directory.Block) (transit.Provider, error) {
-	if name, ok := file.BlockFor(b.Settings()); ok {
+	if name, ok := file.BlockFor(b.Settings(), sys.Source == directory.SourceGiven); ok {
 		return o.Open(ctx, file, name)
 	}
 	if sys.Source == directory.SourceGiven {
@@ -103,11 +103,38 @@ func (o Opener) OpenSchedule(b directory.Block) (transit.Provider, error) {
 	if sys, ok := catalog.Get(b.System); ok {
 		typ, from = sys.Provider, sys.Options
 	}
-	static, _ := from["static_url"].(string)
+	return o.openSchedule(typ, from)
+}
+
+func (o Opener) openSchedule(typ string, settings map[string]any) (transit.Provider, error) {
+	static, _ := settings["static_url"].(string)
 	if typ != "gtfsrt" || static == "" || strings.Contains(static, "${") {
 		return nil, nil
 	}
 	return providers.Open("schedule", map[string]any{"type": typ, "static_url": static}, o.Options...)
+}
+
+// OpenWithoutKeys opens what works of a block, as written, without vars, the
+// variables it needs: its schedule, or else a provider that only reports them,
+// so that one system does not stop the others.
+func (o Opener) OpenWithoutKeys(name string, settings map[string]any, vars []string) (p transit.Provider, hasSchedule bool, err error) {
+	id, typ := catalog.Identify(name, settings)
+	var missing error = &config.MissingEnvError{Names: vars}
+	if sys, ok := catalog.Get(id); ok {
+		typ, settings = sys.Provider, sys.Merge(settings)
+		missing = &MissingKeysError{ID: id, Vars: vars, KeyURL: sys.InfoURL}
+	}
+	if p, err = o.openSchedule(typ, settings); p != nil || err != nil {
+		return p, p != nil, err
+	}
+	return withoutKeys{missing}, false, nil
+}
+
+// withoutKeys stands in for a provider whose keys are not set.
+type withoutKeys struct{ err error }
+
+func (p withoutKeys) Departures(context.Context, transit.Query) ([]transit.Departure, error) {
+	return nil, p.err
 }
 
 // OpenBlocks builds every provider block once, so boards that share a

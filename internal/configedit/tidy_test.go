@@ -138,7 +138,6 @@ func TestTidyRefuses(t *testing.T) {
 			"boards = [{ name = \"a\", active_hours = \"07:00-09:00\", system = \"bart\", stop = \"EMBR\" }]\n",
 			"write them as [[boards]]",
 		},
-		"an inline clock": {"timezone = \"UTC\"\nclock = { url = \"http://192.168.1.50\" }\n", "write it as [clock]"},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {

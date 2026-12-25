@@ -7,6 +7,8 @@ version may break configuration.
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-25
+
 ### Breaking
 
 - The configuration format is shorter. This version still reads the old one,
@@ -20,8 +22,9 @@ version may break configuration.
     `poll_interval`, `active_hours`, `max_stale` and `timezone` into its
     `clock`.
 
-  With Docker, pull the new image first, then see "Updating from v0.11 or
-  earlier" in [docs/clock.md](docs/clock.md).
+  With Docker, follow "Updating from v0.11 or earlier" in
+  [docs/clock.md](docs/clock.md). Keep a copy of the old file: v0.11 cannot
+  read the new one, and its error can print a password from it.
 - `config add` writes the new format, and asks for `config tidy` first on a file
   in the old one.
 - The commands that v0.11 renamed are no longer explained: `agencies search`,
@@ -42,6 +45,10 @@ version may break configuration.
 - `config edit [BOARD]` changes settings by question: it lists them as `show`
   does, checks each answer, searches for stops as `add` does, and saves once at
   the end, after showing the difference. The rest of the file stays as it is.
+  It also renames a board.
+- `departures` and `stops` use a system's schedule when its key is not set and
+  the schedule needs none. A board whose system needs a key for everything no
+  longer stops the others.
 - `config remove BOARD` takes a board out, after showing what goes, and offers to
   remove a `[providers]` section that no other board uses. The rest of the file
   stays as it is.
@@ -49,9 +56,10 @@ version may break configuration.
   boards, with where to get its key. A verified system needs no section.
 - `config add --static URL --realtime URL` adds an agency that no search finds,
   and its questions offer the same. `--key-param` or `--key-header`, with
-  `--key-var`, say how the feed takes a key. A key is never saved: an address
-  with one written in it is refused, or at a terminal, changed to read an
-  environment variable.
+  `--key-var`, say how the feed takes a key. An address with a key
+  that is recognized in it is refused, or at a terminal, changed to read an
+  environment variable, and a note names any other parameters that are saved. A
+  section already in the file is used again only when it reads every feed given.
 - Without a system's key, `config add` searches and checks stops in its
   schedule, where that needs no key.
 - `systems ID` leaves out `type = "gtfsrt"`, which a feed's addresses imply.
@@ -61,14 +69,20 @@ version may break configuration.
   `type`, and one named after a verified system needs no `system`.
 - `catalog.Identify` in the library: the system or provider type that a
   provider block reads.
-
 - `show_timezone = true` in the configuration, `--show-timezone` or
   `TIMETABLE_SHOW_TIMEZONE=true` names the time zone beside the time in
   `departures` even when it is yours. Earlier versions refuse a file with
   this key, so remove it before going back to one.
 
+### Changed
+
+- `stops` lists the stops with the name you searched for first.
+- A mistake in the configuration is explained with its line and what to write.
+
 ### Fixed
 
+- A time without its unit, such as `window = 60`, is an error. It was read as
+  60 nanoseconds, so the board showed nothing.
 - An error about an unknown setting names it and its line, and no longer
   prints the lines around it, which could hold a password.
 - When `config add` cannot write the file, as with a read-only mount, it says
@@ -617,7 +631,8 @@ First release: live departures on an AWTRIX NG clock (Ulanzi TC002).
   Metropolitana, Lisbon Metro, NYC Subway and SF BART.
 - Commands: `run`, `preview`, `config validate`, `systems`, `stops search`.
 
-[Unreleased]: https://github.com/mjrossi/urbanist-timetable/compare/v0.11.0...HEAD
+[Unreleased]: https://github.com/mjrossi/urbanist-timetable/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/mjrossi/urbanist-timetable/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/mjrossi/urbanist-timetable/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/mjrossi/urbanist-timetable/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/mjrossi/urbanist-timetable/compare/v0.8.0...v0.9.0

@@ -47,42 +47,54 @@ func (p prompter) askFeeds(ctx context.Context, first string) (directory.System,
 		return directory.System{}, directory.Block{}, err
 	}
 	var f directory.Feeds
-	firstIsStatic := false
-	var err error
 	if first != "" {
-		if firstIsStatic, err = p.confirm(ctx, "Is this the schedule, a GTFS .zip file?"); err != nil {
+		isStatic, err := p.confirm(ctx, "Is this the schedule, a GTFS .zip file?")
+		if err != nil {
 			return fail(err)
 		}
 		if first, err = p.checkedAddress(ctx, first); err != nil {
 			return fail(err)
 		}
-	}
-	for f.Static == "" && len(f.Realtime) == 0 {
-		if firstIsStatic {
-			f.Static, first, firstIsStatic = first, "", false
-		} else if f.Static, err = p.askAddress(ctx, "Schedule address, a GTFS .zip file, or Enter if there is none: "); err != nil {
-			return fail(err)
+		if isStatic {
+			f.Static = first
+		} else {
+			f.Realtime = []string{first}
 		}
-		prompt := "Live times address, for GTFS-Realtime TripUpdates, or Enter if there is none: "
+	}
+	for {
+		if f.Static == "" {
+			var err error
+			if f.Static, err = p.askAddress(ctx, "Schedule address, a GTFS .zip file, or Enter if there is none: "); err != nil {
+				return fail(err)
+			}
+		}
 		for {
-			address := first
-			if first = ""; address == "" {
-				if address, err = p.askAddress(ctx, prompt); err != nil {
-					return fail(err)
-				}
+			prompt := "Live times address, for GTFS-Realtime TripUpdates, or Enter if there is none: "
+			if len(f.Realtime) > 0 {
+				prompt = "Another live times address, or Enter to go on: "
+			}
+			address, err := p.askAddress(ctx, prompt)
+			if err != nil {
+				return fail(err)
 			}
 			if address == "" {
 				break
 			}
 			f.Realtime = append(f.Realtime, address)
-			prompt = "Another live times address, or Enter to go on: "
 		}
-		if f.Static == "" && len(f.Realtime) == 0 {
-			fmt.Fprintln(p.out, "Give at least one address.")
+		if f.Static != "" || len(f.Realtime) > 0 {
+			break
 		}
+		fmt.Fprintln(p.out, "Give at least one address.")
 	}
-	if !strings.Contains(strings.Join(append(f.Realtime, f.Static), " "), "${") {
-		if err := p.askKey(ctx, &f); err != nil {
+	const ref = "${"
+	inStatic, inLive := strings.Contains(f.Static, ref), strings.Contains(strings.Join(f.Realtime, " "), ref)
+	if !inLive && (!inStatic || len(f.Realtime) > 0) {
+		question := "Does it need a key?"
+		if inStatic {
+			question = "Do the live times need a key too?"
+		}
+		if err := p.askKey(ctx, &f, question); err != nil {
 			return fail(err)
 		}
 	}
@@ -131,8 +143,8 @@ func (p prompter) checkedAddress(ctx context.Context, address string) (string, e
 	}
 }
 
-func (p prompter) askKey(ctx context.Context, f *directory.Feeds) error {
-	needed, err := p.confirm(ctx, "Does it need a key?")
+func (p prompter) askKey(ctx context.Context, f *directory.Feeds, question string) error {
+	needed, err := p.confirm(ctx, question)
 	if err != nil || !needed {
 		return err
 	}

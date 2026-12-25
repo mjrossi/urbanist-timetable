@@ -33,6 +33,15 @@ func (f fakeSource) SearchStops(_ context.Context, search string) ([]transit.Sto
 	return out, nil
 }
 
+func (f fakeSource) StopName(_ context.Context, id string, _ time.Time) (string, bool) {
+	for _, s := range f.stops {
+		if s.ID == id {
+			return s.Name, true
+		}
+	}
+	return "", false
+}
+
 func (f fakeSource) Departures(_ context.Context, q transit.Query) ([]transit.Departure, error) {
 	return []transit.Departure{
 		{Line: transit.Line{ID: "2", ShortName: "2"}, StopID: q.StopID, Scheduled: q.Now.Add(time.Minute)},
@@ -329,7 +338,8 @@ func TestPrompterNotesAbsentLines(t *testing.T) {
 		input string
 		want  []string
 	}{
-		"kept":      {"1, SL9\n\n", []string{"1", "SL9"}},
+		"kept":      {"1, SL9\nkeep\n", []string{"1", "SL9"}},
+		"all":       {"SL9\n\n", nil},
 		"corrected": {"SL9\n2\n", []string{"2"}},
 	}
 	for name, tt := range tests {

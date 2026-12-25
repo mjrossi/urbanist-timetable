@@ -347,11 +347,7 @@ func settingText(v any) (text string, ok bool) {
 	case bool:
 		return strconv.FormatBool(x), true
 	case []string:
-		quoted := make([]string, len(x))
-		for i, s := range x {
-			quoted[i] = tomlout.String(s)
-		}
-		return "[" + strings.Join(quoted, ", ") + "]", len(x) > 0
+		return tomlout.Strings(x), len(x) > 0
 	case map[string]string:
 		var pairs []string
 		for _, k := range slices.Sorted(maps.Keys(x)) {
@@ -404,9 +400,6 @@ func (f *File) Unused() (clockOnly, sections []string) {
 		}
 	}
 
-	if len(f.cfg.Providers) == 0 {
-		return clockOnly, nil
-	}
 	used := map[string]bool{}
 	for _, b := range f.cfg.Boards {
 		for _, s := range append([]Stop{b.Stop}, b.Stops...) {
@@ -438,7 +431,7 @@ func (f *File) Without(board int, sections ...string) *File {
 
 // markUsed puts the sections that system may read in used.
 func (f *File) markUsed(used map[string]bool, system string) {
-	name, err := findSection(maps.Clone(f.cfg.Providers), system)
+	name, err := findSection(f.cfg.Providers, system)
 	var several *AmbiguousSystemError
 	if errors.As(err, &several) {
 		for _, name := range several.Sections {

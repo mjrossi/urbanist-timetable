@@ -9,8 +9,9 @@ import (
 	"github.com/pelletier/go-toml/v2"
 )
 
-// Everything about the format of v0.11 and earlier is in this file, so that
-// removing it is deleting the file and what no longer compiles.
+// Reading the format of v0.11 and earlier is in this file. Removing the format
+// also takes File.Old, configedit.ErrOldFormat and its checks, the parts of
+// configedit.Tidy that rename and move settings, and the commands' messages.
 
 // legacyConfig takes the keys of both formats, so that decoding it finds the
 // real mistakes in a file of either.

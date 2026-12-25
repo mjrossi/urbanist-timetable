@@ -128,13 +128,27 @@ func TestIsAddress(t *testing.T) {
 	}
 }
 
-// A feed already in the file keeps its section, whatever else was given.
+// A section is used again only when it reads all that was given.
 func TestConfigAddFeedsAlreadyInTheFile(t *testing.T) {
 	srv := townServer(t)
 	src := "[providers.mine]\nstatic_url = \"" + srv.URL + "/gtfs.zip\"\n"
-	out, stderr, err := runCLIOut(t, src, "config", "add", "--stdout", "--static", srv.URL+"/gtfs.zip", "--realtime", srv.URL+"/rt", "--stop", "235")
+	out, stderr, err := runCLIOut(t, src, "config", "add", "--stdout", "--static", srv.URL+"/gtfs.zip", "--stop", "235")
 	if err != nil || !strings.Contains(out, `system = "mine"`) || !strings.Contains(stderr, "[providers.mine] in the file already reads this feed, and stays as it is") {
 		t.Errorf("err %v, stderr %q, file:\n%s", err, stderr, out)
+	}
+
+	out, stderr, err = runCLIOut(t, src, "config", "add", "--stdout", "--static", srv.URL+"/gtfs.zip", "--realtime", srv.URL+"/rt", "--key-param", "key", "--key-var", "TOWN_API_KEY", "--system", "mine", "--stop", "235")
+	want := src + "\n[providers.mine-2]\nstatic_url = \"" + srv.URL + "/gtfs.zip\"\nrealtime_urls = [\"" + srv.URL + "/rt\"]\napi_key = \"${TOWN_API_KEY}\"\n"
+	if err != nil || !strings.HasPrefix(out, want) || !strings.Contains(out, `system = "mine-2"`) || !strings.Contains(stderr, "Set TOWN_API_KEY") {
+		t.Errorf("with live times: err %v, stderr %q, file:\n%s", err, stderr, out)
+	}
+}
+
+func TestConfigAddNotesWhatAnAddressHolds(t *testing.T) {
+	srv := townServer(t)
+	_, _, stderr, err := addFeeds(t, "--static", srv.URL+"/gtfs.zip?k=hunter2&agency=${AGENCY}", "--stop", "235")
+	if err != nil || !strings.Contains(stderr, "gives for k; if that is a key") || strings.Contains(stderr, "hunter2") {
+		t.Errorf("err %v, stderr %q", err, stderr)
 	}
 }
 
@@ -235,5 +249,26 @@ func TestPrompterTakesFeedAddresses(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestAskFeedsAsksForTheKeyOfLiveTimes(t *testing.T) {
+	const zip, rt = "https://town.example/gtfs.zip", "https://town.example/rt"
+	for name, tt := range map[string]struct {
+		input string
+		want  map[string]any
+	}{
+		"a key in the schedule's address only": {
+			zip + "?key=hunter2\nZIP_KEY\n" + rt + "\n\ny\n1\ntoken\nLIVE_KEY\n",
+			map[string]any{"static_url": zip + "?key=${ZIP_KEY}", "realtime_urls": []any{rt}, "api_key": "${LIVE_KEY}", "api_key_param": "token"},
+		},
+		"no live times": {zip + "?key=hunter2\nZIP_KEY\n\n", map[string]any{"static_url": zip + "?key=${ZIP_KEY}"}},
+	} {
+		var out bytes.Buffer
+		p := prompter{in: bufio.NewReader(strings.NewReader(tt.input)), out: &out, feeds: directory.FromFeeds}
+		_, block, err := p.askFeeds(t.Context(), "")
+		if diff := cmp.Diff(tt.want, block.Options); err != nil || diff != "" || strings.Contains(out.String(), "hunter2") {
+			t.Errorf("%s: err %v, options (-want +got):\n%s\nprompts:\n%s", name, err, diff, out.String())
+		}
 	}
 }

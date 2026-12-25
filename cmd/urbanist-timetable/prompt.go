@@ -231,9 +231,10 @@ func (p prompter) askStop(ctx context.Context, prov transit.Provider, orKeep str
 			continue
 		}
 		if len(stops) == 0 {
-			fmt.Fprintln(p.out, "No stops found; try fewer or other words.")
+			fmt.Fprintln(p.out, "No stops found; check the spelling, or try fewer words.")
 			continue
 		}
+		rankStops(stops, search)
 		shown := stops[:min(len(stops), maxListed)]
 		termout.Stops(p.out, shown, true, sharedNameLines(ctx, prov, shown))
 		if len(stops) > len(shown) {
@@ -313,13 +314,16 @@ func (p prompter) askLines(ctx context.Context, prov transit.Provider, stop stri
 	fmt.Fprintln(p.out)
 	deps := p.nameLines(ctx, prov, stop)
 	prompt := "Only some lines? Comma-separated, or Enter for all: "
-	var lines []string
+	var kept []string
 	for {
 		answer, err := p.line(ctx, prompt)
 		if err != nil || answer == "" {
-			return lines, err
+			return nil, err
 		}
-		lines = nil
+		if strings.EqualFold(answer, "keep") && len(kept) > 0 {
+			return kept, nil
+		}
+		var lines []string
 		for l := range strings.SplitSeq(answer, ",") {
 			if l = strings.TrimSpace(l); l != "" {
 				lines = append(lines, l)
@@ -330,7 +334,8 @@ func (p prompter) askLines(ctx context.Context, prov transit.Provider, stop stri
 			return lines, nil
 		}
 		noteAbsentLines(p.out, absent, deps)
-		prompt = "Lines again, or Enter to keep " + strings.Join(lines, ", ") + ": "
+		kept = lines
+		prompt = "Lines again, \"keep\" for " + strings.Join(lines, ", ") + " anyway, or Enter for all: "
 	}
 }
 

@@ -27,7 +27,7 @@ func removeCommand() *cli.Command {
 			&cli.BoolFlag{Name: "stdout", Usage: "print the file without the board instead of saving it"},
 		},
 		ShellComplete: completeFirst(completeBoards),
-		Action: func(ctx context.Context, c *cli.Command) error {
+		Action: savesLast(func(ctx context.Context, c *cli.Command) error {
 			if c.Args().Len() != 1 {
 				return newUsageError(c, "give the name of a board to remove")
 			}
@@ -36,16 +36,15 @@ func removeCommand() *cli.Command {
 			if err != nil {
 				return err
 			}
-			// A mistake in the file is no reason to stop when the board is
-			// found: it may have the mistake.
+			// A value that is not valid is no reason to stop: the board may
+			// be what has it. A file that does not decode cannot be edited.
 			file, err := config.Decode([]byte(old))
 			names := file.BoardNames()
 			switch {
-			case slices.Contains(names, name):
 			case err != nil:
 				return fmt.Errorf("fix %s first: %w", path, err)
-			default:
-				return newUsageError(c, "no board named %q in %s%s", name, path, didYouMean(name, names))
+			case !slices.Contains(names, name):
+				return noBoardError(c, name, names)
 			}
 			if c.Bool("stdout") {
 				src, unused, err := configedit.RemoveBoard(old, name, false)
@@ -60,7 +59,7 @@ func removeCommand() *cli.Command {
 				return errCannotAsk(c)
 			}
 			return removeBoard(ctx, newPrompter(c), c.Root().Writer, path, old, name, c.Bool("yes"))
-		},
+		}),
 	}
 }
 
@@ -73,15 +72,20 @@ func removeBoard(ctx context.Context, p prompter, w io.Writer, path, old, name s
 	}
 	showChange(w, old, src)
 	if !yes {
-		if ok, err := p.confirm(ctx, "Remove this from "+path+"?"); err != nil || !ok {
+		ok, err := p.confirm(ctx, "Remove this from "+path+"?")
+		if err != nil {
 			return err
+		}
+		if !ok {
+			fmt.Fprintln(w, "Nothing was saved.")
+			return nil
 		}
 		// Without a result, the section is written in a way that only a
 		// person can remove.
 		if all, _, err := configedit.RemoveBoard(old, name, true); err == nil && len(unused) > 0 {
 			fmt.Fprintln(w)
 			showChange(w, src, all)
-			ok, err := p.confirm(ctx, "No other board uses "+sectionNames(unused)+". Remove this too?")
+			ok, err := p.confirm(ctx, "No other board uses "+sectionNames(unused, "or")+". Remove this too?")
 			if err != nil {
 				return err
 			}
@@ -102,12 +106,12 @@ func noteUnused(w io.Writer, sections []string) {
 	switch len(sections) {
 	case 0:
 	case 1:
-		fmt.Fprintf(w, "No board uses %s any more; it stays in the file.\n", sectionNames(sections))
+		fmt.Fprintf(w, "No board uses %s any more; it stays in the file.\n", sectionNames(sections, "or"))
 	default:
-		fmt.Fprintf(w, "No board uses %s any more; they stay in the file.\n", sectionNames(sections))
+		fmt.Fprintf(w, "No board uses %s any more; they stay in the file.\n", sectionNames(sections, "or"))
 	}
 }
 
-func sectionNames(names []string) string {
-	return termout.Clean("[providers." + strings.Join(names, "] or [providers.") + "]")
+func sectionNames(names []string, word string) string {
+	return termout.Clean("[providers." + strings.Join(names, "] "+word+" [providers.") + "]")
 }

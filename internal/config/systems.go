@@ -39,12 +39,19 @@ func (c *Config) resolveSystems(lookup func(string) (string, bool), missing map[
 	if sections == nil {
 		sections = map[string]map[string]any{}
 	}
+	section := func(system string) (string, error) {
+		name, err := findSection(sections, system)
+		if _, ok := sections[name]; !ok && err == nil && name != "" {
+			sections[name] = map[string]any{"system": name}
+		}
+		return name, err
+	}
 	var errs []error
 	for i, b := range c.Boards {
 		for j := range b.Stops {
 			s := &b.Stops[j]
 			var err error
-			if s.System, err = findSection(sections, s.System); err != nil {
+			if s.System, err = section(s.System); err != nil {
 				errs = append(errs, boardError(i, b, fmt.Errorf("%s%w", b.stopLabel(j), err)))
 			}
 			if s.Fallback == nil {
@@ -52,7 +59,7 @@ func (c *Config) resolveSystems(lookup func(string) (string, bool), missing map[
 			}
 			fb := *s.Fallback
 			s.Fallback = &fb
-			if fb.System, err = findSection(sections, fb.System); err != nil {
+			if fb.System, err = section(fb.System); err != nil {
 				errs = append(errs, boardError(i, b, fmt.Errorf("%sfallback: %w", b.stopLabel(j), err)))
 			}
 		}
@@ -66,8 +73,8 @@ func (c *Config) resolveSystems(lookup func(string) (string, bool), missing map[
 	return errors.Join(errs...)
 }
 
-// findSection names the section for system, adding one for a verified
-// system that has none. An empty system is left to validation.
+// findSection names the section for system, which is a new one for a
+// verified system that has none. An empty system is left to validation.
 func findSection(sections map[string]map[string]any, system string) (string, error) {
 	if _, ok := sections[system]; ok || system == "" {
 		return system, nil
@@ -83,7 +90,6 @@ func findSection(sections map[string]map[string]any, system string) (string, err
 	}
 	switch len(found) {
 	case 0:
-		sections[system] = map[string]any{"system": system}
 		return system, nil
 	case 1:
 		return found[0], nil

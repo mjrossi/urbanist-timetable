@@ -36,11 +36,7 @@ func runTidy(t *testing.T, src string, args ...string) (path, out, errOut string
 
 func tidyAt(t *testing.T, path string, args ...string) (out, errOut string, err error) {
 	t.Helper()
-	cmd := newRootCommand()
-	var stdout, stderr bytes.Buffer
-	cmd.Writer, cmd.ErrWriter, cmd.Reader = &stdout, &stderr, strings.NewReader("")
-	err = cmd.Run(t.Context(), append([]string{"urbanist-timetable", "--config", path, "config", "tidy"}, args...))
-	return stdout.String(), stderr.String(), err
+	return runConfig(t, path, append([]string{"tidy"}, args...)...)
 }
 
 func TestConfigTidySaves(t *testing.T) {
@@ -164,5 +160,13 @@ func TestConfirm(t *testing.T) {
 		if out.String() != "Save this? [y/N] " {
 			t.Errorf("asked %q", out.String())
 		}
+	}
+}
+
+func TestConfigTidyNamesTheSystemOfASectionItDrops(t *testing.T) {
+	src := "[providers.sub]\nsystem = \"mta-subway\"\n\n[[boards]]\nname = \"a\"\nsystem = \"sub\"\nstop = \"127N\"\n"
+	_, _, errOut, err := runTidy(t, src, "--yes")
+	if err != nil || !strings.Contains(errOut, "`departures sub` need mta-subway") {
+		t.Errorf("err %v, stderr %q", err, errOut)
 	}
 }

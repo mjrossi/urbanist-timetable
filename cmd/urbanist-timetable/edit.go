@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"regexp"
 	"slices"
@@ -36,7 +37,7 @@ func editCommand() *cli.Command {
 			&cli.BoolFlag{Name: "stdout", Usage: "print the changed file instead of saving it"},
 		},
 		ShellComplete: completeFirst(completeBoards),
-		Action: func(ctx context.Context, c *cli.Command) error {
+		Action: savesLast(func(ctx context.Context, c *cli.Command) error {
 			if c.Args().Len() > 1 {
 				return newUsageError(c, "edit takes one board")
 			}
@@ -53,7 +54,7 @@ func editCommand() *cli.Command {
 				return err
 			}
 			if names := file.BoardNames(); board != "" && !slices.Contains(names, board) {
-				return newUsageError(c, "no board named %q in %s%s", board, path, didYouMean(board, names))
+				return noBoardError(c, board, names)
 			}
 			if !canAsk(c) {
 				return newUsageError(c, "edit asks questions, which needs a terminal; without one, change %s itself", path)
@@ -63,7 +64,7 @@ func editCommand() *cli.Command {
 				return openNamed(ctx, c, dir, file, system)
 			}}
 			return e.save(ctx, c.Root().Writer, board, c.Bool("stdout"))
-		},
+		}),
 	}
 }
 
@@ -86,6 +87,8 @@ type editor struct {
 	path string
 	// src is the file with the changes so far.
 	src string
+	// shown is how many settings the list has numbers for.
+	shown int
 	// open opens a system as a board names it. missing lists the variables it
 	// lacks, and with them p can be nil.
 	open func(ctx context.Context, file *config.File, system string) (p transit.Provider, missing []string, err error)
@@ -119,8 +122,9 @@ func (e *editor) save(ctx context.Context, w io.Writer, board string, stdout boo
 		return &notSavedError{e.path, err}
 	}
 	fmt.Fprintf(w, "Saved %s.\n", e.path)
-	before, _ := config.Decode([]byte(old))
-	unset := slices.DeleteFunc(unsetIn(e.file()), func(v string) bool { return slices.Contains(unsetIn(before), v) })
+	file, _ := config.Decode([]byte(old))
+	before := unsetIn(file)
+	unset := slices.DeleteFunc(unsetIn(e.file()), func(v string) bool { return slices.Contains(before, v) })
 	if len(unset) > 0 {
 		fmt.Fprintf(w, "Set %s in the environment: without it, commands that use the file fail.\n", strings.Join(unset, " and "))
 	}
@@ -157,14 +161,24 @@ func (e *editor) askSettings(ctx context.Context, name string) error {
 			return err
 		}
 	}
+	rename := ""
+	if board >= 0 {
+		rename = ", \"name\" to rename the board"
+	}
 	settings := e.list(board, stop)
 	for {
-		answer, err := e.line(ctx, fmt.Sprintf("\nSetting to change [1-%d or its name], ? to list them again, or Enter to finish: ", len(settings)))
+		answer, err := e.line(ctx, fmt.Sprintf("\nSetting to change [1-%d or its name]%s, ? to list them again, or Enter to finish: ", e.shown, rename))
 		if err != nil || answer == "" {
 			return err
 		}
 		if answer == "?" {
 			settings = e.list(board, stop)
+			continue
+		}
+		if a := strings.ToLower(answer); board >= 0 && (a == "name" || a == "rename") {
+			if err := e.rename(ctx, board); err != nil {
+				return err
+			}
 			continue
 		}
 		s, problem := pickSetting(settings, answer)
@@ -203,14 +217,14 @@ func (e *editor) askWhich(ctx context.Context, name string) (int, error) {
 		if err != nil {
 			return 0, err
 		}
-		if i := named(answer); i >= 0 {
-			return i, nil
-		}
 		if n, ok := number(answer); ok && n >= 1 && n <= whole {
 			if n == whole {
 				return -1, nil
 			}
 			return n - 1, nil
+		}
+		if i := named(answer); i >= 0 {
+			return i, nil
 		}
 		fmt.Fprintf(e.out, "Give a number from 1 to %d, or a board's name.\n", whole)
 	}
@@ -251,13 +265,14 @@ func (e *editor) list(board, stop int) []placed {
 		l.print("For the whole file", false)
 		l.print("The clock", true)
 		if len(file.Blocks()) > 0 {
-			names := configSections(file)
+			names := slices.Sorted(maps.Keys(file.Blocks()))
 			verb := "is"
 			if len(names) > 1 {
 				verb = "are"
 			}
-			fmt.Fprintf(e.out, "\n%s %s changed in %s itself.\n", strings.Join(names, " and "), verb, e.path)
+			fmt.Fprintf(e.out, "\n%s %s changed in %s itself.\n", sectionNames(names, "and"), verb, e.path)
 		}
+		e.shown = len(out)
 		return out
 	}
 	l.scope, l.stop = config.ScopeStop, stop
@@ -268,8 +283,35 @@ func (e *editor) list(board, stop int) []placed {
 	l.print(heading, false)
 	l.scope, l.stop = config.ScopeBoard, -1
 	l.print("The board", false)
+	e.shown = len(out)
+	if !file.HasClock() {
+		l.w = io.Discard
+		fmt.Fprintln(e.out, "\nThe settings for a clock are not listed, as the file has no clock's address.")
+	}
 	l.print("On the clock", true)
+	if file.HasClock() {
+		e.shown = len(out)
+	}
 	return out
+}
+
+// rename asks for a board's new name.
+func (e *editor) rename(ctx context.Context, board int) error {
+	names := e.file().BoardNames()
+	old := e.file().Boards()[board].Name
+	e.taken = slices.DeleteFunc(names, func(n string) bool { return n == old })
+	name, err := e.askBoard(ctx, old)
+	if err != nil || name == old {
+		return err
+	}
+	src, err := configedit.Rename(e.src, board, name)
+	if err != nil {
+		e.refuse(err)
+		return nil
+	}
+	e.src = src
+	fmt.Fprintf(e.out, "Now name = %s\n", tomlout.String(name))
+	return nil
 }
 
 // pickSetting finds a setting by its number or name. The part of the name
@@ -295,15 +337,6 @@ func pickSetting(settings []placed, answer string) (s placed, problem string) {
 		return s, fmt.Sprintf("There is no setting %q here.", termout.Clean(answer))
 	}
 	return found[0], ""
-}
-
-func configSections(file *config.File) []string {
-	var names []string
-	for name := range file.Blocks() {
-		names = append(names, termout.Clean("[providers."+name+"]"))
-	}
-	slices.Sort(names)
-	return names
 }
 
 // text is the setting as the list shows it.
@@ -339,6 +372,10 @@ func (e *editor) refuse(err error) {
 // error is for the end of the input only.
 func (e *editor) change(ctx context.Context, s placed) error {
 	fmt.Fprintf(e.out, "\n%s\n%s\n", e.text(s), helpText(s.Setting))
+	if err := configedit.CanSet(e.src, s.board, s.stop); err != nil {
+		e.refuse(err)
+		return nil
+	}
 	switch s.Key {
 	case "system", "stop", "fallback.system", "fallback.stop":
 		return e.changeStop(ctx, s)
@@ -351,7 +388,7 @@ func (e *editor) change(ctx context.Context, s placed) error {
 	prompt := "New value"
 	switch {
 	case s.Key == "clock.password":
-		prompt = "Environment variable that holds it"
+		prompt = "Name of the environment variable that holds it, not the password"
 	case s.Kind == config.KindList:
 		prompt += ", with commas between several"
 	case s.Kind == config.KindYesNo:
@@ -382,19 +419,11 @@ func (e *editor) change(ctx context.Context, s placed) error {
 			continue
 		}
 		if s.Key == "lines" {
-			lines, _ := e.file().Value(s.board, s.stop, s.Key)
-			e.noteAbsent(lines, deps, s)
+			if absent := fetch.AbsentLines(e.stopOf(s).Lines, deps); len(absent) > 0 {
+				noteAbsentLines(e.out, absent, deps)
+			}
 		}
 		return nil
-	}
-}
-
-func (e *editor) noteAbsent(value string, deps []transit.Departure, s placed) {
-	if value == "" {
-		return
-	}
-	if absent := fetch.AbsentLines(e.stopOf(s).Lines, deps); len(absent) > 0 {
-		noteAbsentLines(e.out, absent, deps)
 	}
 }
 
@@ -449,13 +478,14 @@ func (e *editor) provider(ctx context.Context, system string) transit.Provider {
 // stop: an ID means nothing in another system.
 func (e *editor) changeStop(ctx context.Context, s placed) error {
 	at := e.stopOf(s)
-	prefix, system := "", at.System
+	prefix, system, id := "", at.System, at.ID
 	if strings.HasPrefix(s.Key, "fallback.") {
-		prefix, system = "fallback.", ""
+		prefix, system, id = "fallback.", "", ""
 		if at.Fallback != nil {
-			system = at.Fallback.System
+			system, id = at.Fallback.System, at.Fallback.ID
 		}
 	}
+	oldSystem := system
 	newSystem := ""
 	if s.Key == prefix+"system" || system == "" {
 		var err error
@@ -469,11 +499,19 @@ func (e *editor) changeStop(ctx context.Context, s placed) error {
 		system = newSystem
 	}
 	for {
-		stop, err := e.askStop(ctx, e.provider(ctx, system), ", or Enter to change nothing")
+		prov := e.provider(ctx, system)
+		stop, err := e.askStop(ctx, prov, ", or Enter to change nothing")
 		if err != nil || stop.ID == "" {
 			return err
 		}
-		changes := []configedit.Change{{Key: prefix + "stop", Value: tomlout.String(stop.ID), Comment: stop.Name}}
+		if system != oldSystem && id != "" {
+			prov, _, _ = e.open(ctx, e.file(), oldSystem)
+		}
+		was := ""
+		if n, ok := prov.(transit.StopNamer); ok && id != "" {
+			was, _ = n.StopName(ctx, id, clock())
+		}
+		changes := []configedit.Change{{Key: prefix + "stop", Value: tomlout.String(stop.ID), Comment: stop.Name, Was: was}}
 		if newSystem != "" {
 			changes = append([]configedit.Change{{Key: prefix + "system", Value: tomlout.String(system)}}, changes...)
 		}
