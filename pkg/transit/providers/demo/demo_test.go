@@ -71,3 +71,11 @@ func TestNewRejectsBadConfig(t *testing.T) {
 		}
 	}
 }
+
+func TestStopTimezone(t *testing.T) {
+	var zoner transit.StopTimezoner = newProvider(t)
+	now := time.Date(2026, 11, 25, 8, 0, 0, 0, time.FixedZone("X", 3600))
+	if loc, ok := zoner.StopTimezone(t.Context(), "any", now); !ok || loc != now.Location() {
+		t.Errorf("StopTimezone = %v, %v; want the reader's", loc, ok)
+	}
+}

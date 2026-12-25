@@ -123,3 +123,39 @@ func TestHiddenAlternatives(t *testing.T) {
 		t.Errorf("directions %v, headsigns (-want +got):\n%s", r.HiddenDirections, diff)
 	}
 }
+
+// zoned is a source whose stop IDs name their time zones; "" is unknown.
+type zoned struct{ answers }
+
+func (zoned) StopTimezone(_ context.Context, id string, _ time.Time) (*time.Location, bool) {
+	loc, err := time.LoadLocation(id)
+	return loc, err == nil && id != ""
+}
+
+func TestBoardsShowTheStopsTime(t *testing.T) {
+	stop := func(p transit.Provider, id string) scheduler.Source {
+		return scheduler.Source{Provider: p, StopID: id}
+	}
+	down := stop(zoned{answers{errors.New("down")}}, "Asia/Tokyo")
+	tests := map[string]struct {
+		stops    []scheduler.Source
+		want     string
+		wantZone bool
+	}{
+		"same clock as the reader":  {[]scheduler.Source{stop(zoned{}, "Europe/London")}, "08:00 GMT", false},
+		"another clock":             {[]scheduler.Source{stop(zoned{}, "America/New_York")}, "03:00 EST", true},
+		"zones with the same clock": {[]scheduler.Source{stop(zoned{}, "America/New_York"), stop(zoned{}, "America/Toronto")}, "03:00 EST", true},
+		"zones that differ":         {[]scheduler.Source{stop(zoned{}, "America/New_York"), stop(zoned{}, "America/Chicago")}, "08:00 UTC", true},
+		"unknown zone":              {[]scheduler.Source{stop(zoned{}, "")}, "08:00 UTC", true},
+		"source without zones":      {[]scheduler.Source{stop(answers{}, "A")}, "08:00 UTC", true},
+		"a stop that failed":        {[]scheduler.Source{down, stop(zoned{}, "America/New_York")}, "03:00 EST", true},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			b := one(t, fetch.Board{Stops: tt.stops}).Board
+			if got := b.At.Format("15:04 MST"); got != tt.want || b.ShowZone != tt.wantZone || !b.At.Equal(now) {
+				t.Errorf("at %s, zone shown %v; want %s, %v", got, b.ShowZone, tt.want, tt.wantZone)
+			}
+		})
+	}
+}

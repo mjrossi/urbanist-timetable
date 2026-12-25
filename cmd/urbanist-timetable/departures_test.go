@@ -642,3 +642,67 @@ func TestExplain(t *testing.T) {
 		})
 	}
 }
+
+const hourly = `[providers.demo]
+[[providers.demo.lines]]
+id = "A"
+headsign = "Harbor"
+headway = "60m"
+offset = "15m"
+
+[[boards]]
+name = "home"
+window = "90m"
+[[boards.stops]]
+provider = "demo"
+stop = "x"
+`
+
+func TestLongWaitsSetting(t *testing.T) {
+	at(t, time.Date(2026, 11, 25, 8, 0, 0, 0, time.UTC))
+	const inMinutes = "long_waits = \"minutes\"\n"
+	tests := map[string]struct {
+		file, env string
+		args      []string
+		want      string
+	}{
+		"default":            {"", "", nil, "15* 09:15*"},
+		"file":               {inMinutes, "", nil, "15* 75*"},
+		"variable over file": {inMinutes, "time", nil, "15* 09:15*"},
+		"flag over variable": {"", "time", []string{"--long-waits", "minutes"}, "15* 75*"},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			if tt.env != "" {
+				t.Setenv("TIMETABLE_LONG_WAITS", tt.env)
+			}
+			for _, query := range [][]string{{"home"}, {"demo", "x"}} {
+				args := append(append([]string{"departures"}, tt.args...), query...)
+				out, _, err := runCLIOut(t, tt.file+hourly, args...)
+				if err != nil || !strings.Contains(out, tt.want) {
+					t.Errorf("%q: err %v, want %q in:\n%s", args, err, tt.want, out)
+				}
+			}
+		})
+	}
+}
+
+func TestLongWaitsRefusesOtherValues(t *testing.T) {
+	const want = `"hours" must be time or minutes`
+	tests := map[string]struct {
+		file string
+		args []string
+	}{
+		"flag":               {"", []string{"departures", "--long-waits", "hours", "demo", "x"}},
+		"file, a board":      {"long_waits = \"hours\"\n", []string{"departures"}},
+		"file, a stop":       {"long_waits = \"hours\"\n", []string{"departures", "demo", "x"}},
+		"file, when checked": {"long_waits = \"hours\"\n", []string{"config", "validate"}},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			if _, _, err := runCLIOut(t, tt.file+hourly, tt.args...); err == nil || !strings.Contains(err.Error(), want) {
+				t.Errorf("err = %v, want %s", err, want)
+			}
+		})
+	}
+}

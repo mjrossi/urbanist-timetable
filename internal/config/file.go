@@ -112,6 +112,15 @@ func sameSystem(a, b map[string]any) bool {
 // HasClock reports whether the file sets a clock's address.
 func (f *File) HasClock() bool { return f.cfg.Clock.URL != "" }
 
+// LongWaits returns the file's long_waits, so that a query that uses no
+// board follows it too.
+func (f *File) LongWaits() (LongWaits, error) {
+	if err := f.cfg.LongWaits.Validate(); err != nil {
+		return "", fmt.Errorf("config: long_waits: %w", err)
+	}
+	return f.cfg.LongWaits, nil
+}
+
 // Provider returns the settings of the [providers.NAME] block, expanding
 // ${NAME} references in that block only, so a missing variable or a mistake
 // elsewhere does not stop a query. found is false when there is no such

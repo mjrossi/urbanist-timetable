@@ -41,7 +41,8 @@ func departuresCommand() *cli.Command {
 			"[providers.NAME] block in the config.\n" +
 			"With --static or --realtime there is no source. Flags replace a board's\n" +
 			"settings, including those of stops' fallbacks. Times marked * are\n" +
-			"timetabled, without a live prediction. The --json shape may change\n" +
+			"timetabled, without a live prediction. Times are the stop's own, with\n" +
+			"the zone named where it differs from yours. The --json shape may change\n" +
 			"before 1.0.\n\n" +
 			"   urbanist-timetable departures\n" +
 			"   urbanist-timetable departures mta-subway 127N\n" +
@@ -58,6 +59,13 @@ func departuresCommand() *cli.Command {
 			&cli.DurationFlag{Name: "window", Value: config.DefaultWindow, Usage: "how far ahead to look"},
 			&cli.IntFlag{Name: "per-row", Value: config.DefaultPerRow, Usage: "departures per row; 0 for all"},
 			&cli.IntFlag{Name: "limit", Usage: "rows to show; 0 for all"},
+			&cli.StringFlag{
+				Name:      "long-waits",
+				Usage:     "how to write waits of an hour or more: time, such as 13:04, or minutes; replaces long_waits in the config",
+				Value:     string(config.LongWaitsTime),
+				Sources:   cli.EnvVars("TIMETABLE_LONG_WAITS"),
+				Validator: func(s string) error { return config.LongWaits(s).Validate() },
+			},
 			&cli.BoolFlag{Name: "json", Usage: "print JSON instead of text"},
 			&cli.BoolFlag{Name: "watch", Usage: "redraw every --interval until stopped"},
 			&cli.DurationFlag{Name: "interval", Value: 30 * time.Second, Usage: "time between redraws with --watch"},
@@ -98,8 +106,12 @@ func departures(ctx context.Context, c *cli.Command) error {
 	if err != nil {
 		return err
 	}
+	waits, err := longWaits(c)
+	if err != nil {
+		return err
+	}
 	q.json = c.Bool("json")
-	q.opts = termout.Options{Color: isTerminal(w) && os.Getenv("NO_COLOR") == "", Limit: c.Int("limit")}
+	q.opts = termout.Options{Color: isTerminal(w) && os.Getenv("NO_COLOR") == "", Limit: c.Int("limit"), MinutesOnly: waits == config.LongWaitsMinutes}
 	q.warnings = c.Root().ErrWriter
 	q.log = newLogger(c)
 
@@ -125,6 +137,16 @@ func departures(ctx context.Context, c *cli.Command) error {
 	}
 	_, err = io.WriteString(w, out)
 	return err
+}
+
+// longWaits is the flag or its variable, else the configuration's setting.
+func longWaits(c *cli.Command) (config.LongWaits, error) {
+	if c.IsSet("long-waits") {
+		return config.LongWaits(c.String("long-waits")), nil
+	}
+	// Queries that need the file have reported any error reading it.
+	file, _ := config.Read(c.String("config"))
+	return file.LongWaits()
 }
 
 // feedQuery queries stops in the feeds named by --static and --realtime,

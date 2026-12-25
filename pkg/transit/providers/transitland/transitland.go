@@ -111,6 +111,8 @@ type Provider struct {
 	offsets map[string]serviceOffset
 	// names holds each stop key's name, as departures answers give it.
 	names map[string]string
+	// zones holds the time zone of each stop key whose answers name one.
+	zones map[string]*time.Location
 }
 
 // stopCache caches a stop's answers for window, the widest asked for, which
@@ -165,6 +167,7 @@ func New(cfg Config, client *http.Client) (*Provider, error) {
 		stops:   map[string]stopCache{},
 		ahead:   map[string]stopCache{},
 		names:   map[string]string{},
+		zones:   map[string]*time.Location{},
 		offsets: map[string]serviceOffset{},
 	}, nil
 }
@@ -262,6 +265,13 @@ func (p *Provider) fetch(ctx context.Context, key string, now time.Time, span ti
 		p.names[key] = name
 		p.mu.Unlock()
 	}
+	if z := resp.Stops[0].Timezone; z != "" {
+		if loc, err := time.LoadLocation(z); err == nil {
+			p.mu.Lock()
+			p.zones[key] = loc
+			p.mu.Unlock()
+		}
+	}
 	lists := resp.lists()
 	p.learnOffset(key, lists, now)
 	return newTimetable(lists), nil
@@ -340,6 +350,23 @@ func (p *Provider) StopName(_ context.Context, id string, _ time.Time) (string, 
 	defer p.mu.Unlock()
 	name, ok := p.names[p.stopKey(id)]
 	return name, ok
+}
+
+// StopTimezone implements transit.StopTimezoner from departures answers,
+// without a request, as StopName does. For a stop whose answers name no
+// zone, it is the offset from UTC their times have.
+func (p *Provider) StopTimezone(_ context.Context, id string, _ time.Time) (*time.Location, bool) {
+	key := p.stopKey(id)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if loc, ok := p.zones[key]; ok {
+		return loc, true
+	}
+	offset, ok := p.offsets[key]
+	if !ok {
+		return nil, false
+	}
+	return time.FixedZone("", int(offset.ahead/time.Second)), true
 }
 
 // StopLines implements transit.StopLiner with a day of departures from

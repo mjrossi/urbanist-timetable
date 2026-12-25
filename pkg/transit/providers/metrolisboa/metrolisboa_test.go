@@ -620,3 +620,10 @@ func TestStopName(t *testing.T) {
 		t.Errorf("StopName(NOPE) = %q, want not found", name)
 	}
 }
+
+func TestStopTimezone(t *testing.T) {
+	var zoner transit.StopTimezoner = newProvider(t, newFakeAPI(t))
+	if loc, ok := zoner.StopTimezone(t.Context(), "any", recorded); !ok || loc.String() != "Europe/Lisbon" {
+		t.Errorf("StopTimezone = %v, %v", loc, ok)
+	}
+}

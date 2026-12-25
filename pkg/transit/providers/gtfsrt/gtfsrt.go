@@ -426,6 +426,22 @@ func (p *Provider) StopName(ctx context.Context, id string, now time.Time) (stri
 	return info.name, ok && info.name != ""
 }
 
+// StopTimezone implements transit.StopTimezoner from the schedule, loading
+// it if needed.
+func (p *Provider) StopTimezone(ctx context.Context, id string, now time.Time) (*time.Location, bool) {
+	st, _ := p.staticFor(ctx, now)
+	if st == nil {
+		return nil, false
+	}
+	// GTFS has a platform use its station's zone, whatever its own says.
+	for _, stop := range []string{st.stops[id].parent, id} {
+		if loc, ok := st.stopZones[stop]; ok {
+			return loc, true
+		}
+	}
+	return st.loc, st.zoned
+}
+
 // StopLines implements transit.StopLiner from the timetable. It fails
 // without one: no static_url, a schedule without stop times, one that could
 // not be kept in a temporary file, or timetable = false without the

@@ -532,3 +532,8 @@ func (p *Provider) StopName(ctx context.Context, id string, now time.Time) (stri
 	s, ok := stations[id]
 	return s.name, ok && s.name != ""
 }
+
+// StopTimezone implements transit.StopTimezoner: every stop is in Lisbon.
+func (p *Provider) StopTimezone(context.Context, string, time.Time) (*time.Location, bool) {
+	return p.lisbon, true
+}

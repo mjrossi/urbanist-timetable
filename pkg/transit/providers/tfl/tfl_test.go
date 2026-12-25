@@ -458,3 +458,10 @@ func TestSharedArrivals(t *testing.T) {
 		t.Errorf("after 31 s, %d requests, want 2", n)
 	}
 }
+
+func TestStopTimezone(t *testing.T) {
+	var zoner transit.StopTimezoner = newProvider(t, newFakeAPI(t), "")
+	if loc, ok := zoner.StopTimezone(t.Context(), "any", recorded); !ok || loc.String() != "Europe/London" {
+		t.Errorf("StopTimezone = %v, %v", loc, ok)
+	}
+}

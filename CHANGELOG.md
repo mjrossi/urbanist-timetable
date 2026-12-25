@@ -17,6 +17,10 @@ version may break configuration.
   Stations come before other stops, and one is found by its platforms' name
   too. `stops --json` marks them with `station`, and in the library,
   `transit.Stop` has a `Station` field.
+- `long_waits = "minutes"` in the configuration, `--long-waits minutes` or
+  `TIMETABLE_LONG_WAITS=minutes` keeps waits of an hour or more in minutes.
+- `transit.StopTimezoner` in the library: providers that know a stop's time
+  zone.
 - `departures --json` lists each board's upstream errors in `problems`,
   as RFC 9457 problem details (`title`, `status`, `detail`, `instance`)
   with a `hint` and `retryable`, and after a redirect the URL first asked
@@ -28,6 +32,12 @@ version may break configuration.
 
 ### Changed
 
+- `departures` shows the stop's own time, and names the zone when it differs
+  from yours: `Harvard  11:49 EST`. Times in `--json` have the stop's UTC
+  offset too. When the zone is unknown, or a board's stops are in several,
+  the time is yours, with its zone.
+- `departures` gives the time of departure for waits of an hour or more, such
+  as `13:04` instead of `75`, and says when the next departure is tomorrow.
 - **Breaking:** the search commands are shorter: `agencies lisbon`,
   `stops bart embr` and `systems bart` replace `agencies search`,
   `stops search` and `systems show`. The old spellings name the new ones.

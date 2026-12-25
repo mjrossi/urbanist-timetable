@@ -49,7 +49,7 @@ Mobility Database's feed list, and Transitland lookups of directory IDs.
 
 | Package | Owns | Imports (project) |
 |---|---|---|
-| `pkg/transit` | `Departure`, `Line`, `Provider`, `Query`, `PartialError`, `Problem`, `Problems`, `ErrUnknownStop`, `StopNamer`, `StopLiner`, `StopLine`, `AddStopLine`, `CompareLines`, `Metered`, `Quota`, `Filter`, `Group`, `MatchesSearch`, `ModeForRouteType` | `internal/fold` |
+| `pkg/transit` | `Departure`, `Line`, `Provider`, `Query`, `PartialError`, `Problem`, `Problems`, `ErrUnknownStop`, `StopNamer`, `StopTimezoner`, `StopLiner`, `StopLine`, `AddStopLine`, `CompareLines`, `Metered`, `Quota`, `Filter`, `Group`, `MatchesSearch`, `ModeForRouteType` | `internal/fold` |
 | `pkg/transit/registry` | building providers by name from configuration: `Registry`, `Options`, `RegisterConfig` | `transit` |
 | `pkg/transit/transittest` | the provider contract suite | `transit` |
 | `pkg/transit/providers/<name>` | one data source each | `transit`, `registry` |
@@ -200,7 +200,9 @@ between reading and writing would be lost.
 
 ## Configuration shape
 
-`timezone` and `quiet_hours` apply to the whole service.
+`timezone` and `quiet_hours` apply to the whole service, and `long_waits` to
+the terminal only. The terminal shows times in the stops' zone, which providers
+give through `transit.StopTimezoner`, not in `timezone`.
 A `[[boards]]` entry holds what the board is: its name, stops and filters,
 polling, `window`, `active_hours`, `timezone`, `max_stale` and `per_row`.
 Settings that only mean something on the clock (layout, labels, font,

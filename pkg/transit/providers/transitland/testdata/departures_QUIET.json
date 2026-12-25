@@ -3,6 +3,7 @@
   {
    "stop_id": "QUIET",
    "stop_name": "Quiet Street",
+   "stop_timezone": "America/Chicago",
    "onestop_id": "s-example-quiet",
    "departures": [],
    "feed_version": {

@@ -27,10 +27,14 @@ type static struct {
 	stopIDs []string
 	trips   map[string]tripInfo
 	// loc is the agency's time zone, which schedule times count in.
-	loc      *time.Location
-	services map[string]*service
-	freqs    map[string][]frequency
-	coverage coverage
+	loc *time.Location
+	// zoned is true when the schedule names loc; it is UTC otherwise.
+	zoned bool
+	// stopZones holds the zones of stops that name their own.
+	stopZones map[string]*time.Location
+	services  map[string]*service
+	freqs     map[string][]frequency
+	coverage  coverage
 	// zr is the schedule zip, or nil once it cannot be read again.
 	zr *zip.Reader
 	// tt is nil when the schedule's stop times cannot be read.
@@ -85,6 +89,7 @@ func parseStatic(r io.ReaderAt, size int64) (*static, error) {
 	s := &static{
 		routes: map[string]transit.Line{}, stops: map[string]stopInfo{}, trips: map[string]tripInfo{},
 		loc: time.UTC, services: map[string]*service{}, freqs: map[string][]frequency{}, zr: zr,
+		stopZones: map[string]*time.Location{},
 	}
 	// Large feeds have hundreds of thousands of trips but few distinct
 	// routes and headsigns (HSL: 444,000 trips, about 300 headsigns), so
@@ -99,6 +104,7 @@ func parseStatic(r io.ReaderAt, size int64) (*static, error) {
 	if err != nil {
 		return nil, err
 	}
+	zoneNames := map[string]*time.Location{}
 	err = readTable(zr, "stops.txt", func(r row) {
 		id := strings.Clone(r.get("stop_id"))
 		if _, dup := s.stops[id]; dup {
@@ -106,6 +112,16 @@ func parseStatic(r io.ReaderAt, size int64) (*static, error) {
 		}
 		s.stops[id] = stopInfo{name: in.get(r.get("stop_name")), parent: in.get(r.get("parent_station")), idx: int32(len(s.stopIDs)), platform: cmp.Or(r.get("location_type"), "0") == "0"}
 		s.stopIDs = append(s.stopIDs, id)
+		if z := r.get("stop_timezone"); z != "" {
+			loc, seen := zoneNames[z]
+			if !seen {
+				loc, _ = time.LoadLocation(z)
+				zoneNames[strings.Clone(z)] = loc
+			}
+			if loc != nil {
+				s.stopZones[id] = loc
+			}
+		}
 	})
 	if err != nil {
 		return nil, err
@@ -141,7 +157,7 @@ func parseStatic(r io.ReaderAt, size int64) (*static, error) {
 	}
 	for _, z := range zones {
 		if loc, err := time.LoadLocation(z); z != "" && err == nil {
-			s.loc = loc
+			s.loc, s.zoned = loc, true
 			break
 		}
 	}

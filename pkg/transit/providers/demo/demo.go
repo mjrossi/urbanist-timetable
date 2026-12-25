@@ -148,3 +148,9 @@ func (l line) departures(q transit.Query) []transit.Departure {
 	}
 	return out
 }
+
+// StopTimezone implements transit.StopTimezoner: the invented stops are
+// wherever the reader is.
+func (p *Provider) StopTimezone(_ context.Context, _ string, now time.Time) (*time.Location, bool) {
+	return now.Location(), true
+}

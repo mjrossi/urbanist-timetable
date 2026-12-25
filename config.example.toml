@@ -9,6 +9,11 @@
 # active_hours; "Local" there means the TZ zone.
 timezone = "Europe/Lisbon"
 
+# How `departures` writes waits of an hour or more: "time", the default, gives
+# the time of departure, such as 13:04, and "minutes" gives 75. The clock
+# always shows minutes.
+# long_waits = "minutes"
+
 # Optional night mode: every board is hidden, whatever its active_hours say,
 # and the service makes no requests except to hide them. The display itself
 # stays on.

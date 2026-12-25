@@ -77,6 +77,26 @@ func (w DailyWindow) parse() (start, end int, err error) {
 	return start, end, nil
 }
 
+// LongWaits is how the terminal writes waits of an hour or more. Empty is
+// LongWaitsTime. It is a plain string for the same reason as DailyWindow.
+type LongWaits string
+
+const (
+	// LongWaitsTime writes the time of departure, such as 13:04.
+	LongWaitsTime LongWaits = "time"
+	// LongWaitsMinutes writes minutes, as for shorter waits.
+	LongWaitsMinutes LongWaits = "minutes"
+)
+
+// Validate reports whether w is empty or one of the constants.
+func (w LongWaits) Validate() error {
+	switch w {
+	case "", LongWaitsTime, LongWaitsMinutes:
+		return nil
+	}
+	return fmt.Errorf("%q must be %s or %s", string(w), LongWaitsTime, LongWaitsMinutes)
+}
+
 func parseClock(s string) (int, error) {
 	t, err := time.Parse("15:04", strings.TrimSpace(s))
 	if err != nil {

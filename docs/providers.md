@@ -96,6 +96,10 @@ all its platforms, and a platform ID, such as the New York subway's `127N`,
 narrows to one direction: `stops mta-subway 127` lists the platforms. Where several stops share
 a name, `stops` lists the lines leaving each and where they go.
 
+Times in the terminal are in the stop's zone: `stop_timezone` in the
+schedule, else the agency's. Without a schedule the zone is unknown, so your
+own is used and named.
+
 ### When realtime and schedule disagree
 
 Realtime trips are matched to the timetable by trip ID, or by route and
