@@ -1,0 +1,21 @@
+# Metro de Lisboa, Lisbon. More: https://api.metrolisboa.pt/store/
+[providers.metro]
+system = "metro-lisboa"
+client_id = "${METRO_LISBOA_CLIENT_ID}"
+client_secret = "${METRO_LISBOA_CLIENT_SECRET}"
+
+[providers.london]
+system = "tfl"
+# app_key = "${TFL_APP_KEY}"  # optional
+
+[[boards]]
+name = "metro"
+[[boards.stops]]
+provider = "metro"
+stop = "BC"
+
+[[boards]]
+name = "london"
+[[boards.stops]]
+provider = "london"
+stop = "940GZZLUOXC"

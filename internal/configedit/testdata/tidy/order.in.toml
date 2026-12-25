@@ -1,0 +1,26 @@
+# My boards.
+
+[[boards]]
+name = "b"
+system = "town"
+stop = "1"
+
+[providers.town]
+static_url = "https://town.example/gtfs.zip"
+
+[[boards]]
+name = "a"
+system = "city"
+stop = "2"
+
+# The city.
+[providers.city]
+realtime_urls = ["https://city.example/feed.pb"]
+
+[boards.clock]
+layout = "rows"
+max_rows = 1
+font = "small"
+
+[clock]
+url = "http://192.168.1.50"

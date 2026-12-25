@@ -1,0 +1,12 @@
+# Metro de Lisboa, Lisbon. More: https://api.metrolisboa.pt/store/
+# app_key = "${TFL_APP_KEY}"  # optional
+
+[[boards]]
+name = "metro"
+system = "metro-lisboa"
+stop = "BC"
+
+[[boards]]
+name = "london"
+system = "tfl"
+stop = "940GZZLUOXC"

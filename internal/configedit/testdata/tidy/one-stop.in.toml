@@ -1,0 +1,19 @@
+[providers.bart]
+system = "bart"
+
+[[boards]]
+name = "embr"
+window = "60m"
+
+[boards.clock]
+layout = "rows"
+
+[[boards.stops]]
+provider = "bart"
+stop = "EMBR"  # Embarcadero
+lines = ["Red-S"]
+min_lead = "4m"
+
+[boards.stops.fallback]
+provider = "bart"
+stop = "MONT"

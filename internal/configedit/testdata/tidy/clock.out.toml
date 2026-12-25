@@ -1,0 +1,37 @@
+long_waits = "minutes"
+
+[clock]
+url = "http://192.168.1.50"
+timezone = "Europe/Lisbon"
+quiet_hours = "23:30-06:30"  # night
+
+[[boards]]
+name = "short"
+system = "bart"
+stop = "EMBR"
+clock = { poll_interval = "45s", active_hours = "06:30-23:30" }
+
+[[boards]]
+name = "long"
+system = "bart"
+stop = "MONT"
+
+[boards.clock]
+poll_interval = "45s"
+active_hours = "06:30-23:30"
+max_stale = "5m"
+timezone = "Europe/Madrid"
+layout = "grid"
+
+[boards.clock.labels]
+"San Francisco" = "SF"
+
+[[boards]]
+name = "inline"
+system = "bart"
+stop = "MONT"
+
+[boards.clock]
+active_hours = "06:30-23:30"
+layout = "rows"
+font = "small"

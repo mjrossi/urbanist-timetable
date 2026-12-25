@@ -1,0 +1,17 @@
+[providers.nyc]
+system = "mta-subway"
+
+[[boards]]
+name = "home"
+
+[[boards.stops]]
+provider = "nyc"
+stop = "127N"
+
+[boards.stops.fallback]
+provider = "nyc"
+stop = "128N"
+
+[[boards.stops]]
+provider = "nyc"
+stop = "725N"
