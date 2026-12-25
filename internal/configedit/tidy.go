@@ -191,13 +191,14 @@ func arrange(sections []section, drop map[string]string) ([]section, error) {
 
 	moved := root.take(isOneOf("timezone", "quiet_hours"))
 	if len(moved) > 0 {
-		if slices.ContainsFunc(root.items, func(it item) bool { return it.isSetting() && it.kv.key[0] == "clock" }) {
-			return nil, errors.New("the file has its clock on one line: write it as [clock] first")
+		var written []item
+		for _, it := range root.take(func(it item) bool { return it.isSetting() && it.kv.key[0] == "clock" }) {
+			written = append(written, it.unpack()...)
 		}
 		if len(clock) == 0 {
 			clock = []section{{key: []string{"clock"}, header: "[clock]"}}
 		}
-		clock[0].add(moved...)
+		clock[0].add(append(written, moved...)...)
 	}
 	if len(dropped) > 0 {
 		root.items = append(root.items, item{gap: true, lead: dropped})

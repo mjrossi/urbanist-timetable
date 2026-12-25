@@ -87,7 +87,7 @@ func (o Opener) Open(ctx context.Context, file *config.File, name string) (trans
 // is used, since boards will read it; a block that only shares the system's
 // ID as its name is not.
 func (o Opener) OpenSystem(ctx context.Context, file *config.File, sys directory.System, b directory.Block) (transit.Provider, error) {
-	if name, ok := file.BlockFor(b.Settings()); ok {
+	if name, ok := file.BlockFor(b.Settings(), sys.Source == directory.SourceGiven); ok {
 		return o.Open(ctx, file, name)
 	}
 	if sys.Source == directory.SourceGiven {

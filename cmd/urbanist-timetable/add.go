@@ -40,8 +40,9 @@ func addCommand() *cli.Command {
 			"everything else in the file are kept. When the file has a clock's address,\n" +
 			"also asks for the board's layout there.\n\n" +
 			"For an agency that no search finds, give its feeds with --static, --realtime\n" +
-			"or both. A key is never saved: the file names the environment variable that\n" +
-			"holds it, which --key-var gives, with --key-param or --key-header.\n\n" +
+			"or both. The file names the environment variable that holds a key, which\n" +
+			"--key-var gives, with --key-param or --key-header. An address with a key\n" +
+			"that is recognized in it is not saved.\n\n" +
 			"   urbanist-timetable config add\n" +
 			"   urbanist-timetable config add --system bart --stop MONT --name work\n" +
 			"   urbanist-timetable config add --system tfl --stop 940GZZLUKSX --layout rows\n" +
@@ -82,7 +83,7 @@ func addConfig(ctx context.Context, c *cli.Command) error {
 	if err != nil {
 		return err
 	}
-	if name, ok := existing.BlockFor(a.Block.Settings()); ok && a.System.Source == directory.SourceGiven {
+	if name, ok := existing.BlockFor(a.Block.Settings(), true); ok && a.System.Source == directory.SourceGiven {
 		fmt.Fprintf(c.Root().ErrWriter, "note: [providers.%s] in the file already reads this feed, and stays as it is\n", termout.Clean(name))
 	}
 	src, added, err := configedit.Append(old, a)
@@ -365,10 +366,16 @@ func chooseSystem(ctx context.Context, w io.Writer, dir *directory.Directory, id
 // chooseFeeds is chooseSystem for a system given by its feeds.
 func chooseFeeds(ctx context.Context, w io.Writer, dir *directory.Directory, f directory.Feeds) (directory.System, directory.Block, error) {
 	sys, b, err := directory.FromFeeds(f)
-	if err == nil {
-		warnLarge(ctx, w, dir, sys)
+	if err != nil {
+		return sys, b, err
 	}
-	return sys, b, err
+	for _, a := range append([]string{f.Static}, f.Realtime...) {
+		if params := directory.LiteralParams(a); len(params) > 0 {
+			fmt.Fprintf(w, "note: the file keeps what the address gives for %s; if that is a key, write ${NAME} there and set the variable NAME\n", termout.Clean(strings.Join(params, ", ")))
+		}
+	}
+	warnLarge(ctx, w, dir, sys)
+	return sys, b, nil
 }
 
 func warnLarge(ctx context.Context, w io.Writer, dir *directory.Directory, sys directory.System) {
@@ -380,7 +387,7 @@ func warnLarge(ctx context.Context, w io.Writer, dir *directory.Directory, sys d
 // missingFor lists the environment variables a board of sys needs that are
 // not set. A section in the file is taken to bring its own keys.
 func missingFor(file *config.File, sys directory.System, b directory.Block) []string {
-	if _, ok := file.BlockFor(b.Settings()); ok {
+	if _, ok := file.BlockFor(b.Settings(), sys.Source == directory.SourceGiven); ok {
 		return nil
 	}
 	return unset(sys.Needs)

@@ -530,3 +530,23 @@ stop = "y"
 		t.Errorf("stops (-want +got):\n%s", diff)
 	}
 }
+
+// Every setting of a stop must be refused beside listed stops, as it would
+// be ignored there.
+func TestStopSettingsBesideStops(t *testing.T) {
+	values := map[string]string{"min_lead": `"4m"`, "keep_canceled": "true", "stop": `"x"`, "fallback.stop": `"x"`, "fallback.system": `"demo"`, "fallback.min_lead": `"4m"`}
+	for _, s := range config.Settings() {
+		if s.Scope != config.ScopeStop || s.Key == "system" {
+			continue
+		}
+		value, ok := values[s.Key]
+		if !ok {
+			value = `["x"]`
+		}
+		src := "[providers.demo]\n[[boards]]\nname = \"a\"\nsystem = \"demo\"\n" + s.Key + " = " + value + "\n[[boards.stops]]\nstop = \"s2\"\n"
+		_, err := config.Parse([]byte(src), noEnv)
+		if name, _, _ := strings.Cut(s.Key, "."); err == nil || !strings.Contains(err.Error(), name+": set them in each") {
+			t.Errorf("%s: err = %v", s.Key, err)
+		}
+	}
+}

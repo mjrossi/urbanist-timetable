@@ -113,14 +113,42 @@ func (f *File) Blocks() map[string]map[string]any { return f.cfg.Providers }
 
 // BlockFor names a block that reads the same system as settings, a generated
 // block: the same catalog system, or the same schedule or feed. Blocks
-// written by hand in another way are not found.
-func (f *File) BlockFor(settings map[string]any) (string, bool) {
+// written by hand in another way are not found. With all, for settings that a
+// person gave, the block must also read every feed in them, with that key.
+func (f *File) BlockFor(settings map[string]any, all bool) (string, bool) {
 	for _, name := range slices.Sorted(maps.Keys(f.cfg.Providers)) {
-		if sameSystem(name, f.cfg.Providers[name], settings) {
+		block := f.cfg.Providers[name]
+		if all && readsAll(name, block, settings) || !all && sameSystem(name, block, settings) {
 			return name, true
 		}
 	}
 	return "", false
+}
+
+// readsAll reports whether the block a reads the feeds in b, and has any key
+// settings in b.
+func readsAll(name string, a, b map[string]any) bool {
+	sysA, typA := catalog.Identify(name, a)
+	sysB, typB := catalog.Identify("", b)
+	if sysA != sysB || typA != typB {
+		return false
+	}
+	for k, v := range b {
+		switch k {
+		case "type":
+		case "realtime_urls":
+			has, _ := a[k].([]any)
+			want, _ := v.([]any)
+			if slices.ContainsFunc(want, func(u any) bool { return !slices.Contains(has, u) }) {
+				return false
+			}
+		default:
+			if !reflect.DeepEqual(a[k], v) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func sameSystem(name string, a, b map[string]any) bool {

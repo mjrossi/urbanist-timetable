@@ -36,15 +36,14 @@ func removeCommand() *cli.Command {
 			if err != nil {
 				return err
 			}
-			// A mistake in the file is no reason to stop when the board is
-			// found: it may have the mistake.
+			// A value that is not valid is no reason to stop: the board may
+			// be what has it. A file that does not decode cannot be edited.
 			file, err := config.Decode([]byte(old))
 			names := file.BoardNames()
 			switch {
-			case slices.Contains(names, name):
 			case err != nil:
 				return fmt.Errorf("fix %s first: %w", path, err)
-			default:
+			case !slices.Contains(names, name):
 				return noBoardError(c, name, names)
 			}
 			if c.Bool("stdout") {
@@ -73,8 +72,13 @@ func removeBoard(ctx context.Context, p prompter, w io.Writer, path, old, name s
 	}
 	showChange(w, old, src)
 	if !yes {
-		if ok, err := p.confirm(ctx, "Remove this from "+path+"?"); err != nil || !ok {
+		ok, err := p.confirm(ctx, "Remove this from "+path+"?")
+		if err != nil {
 			return err
+		}
+		if !ok {
+			fmt.Fprintln(w, "Nothing was saved.")
+			return nil
 		}
 		// Without a result, the section is written in a way that only a
 		// person can remove.

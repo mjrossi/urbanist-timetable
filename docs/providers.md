@@ -96,9 +96,9 @@ urbanist-timetable config add --static https://example.org/gtfs.zip \
 ```
 
 Use `--key-header X-Api-Key` in place of `--key-param` for a key that goes in a
-header. The key itself is never saved: the file names the variable, and an
-address with a key written in it is refused, or at a terminal, changed to read
-the variable. With a schedule and live times, `--key-param` adds the key to the
+header. The file names the variable, not the key. An address with a key that is
+recognized in it is refused, or at a terminal, changed to read the variable; a
+note names any other parameters that are saved as they are. With a schedule and live times, `--key-param` adds the key to the
 live times only; if the schedule needs it too, write `${MYAGENCY_API_KEY}` in
 its address.
 

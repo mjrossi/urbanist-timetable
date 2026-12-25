@@ -75,13 +75,18 @@ func TestSet(t *testing.T) {
 		"the last of a section":    {harvard + "\n[boards.clock]\nlayout = \"rows\"\n", []configedit.Change{board("clock.layout", "")}, harvard},
 		"the last beside comments": {harvard + "\n[boards.clock]\n# font = \"big\"\n\nlayout = \"rows\"\n", []configedit.Change{board("clock.layout", "")}, harvard + "\n[boards.clock]\n# font = \"big\"\n"},
 
-		"another stop":            {harvard, []configedit.Change{{Stop: -1, Key: "stop", Value: `"70067"`, Comment: "Harvard, to Ashmont"}}, strings.Replace(harvard, "\"place-harsq\"  # Harvard", "\"70067\"  # Harvard, to Ashmont", 1)},
-		"a stop without its name": {harvard, []configedit.Change{board("stop", `"70067"`)}, strings.Replace(harvard, "\"place-harsq\"  # Harvard", `"70067"`, 1)},
-		"the same stop":           {harvard, []configedit.Change{board("stop", `"place-harsq"`)}, harvard},
+		"another stop":            {harvard, []configedit.Change{{Stop: -1, Key: "stop", Value: `"70067"`, Comment: "Harvard, to Ashmont", Was: "Harvard"}}, strings.Replace(harvard, "\"place-harsq\"  # Harvard", "\"70067\"  # Harvard, to Ashmont", 1)},
+		"a stop without its name": {harvard, []configedit.Change{{Stop: -1, Key: "stop", Value: `"70067"`, Was: "Harvard"}}, strings.Replace(harvard, "\"place-harsq\"  # Harvard", `"70067"`, 1)},
+		"a stop with a note": {
+			strings.Replace(harvard, "# Harvard", "# Back exit!", 1),
+			[]configedit.Change{{Stop: -1, Key: "stop", Value: `"70067"`, Comment: "Alewife", Was: "Harvard"}},
+			strings.Replace(harvard, "stop = \"place-harsq\"  # Harvard", "# Back exit!\nstop = \"70067\"  # Alewife", 1),
+		},
+		"the same stop": {harvard, []configedit.Change{board("stop", `"place-harsq"`)}, harvard},
 
 		"another fallback stop": {
 			harvard + "\n[boards.fallback]\nsystem = \"mbta\"\nstop = \"2\" # Park\n",
-			[]configedit.Change{{Stop: -1, Key: "fallback.stop", Value: `"70061"`, Comment: "Alewife"}},
+			[]configedit.Change{{Stop: -1, Key: "fallback.stop", Value: `"70061"`, Comment: "Alewife", Was: "Park"}},
 			harvard + "\n[boards.fallback]\nsystem = \"mbta\"\nstop = \"70061\"  # Alewife\n",
 		},
 		"out of a clock on many lines": {

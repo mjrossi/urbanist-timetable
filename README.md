@@ -248,8 +248,9 @@ Commands manage the file, `~/.config/urbanist-timetable/config.toml` unless
 
 `edit`, `remove` and `tidy` show the difference and ask before saving. `edit` and
 `remove` leave the rest of the file as it is, and `tidy` keeps every comment.
-`--stdout` prints the result instead, for a file that is mounted read-only. No
-command writes a key or password into the file.
+`--stdout` prints the result instead, for a file that is mounted read-only. They
+write the name of an environment variable in place of a key or password that
+they recognize.
 
 To edit it yourself, see [`config.example.toml`](./config.example.toml). In
 short: a `[[boards]]` entry per board, with its `system`, `stop` and filters, or

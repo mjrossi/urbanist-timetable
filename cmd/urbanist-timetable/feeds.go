@@ -87,8 +87,14 @@ func (p prompter) askFeeds(ctx context.Context, first string) (directory.System,
 		}
 		fmt.Fprintln(p.out, "Give at least one address.")
 	}
-	if !strings.Contains(strings.Join(append(f.Realtime, f.Static), " "), "${") {
-		if err := p.askKey(ctx, &f); err != nil {
+	const ref = "${"
+	inStatic, inLive := strings.Contains(f.Static, ref), strings.Contains(strings.Join(f.Realtime, " "), ref)
+	if !inLive && (!inStatic || len(f.Realtime) > 0) {
+		question := "Does it need a key?"
+		if inStatic {
+			question = "Do the live times need a key too?"
+		}
+		if err := p.askKey(ctx, &f, question); err != nil {
 			return fail(err)
 		}
 	}
@@ -137,8 +143,8 @@ func (p prompter) checkedAddress(ctx context.Context, address string) (string, e
 	}
 }
 
-func (p prompter) askKey(ctx context.Context, f *directory.Feeds) error {
-	needed, err := p.confirm(ctx, "Does it need a key?")
+func (p prompter) askKey(ctx context.Context, f *directory.Feeds, question string) error {
+	needed, err := p.confirm(ctx, question)
 	if err != nil || !needed {
 		return err
 	}

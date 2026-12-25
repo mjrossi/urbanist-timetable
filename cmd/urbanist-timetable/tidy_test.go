@@ -162,3 +162,11 @@ func TestConfirm(t *testing.T) {
 		}
 	}
 }
+
+func TestConfigTidyNamesTheSystemOfASectionItDrops(t *testing.T) {
+	src := "[providers.sub]\nsystem = \"mta-subway\"\n\n[[boards]]\nname = \"a\"\nsystem = \"sub\"\nstop = \"127N\"\n"
+	_, _, errOut, err := runTidy(t, src, "--yes")
+	if err != nil || !strings.Contains(errOut, "`departures sub` need mta-subway") {
+		t.Errorf("err %v, stderr %q", err, errOut)
+	}
+}

@@ -1,0 +1,11 @@
+[clock]
+# The clock in the hall.
+url = "http://clock.local"
+username = "me"
+timezone = "Europe/Lisbon" # home
+quiet_hours = "23:00-06:00"
+
+[[boards]]
+name = "a"
+system = "bart"
+stop = "EMBR"

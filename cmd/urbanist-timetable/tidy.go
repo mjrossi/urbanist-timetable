@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/urfave/cli/v3"
@@ -16,6 +18,7 @@ import (
 	"github.com/mjrossi/urbanist-timetable/internal/configedit"
 	"github.com/mjrossi/urbanist-timetable/internal/linediff"
 	"github.com/mjrossi/urbanist-timetable/internal/termout"
+	"github.com/mjrossi/urbanist-timetable/pkg/transit/catalog"
 )
 
 func tidyCommand() *cli.Command {
@@ -50,6 +53,7 @@ func tidyConfig(ctx context.Context, c *cli.Command) error {
 	if err != nil {
 		return err
 	}
+	noteRenamed(c.Root().ErrWriter, file, src)
 	const newFormat = "v0.11 and earlier cannot read the new format: update the clock's container first, if you use one."
 	w := c.Root().Writer
 	if c.Bool("stdout") {
@@ -76,9 +80,13 @@ func tidyConfig(ctx context.Context, c *cli.Command) error {
 		fmt.Fprintln(w, newFormat)
 	}
 	if !c.Bool("yes") {
-		p := newPrompter(c)
-		if ok, err := p.confirm(ctx, "Save this to "+path+"?"); err != nil || !ok {
+		ok, err := newPrompter(c).confirm(ctx, "Save this to "+path+"?")
+		if err != nil {
 			return err
+		}
+		if !ok {
+			fmt.Fprintln(w, "Nothing was saved.")
+			return nil
 		}
 	}
 	if err := saveWithBackup(path, bak, old, src); err != nil {
@@ -86,6 +94,20 @@ func tidyConfig(ctx context.Context, c *cli.Command) error {
 	}
 	fmt.Fprintf(w, "Saved %s; the old file is %s.\n", path, bak)
 	return nil
+}
+
+// noteRenamed names the sections that src, the tidied file, leaves out, as
+// commands such as departures take a section's name too.
+func noteRenamed(w io.Writer, old *config.File, src string) {
+	tidied, _ := config.Decode([]byte(src))
+	for _, name := range slices.Sorted(maps.Keys(old.Blocks())) {
+		if _, left := tidied.Blocks()[name]; left {
+			continue
+		}
+		if id, _ := catalog.Identify(name, old.Blocks()[name]); id != name {
+			fmt.Fprintf(w, "note: without [providers.%s], commands such as `departures %s` need %s in its place\n", termout.Clean(name), termout.Clean(name), id)
+		}
+	}
 }
 
 // readText reads the configuration file for a command that changes it.

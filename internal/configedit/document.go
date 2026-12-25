@@ -174,16 +174,25 @@ func insertSection(src, text string, at int) string {
 }
 
 // cutSections returns src without the sections that match, and their
-// comments.
+// comments. Those between two sections of one board go with them.
 func cutSections(src string, match func(section) bool) (string, error) {
 	sections, err := parseSections(src)
 	if err != nil {
 		return "", err
 	}
-	for _, s := range slices.Backward(sections) {
-		if s.header != "" && match(s) {
-			src = cutLines(src, s.start, s.end)
+	end := -1 // of the board's section after this one, when that was reached
+	for i, s := range slices.Backward(sections) {
+		if s.header == "" || !match(s) {
+			continue
 		}
+		if end < 0 {
+			end = s.end
+		}
+		if s.board >= 0 && len(s.key) > 1 && sections[i-1].board == s.board {
+			continue
+		}
+		src = cutLines(src, s.start, end)
+		end = -1
 	}
 	return src, nil
 }

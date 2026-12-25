@@ -51,9 +51,10 @@ version may break configuration.
   boards, with where to get its key. A verified system needs no section.
 - `config add --static URL --realtime URL` adds an agency that no search finds,
   and its questions offer the same. `--key-param` or `--key-header`, with
-  `--key-var`, say how the feed takes a key. A key is never saved: an address
-  with one written in it is refused, or at a terminal, changed to read an
-  environment variable.
+  `--key-var`, say how the feed takes a key. An address with a key
+  that is recognized in it is refused, or at a terminal, changed to read an
+  environment variable, and a note names any other parameters that are saved. A
+  section already in the file is used again only when it reads every feed given.
 - Without a system's key, `config add` searches and checks stops in its
   schedule, where that needs no key.
 - `systems ID` leaves out `type = "gtfsrt"`, which a feed's addresses imply.

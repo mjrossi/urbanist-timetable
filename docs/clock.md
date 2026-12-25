@@ -103,7 +103,7 @@ read-only, so through Docker print the new file with `--stdout` and replace
 it yourself:
 
 ```bash
-urbanist-timetable config add --system bart --stop MONT --layout grid --stdout > config.new && mv config.new config.toml
+urbanist-timetable config add --system bart --stop MONT --layout grid --stdout > config.new && cat config.new > config.toml && rm config.new
 ```
 
 `config remove BOARD --stdout` works the same way. `config edit` asks questions,
@@ -167,12 +167,14 @@ old one, with a warning in the logs; the next will not. Update the container
 first, then convert the file with the new image:
 
 ```bash
-urbanist-timetable config tidy --stdout > config.new && mv config.new config.toml
+cp -p config.toml config.toml.bak
+(umask 077; urbanist-timetable config tidy --stdout > config.new) && cat config.new > config.toml && rm config.new
 docker restart urbanist-timetable
 ```
 
-`urbanist-timetable` is the alias from [step 1](#1-create-the-config). Keep a
-copy of the old file if you may go back: v0.11 cannot read the new format.
+`urbanist-timetable` is the alias from [step 1](#1-create-the-config). `cat`
+keeps the file's owner and permissions. To go back, put `config.toml.bak` in
+its place first: v0.11 cannot read the new format.
 
 ## Layouts
 

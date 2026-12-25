@@ -20,8 +20,9 @@ type Change struct {
 	Key string
 	// Value is TOML. Empty takes the setting out.
 	Value string
-	// Comment goes beside the ID of a new stop, in place of one about the old.
-	Comment string
+	// Comment goes beside the ID of a new stop, and Was is the old stop's
+	// name. A comment beside the old ID that says something else is kept.
+	Comment, Was string
 }
 
 // ErrSecret reports a password or key that a change would write into the
@@ -154,6 +155,13 @@ func (c Change) find(src string) (place, error) {
 	return p, nil
 }
 
+// CanSet reports whether Set can change the settings of a board or stop, as
+// File.Value takes them, which depends on how the file writes them.
+func CanSet(src string, board, stop int) error {
+	_, err := Change{Board: board, Stop: stop}.find(src)
+	return err
+}
+
 func (c Change) apply(src string) (string, error) {
 	p, err := c.find(src)
 	if err != nil {
@@ -202,6 +210,11 @@ func (p place) replace(key []string, c Change) (string, bool) {
 					rest := p.src[it.kv.stop:it.end]
 					end := strings.TrimSuffix(rest, "\r")
 					after = beside(c.Comment) + rest[len(end):] + p.src[it.end:]
+					if trail := it.kv.trail; trail != "" && strings.TrimSpace(strings.TrimPrefix(trail, "#")) != termout.Clean(c.Was) {
+						line := strings.LastIndexByte(p.src[:it.kv.from], '\n') + 1
+						indent := p.src[line:it.kv.from]
+						return p.src[:line] + indent + trail + lineEnd(p.src) + p.src[line:it.kv.start] + c.Value + after, true
+					}
 				}
 				return p.src[:it.kv.start] + c.Value + after, true
 			}

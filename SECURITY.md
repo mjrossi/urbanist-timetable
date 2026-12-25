@@ -10,8 +10,8 @@ rather than in a public issue.
 
 Urbanist Timetable runs in two ways: as a service for the clock on a home
 network, usually in Docker on a NAS, and as a command in a user's terminal.
-Either way it reads at most one configuration file (and writes one only
-for `config add`), calls transit APIs, the Mobility Database and
+Either way it reads at most one configuration file, which only `config add`,
+`edit`, `remove` and `tidy` write, calls transit APIs, the Mobility Database and
 Transitland (for `agencies` and directory system IDs) and, for the
 clock, the clock itself, caches GTFS schedules, the Mobility Database's
 public feed list and Transitland lookups on disk, and listens on no
@@ -61,6 +61,18 @@ interpreted.
   variable, so keys and passwords stay out of the file. Expansion happens
   after TOML decoding, so comments are left alone and values need no
   escaping. A missing variable is an error that names the variable.
+- The commands that write the configuration file do not write a key or
+  password that they recognize (`configedit.ErrSecret`,
+  `directory.CheckAddress`). In a feed's address they go by the names of
+  parameters, so `config add` names the other parameters it saves; a key in
+  an address's path is not noticed.
+- `config tidy` keeps the old file, with any password in it, as
+  `config.toml.bak`, with the same permissions.
+- `config show` and the differences that commands print hide secrets
+  (`configedit.Mask`): settings, headers and parameters by their names,
+  credentials in addresses, and the same in comments. A secret in the text of
+  a comment or in an address's path is shown, so read a difference before
+  posting it.
 - Secrets must not reach logs or error messages:
   - provider option errors name the unknown key, never the line
     (`catalog.Options.Decode`), because values hold expanded

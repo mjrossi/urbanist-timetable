@@ -33,6 +33,15 @@ func (f fakeSource) SearchStops(_ context.Context, search string) ([]transit.Sto
 	return out, nil
 }
 
+func (f fakeSource) StopName(_ context.Context, id string, _ time.Time) (string, bool) {
+	for _, s := range f.stops {
+		if s.ID == id {
+			return s.Name, true
+		}
+	}
+	return "", false
+}
+
 func (f fakeSource) Departures(_ context.Context, q transit.Query) ([]transit.Departure, error) {
 	return []transit.Departure{
 		{Line: transit.Line{ID: "2", ShortName: "2"}, StopID: q.StopID, Scheduled: q.Now.Add(time.Minute)},

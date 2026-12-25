@@ -154,7 +154,7 @@ api_key = "${TRANSITLAND_API_KEY}"
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, ok := f.BlockFor(tt.settings)
+			got, ok := f.BlockFor(tt.settings, false)
 			if got != tt.want || ok != (tt.want != "") {
 				t.Errorf("BlockFor = %q, %v; want %q", got, ok, tt.want)
 			}
@@ -165,12 +165,12 @@ api_key = "${TRANSITLAND_API_KEY}"
 func TestBlockForLiveTimesAlone(t *testing.T) {
 	f := decode(t, "[providers.city]\nrealtime_urls = [\"https://city.example/a\"]\n")
 	for url, want := range map[string]bool{"https://city.example/a": true, "https://city.example/b": false} {
-		if _, found := f.BlockFor(map[string]any{"realtime_urls": []any{url}}); found != want {
+		if _, found := f.BlockFor(map[string]any{"realtime_urls": []any{url}}, false); found != want {
 			t.Errorf("%s: found %v, want %v", url, found, want)
 		}
 	}
 	// With a schedule as well, it is not the same source.
-	if _, found := f.BlockFor(map[string]any{"static_url": "https://city.example/z", "realtime_urls": []any{"https://city.example/a"}}); found {
+	if _, found := f.BlockFor(map[string]any{"static_url": "https://city.example/z", "realtime_urls": []any{"https://city.example/a"}}, false); found {
 		t.Error("found a block that lacks the schedule")
 	}
 }
@@ -184,6 +184,33 @@ func TestUnknownSettingsAreNamedWithoutTheirLines(t *testing.T) {
 	for _, want := range []string{"line 4: unknown setting clock.quiet_hour", "line 7: unknown setting boards.stopp"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error lacks %q:\n%v", want, err)
+		}
+	}
+}
+
+func TestBlockForAllThatIsGiven(t *testing.T) {
+	const zip, rt = "https://city.example/z", "https://city.example/rt"
+	f := decode(t, `[providers.city]
+static_url = "https://city.example/z"
+realtime_urls = ["https://city.example/rt", "https://city.example/rt2"]
+api_key = "${K}"
+api_key_param = "key"
+`)
+	for name, tt := range map[string]struct {
+		settings map[string]any
+		want     bool
+	}{
+		"the schedule":      {map[string]any{"type": "gtfsrt", "static_url": zip}, true},
+		"one of its feeds":  {map[string]any{"type": "gtfsrt", "static_url": zip, "realtime_urls": []any{rt}}, true},
+		"live times alone":  {map[string]any{"type": "gtfsrt", "realtime_urls": []any{rt}}, true},
+		"the same key":      {map[string]any{"type": "gtfsrt", "realtime_urls": []any{rt}, "api_key": "${K}", "api_key_param": "key"}, true},
+		"another live feed": {map[string]any{"type": "gtfsrt", "static_url": zip, "realtime_urls": []any{"https://city.example/new"}}, false},
+		"another key":       {map[string]any{"type": "gtfsrt", "static_url": zip, "api_key": "${OTHER}", "api_key_param": "key"}, false},
+		"a header":          {map[string]any{"type": "gtfsrt", "static_url": zip, "headers": map[string]any{"X-Key": "${K}"}}, false},
+		"another schedule":  {map[string]any{"type": "gtfsrt", "static_url": "https://city.example/y"}, false},
+	} {
+		if _, found := f.BlockFor(tt.settings, true); found != tt.want {
+			t.Errorf("%s: found %v, want %v", name, found, tt.want)
 		}
 	}
 }

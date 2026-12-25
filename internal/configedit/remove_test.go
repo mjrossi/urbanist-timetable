@@ -74,6 +74,9 @@ func TestRemoveBoard(t *testing.T) {
 			src: "[[boards]]\nname = \"a\"\nsystem = \"mbta\"\nstop = \"1\"\n\n[providers.mbta]\napi_key = \"${K}\"\n\n[boards.clock]\nlayout = \"rows\"\n", name: "a",
 			want: "[providers.mbta]\napi_key = \"${K}\"\n", unused: []string{"mbta"},
 		},
+		"a comment apart, within it": {
+			src: strings.Replace(boardB, "[boards.clock]", "\n# Apart.\n\n[boards.clock]", 1) + boardC, name: "b", want: "# About b, but apart from it.\n\n" + boardC,
+		},
 		"a mistake in it": {
 			src: "[[boards]]\nname = \"a\"\nsystem = \"nowhere\"\nstop = \"1\"\n\n" + boardC, name: "a", want: boardC,
 		},

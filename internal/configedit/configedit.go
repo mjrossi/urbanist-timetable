@@ -64,7 +64,7 @@ func Append(old string, b Board) (src, added string, err error) {
 	if file.Old() {
 		return "", "", ErrOldFormat
 	}
-	name, found := file.BlockFor(b.Block.Settings())
+	name, found := file.BlockFor(b.Block.Settings(), b.System.Source == directory.SourceGiven)
 	if !found {
 		name = b.Block.System
 		taken := slices.Collect(maps.Keys(file.Blocks()))
