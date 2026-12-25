@@ -64,7 +64,7 @@ func Text(w io.Writer, b Board, o Options) error {
 		if !b.Next.IsZero() {
 			next = "; next at " + b.Next.In(b.At.Location()).Format("15:04")
 		}
-		_, err := fmt.Fprintf(w, "%s  %s\nNo departures in the next %d minutes%s\n%s", title, clock, int(b.Window.Minutes()), next, footer(b))
+		_, err := fmt.Fprintf(w, "%s  %s\nNo departures in the next %s%s\n%s", title, clock, windowText(b.Window), next, footer(b))
 		return err
 	}
 
@@ -396,12 +396,13 @@ func Table(w io.Writer, rows [][]string) {
 // StopsJSON writes stop search results as an indented JSON array.
 func StopsJSON(w io.Writer, stops []transit.Stop) error {
 	type jsonStop struct {
-		ID   string `json:"id"`
-		Name string `json:"name"`
+		ID      string `json:"id"`
+		Name    string `json:"name"`
+		Station bool   `json:"station,omitempty"`
 	}
 	out := make([]jsonStop, len(stops))
 	for i, s := range stops {
-		out[i] = jsonStop{ID: s.ID, Name: s.Name}
+		out[i] = jsonStop{ID: s.ID, Name: s.Name, Station: s.Station}
 	}
 	return encode(w, out)
 }
@@ -445,4 +446,12 @@ func LineNames(deps []transit.Departure) []string {
 	}
 	slices.Sort(names)
 	return slices.Compact(names)
+}
+
+// windowText is d in minutes, or in hours when it is two or more whole ones.
+func windowText(d time.Duration) string {
+	if d >= 2*time.Hour && d%time.Hour == 0 {
+		return fmt.Sprintf("%d hours", int(d.Hours()))
+	}
+	return fmt.Sprintf("%d minutes", int(d.Minutes()))
 }

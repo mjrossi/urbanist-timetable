@@ -29,15 +29,15 @@ var clock = time.Now
 // clearScreen moves the cursor home and clears the terminal.
 const clearScreen = "\x1b[H\x1b[2J"
 
-const departuresUsage = "give a source and one or more stop IDs, such as `departures mta-subway 127N`"
+const departuresUsage = "give a system and one or more stop IDs, such as `departures mta-subway 127N`"
 
 func departuresCommand() *cli.Command {
 	return &cli.Command{
 		Name:      "departures",
 		Usage:     "print the next departures at one or more stops",
-		ArgsUsage: "[<board> | <source> <stop>...]",
+		ArgsUsage: "[<board> | <system> <stop>...]",
 		Description: "Without arguments, prints every [[boards]] entry in the config; with one, that\n" +
-			"board. Otherwise <source> is a system ID from `agencies` or a\n" +
+			"board. Otherwise <system> is an ID from `agencies` or a\n" +
 			"[providers.NAME] block in the config.\n" +
 			"With --static or --realtime there is no source. Flags replace a board's\n" +
 			"settings, including those of stops' fallbacks. Times marked * are\n" +
@@ -51,8 +51,8 @@ func departuresCommand() *cli.Command {
 		ShellComplete: completeDepartures,
 		Flags: []cli.Flag{
 			&cli.StringSliceFlag{Name: "lines", Usage: "only these lines (IDs or short names)"},
-			&cli.StringSliceFlag{Name: "headsigns", Usage: "only destinations containing one of these"},
-			&cli.StringSliceFlag{Name: "directions", Usage: "only these directions, as the provider names them, such as Westbound"},
+			&cli.StringSliceFlag{Name: "headsigns", Usage: "only trips whose final stop contains one of these"},
+			&cli.StringSliceFlag{Name: "directions", Usage: "only these directions, as --json names them, such as Westbound; where there are none, use a platform's stop ID"},
 			&cli.DurationFlag{Name: "min-lead", Usage: "leave out departures sooner than this, such as the walk to the stop"},
 			&cli.BoolFlag{Name: "canceled", Usage: "include canceled departures, marked x"},
 			&cli.DurationFlag{Name: "window", Value: config.DefaultWindow, Usage: "how far ahead to look"},
@@ -61,8 +61,8 @@ func departuresCommand() *cli.Command {
 			&cli.BoolFlag{Name: "json", Usage: "print JSON instead of text"},
 			&cli.BoolFlag{Name: "watch", Usage: "redraw every --interval until stopped"},
 			&cli.DurationFlag{Name: "interval", Value: 30 * time.Second, Usage: "time between redraws with --watch"},
-			&cli.StringSliceFlag{Name: "realtime", Usage: "a GTFS-Realtime TripUpdates URL, instead of a source"},
-			&cli.StringFlag{Name: "static", Usage: "a GTFS schedule zip, alone or with --realtime, instead of a source"},
+			&cli.StringSliceFlag{Name: "realtime", Usage: "a GTFS-Realtime TripUpdates URL, instead of a system"},
+			&cli.StringFlag{Name: "static", Usage: "a GTFS schedule zip, alone or with --realtime, instead of a system"},
 		},
 		Action: departures,
 	}
@@ -314,7 +314,7 @@ func (q query) show(ctx context.Context, now time.Time) (string, error) {
 			failed = append(failed, inContext("board "+name, r.Err))
 			continue
 		case r.UnknownStops && name == "":
-			return "", unknownStops(q.boards[i], r.Err)
+			return "", unknownStops(ctx, q.boards[i], r.Err)
 		case r.Err != nil:
 			return "", r.Err
 		}
@@ -348,22 +348,54 @@ func (q query) show(ctx context.Context, now time.Time) (string, error) {
 
 // unknownStops is the error for stops on the command line that the source
 // does not know.
-func unknownStops(b fetch.Board, err error) error {
+func unknownStops(ctx context.Context, b fetch.Board, err error) error {
 	stops := make([]string, len(b.Stops))
 	for i, s := range b.Stops {
 		stops[i] = s.StopID
 	}
-	return &unknownStopsError{source: strings.Join(b.Sources, ", "), stops: stops, err: err}
+	e := &unknownStopsError{source: strings.Join(b.Sources, ", "), stops: stops, err: err}
+	if len(stops) == 1 {
+		e.lookUp(ctx, b.Stops[0].Provider)
+	}
+	return e
 }
 
-// noteHidden says that the filters hid every departure, and which lines
-// the stops serve, so the filters can be fixed.
+// noteHidden says that the filters hid every departure, and which lines and
+// directions the stops serve, so the filters can be fixed.
 func noteHidden(w io.Writer, board string, r fetch.Result) {
 	prefix := "note: "
 	if board != "" {
 		prefix += "board " + board + ": "
 	}
-	fmt.Fprintf(w, "%sthe filters hid %d departures; lines here: %s\n", prefix, r.Hidden, strings.Join(r.HiddenLines, ", "))
+	fmt.Fprintf(w, "%sthe filters hid %d departures; lines here: %s", prefix, r.Hidden, strings.Join(r.HiddenLines, ", "))
+	switch {
+	case r.ByDirection && len(r.HiddenDirections) > 0:
+		ways := make([]string, len(r.HiddenDirections))
+		for i, d := range r.HiddenDirections {
+			ways[i] = termout.Clean(d.Name)
+			if len(d.Headsigns) > 0 {
+				ways[i] += " = " + someOf(d.Headsigns)
+			}
+		}
+		fmt.Fprintf(w, "; directions here: %s", strings.Join(ways, "; "))
+	case r.ByDirection:
+		fmt.Fprint(w, "; this source names no directions, so use the stop ID of one platform: `stops` lists them for a station's ID")
+	}
+	if len(r.HiddenHeadsigns) > 0 {
+		fmt.Fprintf(w, "; final stops here: %s", someOf(r.HiddenHeadsigns))
+	}
+	fmt.Fprintln(w)
+}
+
+// maxNamed caps the destinations a note lists.
+const maxNamed = 6
+
+func someOf(names []string) string {
+	s := termout.Clean(strings.Join(names[:min(len(names), maxNamed)], ", "))
+	if more := len(names) - maxNamed; more > 0 {
+		s += fmt.Sprintf(" and %d more", more)
+	}
+	return s
 }
 
 // warn prints err as one warning line.

@@ -98,7 +98,7 @@ func TestStopsSearchPrintsMatches(t *testing.T) {
 	src := demoConfig + fmt.Sprintf("[providers.carrismetropolitana]\nbase_url = %q\n", srv.URL)
 	tests := map[string]struct{ search, want string }{
 		"match":    {"cais", "010001  Cais do Sodré\n"},
-		"no match": {"nowhere", "no stops found\n"},
+		"no match": {"nowhere", "no stops found; try fewer words, or only the start of one\n"},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {

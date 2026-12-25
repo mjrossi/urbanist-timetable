@@ -13,6 +13,7 @@ import (
 	"github.com/urfave/cli/v3"
 
 	"github.com/mjrossi/urbanist-timetable/internal/fetch"
+	"github.com/mjrossi/urbanist-timetable/internal/source"
 	"github.com/mjrossi/urbanist-timetable/internal/termout"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit/catalog"
@@ -39,10 +40,18 @@ type sourceError struct {
 	name       string
 	configPath string
 	suggestion string
-	err        error
+	// hasBlocks reports that the configuration has [providers] blocks,
+	// which name could also have been.
+	hasBlocks bool
+	err       error
 }
 
-func (e *sourceError) Error() string { return e.err.Error() }
+func (e *sourceError) Error() string {
+	if errors.Is(e.err, registry.ErrUnknownProvider) {
+		return fmt.Sprintf("unknown system %q", e.name)
+	}
+	return e.err.Error()
+}
 func (e *sourceError) Unwrap() error { return e.err }
 
 // unknownStopsError is returned when no stop a command named exists, which
@@ -50,7 +59,28 @@ func (e *sourceError) Unwrap() error { return e.err }
 type unknownStopsError struct {
 	source string
 	stops  []string
-	err    error
+	// similar is the stop ID that was probably meant, and noMatch reports
+	// that searching for what was typed finds nothing.
+	similar string
+	noMatch bool
+	err     error
+}
+
+// lookUp searches p for the one stop that was named, to say what to try
+// instead. A search that would count against a quota is not made.
+func (e *unknownStopsError) lookUp(ctx context.Context, p transit.Provider) {
+	searcher, ok := p.(transit.StopSearcher)
+	if _, metered := p.(transit.Metered); !ok || metered {
+		return
+	}
+	found, err := searcher.SearchStops(ctx, e.stops[0])
+	if err != nil {
+		return
+	}
+	e.noMatch = len(found) == 0
+	if i := slices.IndexFunc(found, func(s transit.Stop) bool { return strings.EqualFold(s.ID, e.stops[0]) }); i >= 0 && found[i].ID != e.stops[0] {
+		e.similar = found[i].ID
+	}
 }
 
 func (e *unknownStopsError) Error() string { return e.err.Error() }
@@ -167,32 +197,46 @@ func errorLines(err error) []string {
 func hint(err error) string {
 	var (
 		usage    *usageError
-		source   *sourceError
+		src      *sourceError
 		stops    *unknownStopsError
 		noConfig *noConfigError
 		missing  *catalog.MissingOptionsError
+		keys     *source.MissingKeysError
 	)
 	switch {
 	case errors.As(err, &usage):
 		return fmt.Sprintf("run `%s --help`", usage.command)
 	case errors.As(err, &noConfig):
 		return "create one with `urbanist-timetable config add`, or see `urbanist-timetable config example`"
+	case errors.As(err, &keys):
+		h := "see `urbanist-timetable systems " + keys.System.ID + "`"
+		if keys.System.InfoURL != "" {
+			h = "get a key at " + keys.System.InfoURL + " and set the variable; " + h
+		}
+		return h
 	case errors.As(err, &missing):
 		return "run `urbanist-timetable systems " + missing.System + "`"
-	case errors.As(err, &source) && errors.Is(source, registry.ErrUnknownProvider):
-		h := fmt.Sprintf("%q is not a system or a [providers] block in %s; ", source.name, source.configPath)
-		if source.suggestion != "" {
-			return h + fmt.Sprintf("did you mean %q?", source.suggestion)
+	case errors.As(err, &src) && errors.Is(src, registry.ErrUnknownProvider):
+		h := ""
+		if src.hasBlocks {
+			h = fmt.Sprintf("%q is not a [providers] block in %s either; ", src.name, src.configPath)
+		}
+		if src.suggestion != "" {
+			h += fmt.Sprintf("did you mean %q? If not, ", src.suggestion)
 		}
 		return h + "find your agency's system with `urbanist-timetable agencies <agency or city>`"
-	case errors.As(err, &source):
-		return fmt.Sprintf("%s needs settings: add a [providers.%s] block to %s (see `urbanist-timetable config example`)", source.name, source.name, source.configPath)
+	case errors.As(err, &src):
+		return fmt.Sprintf("%s needs settings: add a [providers.%s] block to %s (see `urbanist-timetable config example`)", src.name, src.name, src.configPath)
+	case errors.As(err, &stops) && stops.similar != "":
+		return fmt.Sprintf("did you mean the stop %q?", stops.similar)
+	case errors.As(err, &stops) && stops.noMatch:
+		return fmt.Sprintf("find stop IDs by name with `urbanist-timetable stops %s <name>`", stops.source)
 	case errors.As(err, &stops):
 		return fmt.Sprintf("find stop IDs with `urbanist-timetable stops %s %s`", stops.source, strings.Join(stops.stops, " "))
 	case errors.Is(err, catalog.ErrUnknownSystem):
 		return "run `urbanist-timetable systems`"
 	case errors.Is(err, transit.ErrUnknownStop):
-		return "find stop IDs with `urbanist-timetable stops <source> <words>`"
+		return "find stop IDs with `urbanist-timetable stops <system> <words>`"
 	case unanswered(err):
 		return noAnswerHint
 	}

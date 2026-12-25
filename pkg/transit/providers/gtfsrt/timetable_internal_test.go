@@ -820,3 +820,35 @@ R1,WK,nopick,Harbor,0
 		t.Errorf("mismatch (-want +got):\n%s", diff)
 	}
 }
+
+// Parents after their children, an entrance, a platform named differently
+// from its station, and an ID that is also a word.
+func TestSearchStopsInAMessyStopList(t *testing.T) {
+	p := newTown(t, townWith(map[string]string{"stops.txt": `stop_id,stop_name,location_type,parent_station
+M1,Kamppi,0,KM
+M2,Kamppi,,KM
+E1,Mall Street entrance,2,KM
+KM,Kampin metroasema,1,
+MONT,Montgomery,1,
+FR,Fremont,0,
+B1,Mall Street,0,GONE
+`})).provider(t, false)
+	metro := transit.Stop{ID: "KM", Name: "Kampin metroasema", Station: true}
+	tests := map[string][]transit.Stop{
+		"kamppi":      {metro},
+		"kampin":      {metro},
+		"KM":          {metro, {ID: "M1", Name: "Kamppi"}, {ID: "M2", Name: "Kamppi"}},
+		"mall street": {{ID: "B1", Name: "Mall Street"}},
+		"mont":        {{ID: "MONT", Name: "Montgomery"}, {ID: "FR", Name: "Fremont"}},
+		"MONT":        {{ID: "MONT", Name: "Montgomery"}},
+	}
+	for search, want := range tests {
+		got, err := p.SearchStops(t.Context(), search)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if diff := cmp.Diff(want, got); diff != "" {
+			t.Errorf("%s (-want +got):\n%s", search, diff)
+		}
+	}
+}

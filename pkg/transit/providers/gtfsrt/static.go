@@ -62,6 +62,10 @@ type stopInfo struct {
 	name   string
 	parent string
 	idx    int32
+	// platform is where trips stop, unlike a station or an entrance.
+	platform bool
+	// platforms counts a station's platforms.
+	platforms int32
 }
 
 type tripInfo struct {
@@ -100,11 +104,18 @@ func parseStatic(r io.ReaderAt, size int64) (*static, error) {
 		if _, dup := s.stops[id]; dup {
 			return
 		}
-		s.stops[id] = stopInfo{name: in.get(r.get("stop_name")), parent: in.get(r.get("parent_station")), idx: int32(len(s.stopIDs))}
+		s.stops[id] = stopInfo{name: in.get(r.get("stop_name")), parent: in.get(r.get("parent_station")), idx: int32(len(s.stopIDs)), platform: cmp.Or(r.get("location_type"), "0") == "0"}
 		s.stopIDs = append(s.stopIDs, id)
 	})
 	if err != nil {
 		return nil, err
+	}
+	for _, id := range s.stopIDs {
+		info := s.stops[id]
+		if station, ok := s.stops[info.parent]; ok && info.platform {
+			station.platforms++
+			s.stops[info.parent] = station
+		}
 	}
 	err = readTable(zr, "trips.txt", func(r row) {
 		id := strings.Clone(r.get("trip_id"))

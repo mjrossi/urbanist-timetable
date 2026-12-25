@@ -61,6 +61,9 @@ func (e *PartialError) Unwrap() error { return e.Err }
 type Stop struct {
 	ID   string
 	Name string
+	// Station reports that the stop covers several platforms with IDs of
+	// their own, which searching for its ID lists after it.
+	Station bool
 }
 
 // StopSearcher is implemented by providers that can look up stops by name.

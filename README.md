@@ -58,6 +58,7 @@ archive has build provenance:
 ```bash
 urbanist-timetable agencies mta               # find your agency's system
 urbanist-timetable stops mta-subway times sq  # find a stop ID in it
+urbanist-timetable stops mta-subway 127       # its platforms, one per direction
 urbanist-timetable departures mta-subway 127N # its next departures
 urbanist-timetable departures mta-subway 127N --lines 1,2,3 --watch
 ```
@@ -189,8 +190,8 @@ the issue form asks for what's needed to tell which.
 ## Commands
 
 ```bash
-urbanist-timetable departures SOURCE STOP...    # next departures; see --help for filters
-urbanist-timetable stops SOURCE WORDS           # find stop IDs
+urbanist-timetable departures SYSTEM STOP...    # next departures; see --help for filters
+urbanist-timetable stops SYSTEM WORDS           # find stop IDs
 urbanist-timetable agencies WORDS               # find an agency's system by name or city
 urbanist-timetable systems ID                   # print a system's block for config.toml
 urbanist-timetable systems                      # list the verified systems
@@ -205,7 +206,7 @@ urbanist-timetable clock preview --json         # print only the payload
 urbanist-timetable completion SHELL             # tab completion for bash, zsh or fish
 ```
 
-SOURCE is a system ID, from `agencies`, or a `[providers.NAME]`
+SYSTEM is an ID from `agencies` or `systems`, or a `[providers.NAME]`
 block in the configuration.
 
 Global flags: `--config` (`TIMETABLE_CONFIG`, default

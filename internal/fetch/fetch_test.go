@@ -93,4 +93,33 @@ func TestFiltersThatHideEverything(t *testing.T) {
 	if r.Hidden != 1 || !slices.Equal(r.HiddenLines, []string{"1"}) {
 		t.Errorf("hidden %d on %v, want 1 on line 1", r.Hidden, r.HiddenLines)
 	}
+	if r.ByDirection {
+		t.Error("ByDirection without a direction filter")
+	}
+	r = one(t, fetch.Board{Stops: []scheduler.Source{{Provider: answers{}, StopID: "A", Filter: transit.Filter{Directions: []string{"up"}}}}})
+	if r.Hidden != 1 || !r.ByDirection {
+		t.Errorf("hidden %d, by direction %v", r.Hidden, r.ByDirection)
+	}
+}
+
+// twoWays has line R in both directions and a bus in one.
+type twoWays struct{}
+
+func (twoWays) Departures(_ context.Context, q transit.Query) ([]transit.Departure, error) {
+	dep := func(line, dir, headsign string) transit.Departure {
+		return transit.Departure{Line: transit.Line{ID: line}, Direction: dir, Headsign: headsign, StopID: q.StopID, Scheduled: q.Now.Add(time.Minute)}
+	}
+	return []transit.Departure{dep("R", "0", "Braintree"), dep("R", "0", "Ashmont"), dep("R", "0", "Ashmont"), dep("R", "1", "Alewife"), dep("77", "1", "Arlington")}, nil
+}
+
+func TestHiddenAlternatives(t *testing.T) {
+	r := one(t, fetch.Board{Stops: []scheduler.Source{{Provider: twoWays{}, StopID: "A", Filter: transit.Filter{Lines: []string{"R"}, Directions: []string{"inbound"}}}}})
+	want := []fetch.Direction{{Name: "0", Headsigns: []string{"Ashmont", "Braintree"}}, {Name: "1", Headsigns: []string{"Alewife"}}}
+	if diff := cmp.Diff(want, r.HiddenDirections); diff != "" {
+		t.Errorf("directions (-want +got):\n%s", diff)
+	}
+	r = one(t, fetch.Board{Stops: []scheduler.Source{{Provider: twoWays{}, StopID: "A", Filter: transit.Filter{Headsigns: []string{"Natick"}}}}})
+	if diff := cmp.Diff([]string{"Alewife", "Arlington", "Ashmont", "Braintree"}, r.HiddenHeadsigns); diff != "" || r.HiddenDirections != nil {
+		t.Errorf("directions %v, headsigns (-want +got):\n%s", r.HiddenDirections, diff)
+	}
 }

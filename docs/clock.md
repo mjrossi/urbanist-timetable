@@ -73,6 +73,7 @@ name. `systems ID` says when a feed needs a key; see
 
 ```bash
 urbanist-timetable stops mta-subway times sq
+urbanist-timetable stops mta-subway 127      # its platforms, one per direction
 ```
 
 The first argument is a system ID or a `[providers.NAME]` block in

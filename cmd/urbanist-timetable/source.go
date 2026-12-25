@@ -33,7 +33,7 @@ func openSource(ctx context.Context, c *cli.Command, name string) (transit.Provi
 	p, err := newOpener(c, newDirectory(c)).Open(ctx, file, name)
 	var te *source.TypeError
 	if errors.As(err, &te) {
-		serr := &sourceError{name: name, configPath: path, err: te.Err}
+		serr := &sourceError{name: name, configPath: path, hasBlocks: len(file.Blocks()) > 0, err: te.Err}
 		if errors.Is(err, registry.ErrUnknownProvider) {
 			serr.suggestion = closest(name, sourceNames(path, false))
 		}

@@ -568,9 +568,9 @@ func TestSearchStops(t *testing.T) {
 	// Platforms such as 235N and 235S are folded into their station. The
 	// complex has three stations in the schedule, one per group of lines.
 	want := []transit.Stop{
-		{ID: "235", Name: "Atlantic Av-Barclays Ctr"},
-		{ID: "D24", Name: "Atlantic Av-Barclays Ctr"},
-		{ID: "R31", Name: "Atlantic Av-Barclays Ctr"},
+		{ID: "235", Name: "Atlantic Av-Barclays Ctr", Station: true},
+		{ID: "D24", Name: "Atlantic Av-Barclays Ctr", Station: true},
+		{ID: "R31", Name: "Atlantic Av-Barclays Ctr", Station: true},
 	}
 	if diff := cmp.Diff(want, stops); diff != "" {
 		t.Errorf("mismatch (-want +got):\n%s", diff)
@@ -578,6 +578,15 @@ func TestSearchStops(t *testing.T) {
 	stops, err = p.SearchStops(t.Context(), "235N")
 	if err != nil || len(stops) != 1 || stops[0].ID != "235N" {
 		t.Errorf("search by platform ID: %v %v", stops, err)
+	}
+	stops, err = p.SearchStops(t.Context(), "d24")
+	want = []transit.Stop{
+		{ID: "D24", Name: "Atlantic Av-Barclays Ctr", Station: true},
+		{ID: "D24N", Name: "Atlantic Av-Barclays Ctr"},
+		{ID: "D24S", Name: "Atlantic Av-Barclays Ctr"},
+	}
+	if diff := cmp.Diff(want, stops); err != nil || diff != "" {
+		t.Errorf("a station by ID, in another case: %v (-want +got):\n%s", err, diff)
 	}
 }
 

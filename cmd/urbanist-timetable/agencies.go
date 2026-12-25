@@ -20,7 +20,7 @@ import (
 func agenciesCommand() *cli.Command {
 	return &cli.Command{
 		Name:      "agencies",
-		Usage:     "search agencies by name or place, for the systems that carry them",
+		Usage:     "find your transit system by agency or city; start here",
 		ArgsUsage: "<words...>",
 		Description: "Searches the verified systems, the Mobility Database's list of feeds, and,\n" +
 			"with " + directory.TransitlandKeyVar + " set, Transitland's operators. Each result is an agency\n" +
