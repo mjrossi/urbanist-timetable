@@ -63,16 +63,11 @@ func (p prompter) ask(ctx context.Context) (configedit.Board, error) {
 		fmt.Fprintf(p.out, "\nCould not open %s: %s\n", termout.Clean(sys.ID), oneLine(err))
 	}
 	if len(missing) > 0 {
-		id, vars := termout.Clean(sys.ID), strings.Join(missing, " and ")
-		if prov == nil {
-			fmt.Fprintf(p.out, "\n%s needs %s, read from the environment; set them to search for stops.\n", id, vars)
-		} else {
-			fmt.Fprintf(p.out, "\n%s needs %s for live times, read from the environment. Until then, this uses its schedule.\n", id, vars)
-		}
+		p.noteMissing(sys.ID, missing, prov != nil)
 		printKeySource(p.out, sys)
 	}
 
-	stop, err := p.askStop(ctx, prov)
+	stop, err := p.askStop(ctx, prov, "")
 	if err != nil {
 		return configedit.Board{}, err
 	}
@@ -188,6 +183,17 @@ func (p prompter) pickSystem(ctx context.Context, systems []directory.System) (s
 	}
 }
 
+// noteMissing says which variables a system needs, when only its schedule can
+// be used without them or, unless hasSchedule, nothing.
+func (p prompter) noteMissing(system string, missing []string, hasSchedule bool) {
+	id, vars := termout.Clean(system), strings.Join(missing, " and ")
+	if hasSchedule {
+		fmt.Fprintf(p.out, "\n%s needs %s for live times, read from the environment. Until then, this uses its schedule.\n", id, vars)
+	} else {
+		fmt.Fprintf(p.out, "\n%s needs %s, read from the environment; set them to search for stops.\n", id, vars)
+	}
+}
+
 // number parses an answer that is a whole number.
 func number(s string) (int, bool) {
 	n, err := strconv.Atoi(s)
@@ -195,18 +201,22 @@ func number(s string) (int, bool) {
 }
 
 // askStop searches for a stop where prov can search, and otherwise asks for
-// its ID.
-func (p prompter) askStop(ctx context.Context, prov transit.Provider) (transit.Stop, error) {
+// its ID. With orKeep, which ends the question, Enter returns no stop.
+func (p prompter) askStop(ctx context.Context, prov transit.Provider, orKeep string) (transit.Stop, error) {
+	ask := p.required
+	if orKeep != "" {
+		ask = p.line
+	}
 	searcher, ok := prov.(transit.StopSearcher)
 	if !ok {
-		id, err := p.required(ctx, "\nStop ID (from the agency's site or app): ")
+		id, err := ask(ctx, "\nStop ID (from the agency's site or app)"+orKeep+": ")
 		return transit.Stop{ID: id}, err
 	}
 	words := ""
 	for {
 		if words == "" {
 			var err error
-			if words, err = p.required(ctx, "\nSearch for your stop (name or ID): "); err != nil {
+			if words, err = ask(ctx, "\nSearch for your stop (name or ID)"+orKeep+": "); err != nil || words == "" {
 				return transit.Stop{}, err
 			}
 		}
@@ -301,14 +311,7 @@ func (p prompter) pickStop(ctx context.Context, prompt string, stops []transit.S
 // a fetch finds them.
 func (p prompter) askLines(ctx context.Context, prov transit.Provider, stop string) ([]string, error) {
 	fmt.Fprintln(p.out)
-	var deps []transit.Departure
-	if prov != nil {
-		// A failed fetch only loses the hint, so its error is ignored.
-		deps, _ = prov.Departures(ctx, transit.Query{StopID: stop, Now: clock(), Window: config.DefaultWindow})
-		if names := termout.LineNames(deps); len(names) > 0 {
-			fmt.Fprintf(p.out, "Lines in the next %d minutes: %s.\n", int(config.DefaultWindow.Minutes()), strings.Join(names, ", "))
-		}
-	}
+	deps := p.nameLines(ctx, prov, stop)
 	prompt := "Only some lines? Comma-separated, or Enter for all: "
 	var lines []string
 	for {
@@ -329,6 +332,20 @@ func (p prompter) askLines(ctx context.Context, prov transit.Provider, stop stri
 		noteAbsentLines(p.out, absent, deps)
 		prompt = "Lines again, or Enter to keep " + strings.Join(lines, ", ") + ": "
 	}
+}
+
+// nameLines names the lines that a stop has now, if prov is not nil and can
+// tell, and returns their departures.
+func (p prompter) nameLines(ctx context.Context, prov transit.Provider, stop string) []transit.Departure {
+	if prov == nil {
+		return nil
+	}
+	// A failed fetch only loses the hint, so its error is ignored.
+	deps, _ := prov.Departures(ctx, transit.Query{StopID: stop, Now: clock(), Window: config.DefaultWindow})
+	if names := termout.LineNames(deps); len(names) > 0 {
+		fmt.Fprintf(p.out, "Lines in the next %d minutes: %s.\n", int(config.DefaultWindow.Minutes()), strings.Join(names, ", "))
+	}
+	return deps
 }
 
 func (p prompter) askBoard(ctx context.Context, suggested string) (string, error) {

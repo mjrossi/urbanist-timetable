@@ -13,9 +13,9 @@ import (
 )
 
 const (
-	// maxLine is the longest line Tidy makes for an inline table.
+	// maxLine is the longest line made for an inline table.
 	maxLine = 80
-	// maxInline is the most clock settings Tidy keeps on one line.
+	// maxInline is the most clock settings kept on one line.
 	maxInline = 2
 )
 

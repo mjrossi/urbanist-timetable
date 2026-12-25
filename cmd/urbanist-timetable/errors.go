@@ -224,6 +224,8 @@ func hint(err error) string {
 		return "create one with `urbanist-timetable config add`, or see `urbanist-timetable config example`"
 	case errors.Is(err, configedit.ErrOldFormat):
 		return "convert it with `urbanist-timetable config tidy`, then try again"
+	case errors.Is(err, configedit.ErrSecret):
+		return "set it as an environment variable, and write ${NAME} in its place"
 	case errors.As(err, &keys):
 		h := "see `urbanist-timetable systems " + keys.ID + "`"
 		if keys.KeyURL != "" {

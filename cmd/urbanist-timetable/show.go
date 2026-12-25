@@ -51,20 +51,9 @@ func showFile(w io.Writer, file *config.File) {
 		fmt.Fprintln(w, "No boards yet: add one with `urbanist-timetable config add`.")
 	} else {
 		fmt.Fprintln(w, "Boards:")
-		var rows [][]string
-		for _, b := range file.Boards() {
-			stops := b.Stops
-			if len(stops) == 0 {
-				stops = []config.Stop{b.Stop}
-			}
-			var systems, ids []string
-			for _, s := range stops {
-				if sys := cmp.Or(s.System, b.System); !slices.Contains(systems, sys) {
-					systems = append(systems, sys)
-				}
-				ids = append(ids, s.ID)
-			}
-			rows = append(rows, []string{"  " + b.Name, strings.Join(systems, ", "), strings.Join(ids, ", ")})
+		rows := boardRows(file)
+		for _, r := range rows {
+			r[0] = "  " + r[0]
 		}
 		termout.Table(w, rows)
 		fmt.Fprintln(w, "\n`urbanist-timetable config show BOARD` lists a board's settings.")
@@ -72,6 +61,26 @@ func showFile(w io.Writer, file *config.File) {
 	l := settingList{w: w, file: file, board: -1, stop: -1, scope: config.ScopeFile}
 	l.print("For the whole file", false)
 	l.print("The clock", true)
+}
+
+// boardRows lists each board's name, systems and stops.
+func boardRows(file *config.File) [][]string {
+	var rows [][]string
+	for _, b := range file.Boards() {
+		stops := b.Stops
+		if len(stops) == 0 {
+			stops = []config.Stop{b.Stop}
+		}
+		var systems, ids []string
+		for _, s := range stops {
+			if sys := cmp.Or(s.System, b.System); !slices.Contains(systems, sys) {
+				systems = append(systems, sys)
+			}
+			ids = append(ids, s.ID)
+		}
+		rows = append(rows, []string{b.Name, strings.Join(systems, ", "), strings.Join(ids, ", ")})
+	}
+	return rows
 }
 
 func showBoard(w io.Writer, file *config.File, board int) {
@@ -102,6 +111,14 @@ type settingList struct {
 	board, stop int
 	scope       config.Scope
 	onlySet     bool
+	// numbered, when not nil, numbers the settings, and collects them.
+	numbered *[]placed
+}
+
+// placed is a setting of one place in the file.
+type placed struct {
+	config.Setting
+	board, stop int
 }
 
 // print writes the settings that are only for the clock, or the others.
@@ -118,12 +135,20 @@ func (l settingList) print(heading string, clockOnly bool) {
 		if !set && l.onlySet {
 			continue
 		}
-		help := s.Help
-		if len(s.Choices) > 0 {
-			help += ` One of "` + strings.Join(s.Choices, `", "`) + `".`
+		number := " "
+		if l.numbered != nil {
+			*l.numbered = append(*l.numbered, placed{Setting: s, board: l.board, stop: l.stop})
+			number = fmt.Sprintf("%3d ", len(*l.numbered))
 		}
-		fmt.Fprintf(l.w, "  %s\n      %s\n", termout.Clean(text), help)
+		fmt.Fprintf(l.w, "%s %s\n      %s\n", number, termout.Clean(text), helpText(s))
 	}
+}
+
+func helpText(s config.Setting) string {
+	if len(s.Choices) == 0 {
+		return s.Help
+	}
+	return s.Help + ` One of "` + strings.Join(s.Choices, `", "`) + `".`
 }
 
 // text is the setting with its value, or what leaving it out means.

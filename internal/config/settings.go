@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pelletier/go-toml/v2"
+
 	"github.com/mjrossi/urbanist-timetable/internal/render"
 	"github.com/mjrossi/urbanist-timetable/internal/tomlout"
 )
@@ -40,6 +42,137 @@ type Setting struct {
 	Default string
 	// Choices are the values it can have, if only some are valid.
 	Choices []string
+	Kind    Kind
+}
+
+// Kind is what a setting's value looks like.
+type Kind int
+
+// The kinds of value.
+const (
+	KindText Kind = iota
+	KindList
+	KindYesNo
+	KindNumber
+	KindDuration
+	// KindLabels is a table of names.
+	KindLabels
+)
+
+// Parse turns an answer typed by a person into the setting's value as TOML.
+// It also takes the value the way a file has it. An empty, zero or false
+// value is "", which stands for leaving the setting out.
+func (s Setting) Parse(answer string) (value string, err error) {
+	answer = strings.TrimSpace(answer)
+	var v any
+	switch s.Kind {
+	case KindText:
+		text, err := parseText(answer)
+		if err != nil {
+			return "", err
+		}
+		if len(s.Choices) > 0 && text != "" {
+			i := slices.IndexFunc(s.Choices, func(c string) bool { return strings.EqualFold(c, text) })
+			if i < 0 {
+				return "", errors.New("give one of " + strings.Join(s.Choices, ", "))
+			}
+			text = s.Choices[i]
+		}
+		v = text
+	case KindList:
+		v, err = parseList(answer)
+	case KindYesNo:
+		switch strings.ToLower(answer) {
+		case "y", "yes", "true":
+			v = true
+		case "n", "no", "false":
+			v = false
+		default:
+			return "", errors.New("give yes or no")
+		}
+	case KindNumber:
+		if v, err = strconv.Atoi(answer); err != nil {
+			return "", errors.New("give a whole number")
+		}
+	case KindDuration:
+		text, err := parseText(answer)
+		if err != nil {
+			return "", err
+		}
+		d, err := time.ParseDuration(text)
+		if err != nil {
+			return "", errors.New(`give a time with its unit, such as "90s", "5m" or "1h30m"`)
+		}
+		if d != 0 {
+			return tomlout.String(text), nil
+		}
+		return "", nil
+	case KindLabels:
+		v, err = parseLabels(answer)
+	}
+	if err != nil || reflect.ValueOf(v).IsZero() {
+		return "", err
+	}
+	value, _ = settingText(v)
+	return value, nil
+}
+
+// parseText takes the quotes off a string written as in a file.
+func parseText(s string) (string, error) {
+	if len(s) < 2 || s[0] != '"' || s[len(s)-1] != '"' {
+		return s, nil
+	}
+	return parseTOML[string](s)
+}
+
+func parseList(s string) ([]string, error) {
+	if strings.HasPrefix(s, "[") {
+		return parseTOML[[]string](s)
+	}
+	var out []string
+	for part := range strings.SplitSeq(s, ",") {
+		part, err := parseText(strings.TrimSpace(part))
+		if err != nil {
+			return nil, err
+		}
+		if part != "" {
+			out = append(out, part)
+		}
+	}
+	if len(out) == 0 {
+		return nil, errors.New("give at least one, with commas between them")
+	}
+	return out, nil
+}
+
+func parseLabels(s string) (map[string]string, error) {
+	if strings.HasPrefix(s, "{") {
+		return parseTOML[map[string]string](s)
+	}
+	out := map[string]string{}
+	for pair := range strings.SplitSeq(s, ",") {
+		name, short, ok := strings.Cut(pair, "=")
+		name, short = strings.TrimSpace(name), strings.TrimSpace(short)
+		if !ok || name == "" || short == "" {
+			return nil, errors.New("give each as NAME = SHORTER NAME, with commas between them")
+		}
+		var err, shortErr error
+		name, err = parseText(name)
+		short, shortErr = parseText(short)
+		if err := errors.Join(err, shortErr); err != nil {
+			return nil, err
+		}
+		out[name] = short
+	}
+	return out, nil
+}
+
+func parseTOML[T any](s string) (T, error) {
+	var v struct{ V T }
+	if err := toml.Unmarshal([]byte("V = "+s), &v); err != nil {
+		return v.V, errors.New("this is not written as in the file; check its quotes and brackets")
+	}
+	return v.V, nil
 }
 
 // ClockOnly reports whether the setting affects nothing but the clock.
@@ -56,7 +189,7 @@ func Settings() []Setting {
 			Help: "How `departures` writes waits of an hour or more: the time, such as 13:04, or minutes.",
 		},
 		{
-			Key: "show_timezone", Default: "false",
+			Key: "show_timezone", Kind: KindYesNo, Default: "false",
 			Help: "Always name the time zone in `departures`, not only when it differs from yours.",
 		},
 		{Key: "clock.url", Help: "The address of your AWTRIX NG clock."},
@@ -70,19 +203,19 @@ func Settings() []Setting {
 
 		{Key: "system", Scope: ScopeStop, Help: "Where the stop is: a verified system, or the name of a [providers] section."},
 		{Key: "stop", Scope: ScopeStop, Help: "The stop's ID."},
-		{Key: "lines", Scope: ScopeStop, Help: "Show only these lines, by ID or short name."},
-		{Key: "headsigns", Scope: ScopeStop, Help: "Show only departures whose destination contains one of these."},
-		{Key: "directions", Scope: ScopeStop, Help: "Show only these directions, as the system names them, such as \"Westbound\"."},
-		{Key: "min_lead", Scope: ScopeStop, Default: `"0s"`, Help: "Hide departures sooner than this, such as your walk to the stop."},
-		{Key: "keep_canceled", Scope: ScopeStop, Default: "false", Help: "Show canceled trips, struck through."},
+		{Key: "lines", Kind: KindList, Scope: ScopeStop, Help: "Show only these lines, by ID or short name."},
+		{Key: "headsigns", Kind: KindList, Scope: ScopeStop, Help: "Show only departures whose destination contains one of these."},
+		{Key: "directions", Kind: KindList, Scope: ScopeStop, Help: "Show only these directions, as the system names them, such as \"Westbound\"."},
+		{Key: "min_lead", Kind: KindDuration, Scope: ScopeStop, Default: `"0s"`, Help: "Hide departures sooner than this, such as your walk to the stop."},
+		{Key: "keep_canceled", Kind: KindYesNo, Scope: ScopeStop, Default: "false", Help: "Show canceled trips, struck through."},
 		{Key: "fallback.system", Scope: ScopeStop, Help: "A second source to show while the stop's own has no data."},
 		{Key: "fallback.stop", Scope: ScopeStop, Help: "The stop's ID in that source."},
-		{Key: "fallback.lines", Scope: ScopeStop, Help: "Like lines, as that source names them."},
-		{Key: "fallback.headsigns", Scope: ScopeStop, Help: "Like headsigns, as that source names them."},
-		{Key: "fallback.directions", Scope: ScopeStop, Help: "Like directions, as that source names them."},
+		{Key: "fallback.lines", Kind: KindList, Scope: ScopeStop, Help: "Like lines, as that source names them."},
+		{Key: "fallback.headsigns", Kind: KindList, Scope: ScopeStop, Help: "Like headsigns, as that source names them."},
+		{Key: "fallback.directions", Kind: KindList, Scope: ScopeStop, Help: "Like directions, as that source names them."},
 
-		{Key: "window", Scope: ScopeBoard, Default: `"90m"`, Help: "How far ahead to look for departures."},
-		{Key: "per_row", Scope: ScopeBoard, Default: "3", Help: "How many departure times to show in a row."},
+		{Key: "window", Kind: KindDuration, Scope: ScopeBoard, Default: `"90m"`, Help: "How far ahead to look for departures."},
+		{Key: "per_row", Kind: KindNumber, Scope: ScopeBoard, Default: "3", Help: "How many departure times to show in a row."},
 		{Key: "clock.active_hours", Scope: ScopeBoard, Help: "When to show the board, such as \"06:30-23:30\". Without it: all day."},
 		{Key: "clock.timezone", Scope: ScopeBoard, Help: "Time zone of this board's active_hours and \"Next 5:42\". Without it: the one for the whole file."},
 		{
@@ -95,8 +228,8 @@ func Settings() []Setting {
 			Choices: []string{string(render.GroupDestination), string(render.GroupDirection), string(render.GroupTrain)},
 			Help:    "What a row stands for. \"direction\" is not for the grid layout, and \"train\" is only for rows.",
 		},
-		{Key: "clock.max_rows", Scope: ScopeBoard, Default: "2", Help: "How many rows to show, in the rows layout."},
-		{Key: "clock.labels", Scope: ScopeBoard, Help: "Shorter names for destinations, such as { \"Santa Apolónia\" = \"Sta Apolónia\" }."},
+		{Key: "clock.max_rows", Kind: KindNumber, Scope: ScopeBoard, Default: "2", Help: "How many rows to show, in the rows layout."},
+		{Key: "clock.labels", Kind: KindLabels, Scope: ScopeBoard, Help: "Shorter names for destinations, such as { \"Santa Apolónia\" = \"Sta Apolónia\" }."},
 		{
 			Key: "clock.overflow", Scope: ScopeBoard, Default: `"scroll"`,
 			Choices: []string{string(render.OverflowScroll), string(render.OverflowClip)},
@@ -106,10 +239,10 @@ func Settings() []Setting {
 		{Key: "clock.empty_text", Scope: ScopeBoard, Default: `"No departures"`, Help: "Shown when there are no departures."},
 		{Key: "clock.font", Scope: ScopeBoard, Default: `"small"`, Help: "Font of the lines and minutes, as the clock names it."},
 		{Key: "clock.name_font", Scope: ScopeBoard, Help: "Font of destination names. Without it: one that draws the name's accents well."},
-		{Key: "clock.duration", Scope: ScopeBoard, Help: "How long the board stays on the display in each rotation. Without it: the clock's own setting."},
-		{Key: "clock.poll_interval", Scope: ScopeBoard, Default: `"60s"`, Help: "How often to fetch departures, at least \"15s\"."},
-		{Key: "clock.max_stale", Scope: ScopeBoard, Default: `"10m"`, Help: "How long to keep showing the last data while its source fails."},
-		{Key: "clock.lifetime", Scope: ScopeBoard, Help: "How long the clock keeps the board without an update. Without it: three times poll_interval."},
+		{Key: "clock.duration", Kind: KindDuration, Scope: ScopeBoard, Help: "How long the board stays on the display in each rotation. Without it: the clock's own setting."},
+		{Key: "clock.poll_interval", Kind: KindDuration, Scope: ScopeBoard, Default: `"60s"`, Help: "How often to fetch departures, at least \"15s\"."},
+		{Key: "clock.max_stale", Kind: KindDuration, Scope: ScopeBoard, Default: `"10m"`, Help: "How long to keep showing the last data while its source fails."},
+		{Key: "clock.lifetime", Kind: KindDuration, Scope: ScopeBoard, Help: "How long the clock keeps the board without an update. Without it: three times poll_interval."},
 	}
 }
 
