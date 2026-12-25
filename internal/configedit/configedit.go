@@ -128,7 +128,7 @@ func boardSection(a Board, provider string) string {
 	}
 	for _, s := range a.Stops {
 		b.WriteString("\n[[boards.stops]]\n")
-		fmt.Fprintf(&b, "provider = %s\n", tomlout.String(provider))
+		fmt.Fprintf(&b, "system = %s\n", tomlout.String(provider))
 		fmt.Fprintf(&b, "stop = %s", tomlout.String(s.ID))
 		if name := termout.Clean(s.Name); name != "" {
 			fmt.Fprintf(&b, "  # %s", name)

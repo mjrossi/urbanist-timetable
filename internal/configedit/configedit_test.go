@@ -40,7 +40,7 @@ client_secret = "${METRO_LISBOA_CLIENT_SECRET}"
 name = "marques"
 
 [[boards.stops]]
-provider = "metro-lisboa"
+system = "metro-lisboa"
 stop = "MP"  # Marquês de Pombal
 lines = ["Azul", "Q\"uote"]
 `

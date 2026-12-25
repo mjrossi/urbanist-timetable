@@ -21,16 +21,14 @@ headway = "7m"
 
 [[boards]]
 name = "blue"
-[[boards.stops]]
-provider = "demo"
+system = "demo"
 stop = "s1"
 lines = ["azul"]
 
 [[boards]]
 name = "green"
 per_row = 1
-[[boards.stops]]
-provider = "demo"
+system = "demo"
 stop = "s2"
 lines = ["verde"]
 `
@@ -100,7 +98,7 @@ func TestDeparturesBoardsJSON(t *testing.T) {
 }
 
 func TestDeparturesKeepsTheBoardsThatWork(t *testing.T) {
-	src := carrisServer(t) + strings.Replace(boardsConfig, "[[boards]]\nname = \"green\"", "[[boards]]\nname = \"broken\"\n[[boards.stops]]\nprovider = \"cm\"\nstop = \"999999\"\n\n[[boards]]\nname = \"green\"", 1)
+	src := carrisServer(t) + strings.Replace(boardsConfig, "[[boards]]\nname = \"green\"", "[[boards]]\nname = \"broken\"\nsystem = \"cm\"\nstop = \"999999\"\n\n[[boards]]\nname = \"green\"", 1)
 	out, stderr, err := runCLIOut(t, src, "departures")
 	if err != nil {
 		t.Fatal(err)
@@ -149,14 +147,12 @@ func TestDeparturesReportsEachFailureOnce(t *testing.T) {
 	src := carrisServer(t) + `
 [[boards]]
 name = "one"
-[[boards.stops]]
-provider = "cm"
+system = "cm"
 stop = "999998"
 
 [[boards]]
 name = "two"
-[[boards.stops]]
-provider = "cm"
+system = "cm"
 stop = "999999"
 `
 	_, stderr, err := runCLIOut(t, src, "departures")

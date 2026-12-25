@@ -127,7 +127,7 @@ func TestConfigAdd(t *testing.T) {
 			var stops []stop
 			for _, b := range cfg.Boards {
 				for _, s := range b.Stops {
-					stops = append(stops, stop{b.Name, s.Provider, s.Stop, string(b.Clock.Layout)})
+					stops = append(stops, stop{b.Name, s.System, s.ID, string(b.Clock.Layout)})
 				}
 			}
 			if diff := cmp.Diff(tt.stops, stops); diff != "" {
@@ -177,7 +177,7 @@ func TestConfigAddLeavesTheFileAlone(t *testing.T) {
 func TestConfigAddToAFileThatCannotTakeABoard(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.toml")
 	// Valid, but [[boards]] cannot follow boards written as an array.
-	const src = "boards = [{ name = \"a\", stops = [{ provider = \"bart\", stop = \"EMBR\" }] }]\n\n[providers.bart]\nsystem = \"bart\"\n"
+	const src = "boards = [{ name = \"a\", stops = [{ system = \"bart\", stop = \"EMBR\" }] }]\n\n[providers.bart]\nsystem = \"bart\"\n"
 	if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -213,7 +213,7 @@ func TestConfigAddCreatesTheFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(cfg.Boards) != 1 || cfg.Boards[0].Name != "bart-embr" || cfg.Boards[0].Stops[0].Stop != "EMBR" || cfg.Boards[0].Stops[0].Lines[0] != "Red-S" {
+	if len(cfg.Boards) != 1 || cfg.Boards[0].Name != "bart-embr" || cfg.Boards[0].Stops[0].ID != "EMBR" || cfg.Boards[0].Stops[0].Lines[0] != "Red-S" {
 		t.Errorf("boards %+v", cfg.Boards)
 	}
 	if fi, err := os.Stat(path); err != nil || fi.Mode().Perm() != 0o600 {
@@ -277,7 +277,7 @@ func TestConfigAddFromADirectorySystem(t *testing.T) {
 		t.Fatal(err)
 	}
 	src := string(b)
-	for _, want := range []string{"# From the Mobility Database (mdb-54).", "[providers.caltrain]\ntype = \"gtfsrt\"", "api_key=${CALTRAIN_API_KEY}", "provider = \"caltrain\"", "name = \"caltrain-70011\""} {
+	for _, want := range []string{"# From the Mobility Database (mdb-54).", "[providers.caltrain]\ntype = \"gtfsrt\"", "api_key=${CALTRAIN_API_KEY}", "system = \"caltrain\"", "name = \"caltrain-70011\""} {
 		if !strings.Contains(src, want) {
 			t.Errorf("config lacks %q:\n%s", want, src)
 		}

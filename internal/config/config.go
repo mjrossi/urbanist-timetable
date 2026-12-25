@@ -2,6 +2,7 @@
 package config
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"maps"
@@ -30,13 +31,6 @@ const (
 
 // Config is the whole file.
 type Config struct {
-	// Timezone is the IANA name for quiet hours, and for active hours and
-	// the time of the next departure on boards that set none. Empty means the process's local zone (the TZ
-	// environment variable in Docker).
-	Timezone string `toml:"timezone"`
-	// QuietHours is when the service hides every board and starts no other
-	// requests; see Quiet.
-	QuietHours DailyWindow `toml:"quiet_hours"`
 	// LongWaits is for the terminal; the clock's layouts have their own way.
 	LongWaits LongWaits `toml:"long_waits"`
 	// ShowTimezone has the terminal always name the time zone, instead of
@@ -49,39 +43,53 @@ type Config struct {
 	location *time.Location
 }
 
-// Clock says how to reach the AWTRIX NG clock.
+// Clock says how to reach the AWTRIX NG clock, and holds the settings that
+// apply to every board on it.
 type Clock struct {
 	URL      string `toml:"url"`
 	Username string `toml:"username"`
 	Password string `toml:"password"`
+	// Timezone is the IANA name for quiet hours, and for active hours and
+	// the time of the next departure on boards that set none. Empty means
+	// the process's local zone (the TZ environment variable in Docker).
+	Timezone string `toml:"timezone"`
+	// QuietHours is when the service hides every board and starts no other
+	// requests; see Quiet.
+	QuietHours DailyWindow `toml:"quiet_hours"`
 }
 
 // Board is one set of departures, fed by one or more stops. On the clock it
 // is one pushed app, named after the board.
 type Board struct {
 	// Name identifies the board, and is its app name on the clock.
-	Name         string   `toml:"name"`
-	PollInterval Duration `toml:"poll_interval"`
-	Window       Duration `toml:"window"`
-	// ActiveHours is when the board is polled and shown, not when the agency
-	// runs. Unset means all day.
-	ActiveHours DailyWindow `toml:"active_hours"`
-	// Timezone is the IANA name for active hours and the time of the next
-	// departure on the clock; empty uses the top-level
-	// timezone.
-	Timezone string `toml:"timezone"`
-	PerRow   int    `toml:"per_row"`
-	// MaxStale is how long the last good data is reused while providers
-	// fail.
-	MaxStale Duration   `toml:"max_stale"`
-	Stops    []Stop     `toml:"stops"`
-	Clock    BoardClock `toml:"clock"`
+	Name   string   `toml:"name"`
+	Window Duration `toml:"window"`
+	PerRow int      `toml:"per_row"`
+	// Stop holds the settings of a board's only stop, written on the board
+	// itself. Its System is also the default for the entries in Stops.
+	// File.Config moves it into Stops.
+	Stop
+	Stops []Stop     `toml:"stops"`
+	Clock BoardClock `toml:"clock"`
 
 	location *time.Location
+	// listed is set when the stops are written as [[boards.stops]], for
+	// error messages.
+	listed bool
 }
 
 // BoardClock is how a board appears on the clock: the [boards.clock] table.
 type BoardClock struct {
+	PollInterval Duration `toml:"poll_interval"`
+	// ActiveHours is when the board is polled and shown, not when the agency
+	// runs. Unset means all day.
+	ActiveHours DailyWindow `toml:"active_hours"`
+	// Timezone is the IANA name for active hours and the time of the next
+	// departure; empty uses the [clock] table's.
+	Timezone string `toml:"timezone"`
+	// MaxStale is how long the last good data is reused while providers
+	// fail.
+	MaxStale Duration `toml:"max_stale"`
 	// Layout is "departure" (one line and direction, like a platform sign),
 	// "rows" (one line and direction per row) or "grid" (up to four lines).
 	Layout render.Layout `toml:"layout"`
@@ -131,7 +139,7 @@ func (c BoardClock) options() render.Options {
 
 // Active reports whether t, in the board's location, is in its active hours.
 func (b Board) Active(t time.Time) bool {
-	return !b.ActiveHours.IsSet() || b.ActiveHours.Contains(t)
+	return !b.Clock.ActiveHours.IsSet() || b.Clock.ActiveHours.Contains(t)
 }
 
 // Location is the board's resolved time zone.
@@ -146,8 +154,9 @@ func orLocal(loc *time.Location) *time.Location {
 
 // Stop is one stop on a board and the filters applied to it.
 type Stop struct {
-	Provider  string   `toml:"provider"`
-	Stop      string   `toml:"stop"`
+	// System names a [providers] section or a verified system.
+	System    string   `toml:"system"`
+	ID        string   `toml:"stop"`
 	Lines     []string `toml:"lines"`
 	Headsigns []string `toml:"headsigns"`
 	// Directions keeps the departures in these directions, as the provider
@@ -167,8 +176,8 @@ type Stop struct {
 // another provider. Its filters are its own because sources name lines and
 // directions differently.
 type StopFallback struct {
-	Provider   string   `toml:"provider"`
-	Stop       string   `toml:"stop"`
+	System     string   `toml:"system"`
+	ID         string   `toml:"stop"`
 	Lines      []string `toml:"lines"`
 	Headsigns  []string `toml:"headsigns"`
 	Directions []string `toml:"directions"`
@@ -201,10 +210,10 @@ func (s Stop) Filter() transit.Filter {
 	}
 }
 
-// Quiet reports whether t is in the quiet hours, which follow the top-level
+// Quiet reports whether t is in the quiet hours, which follow the [clock]
 // time zone even for boards with their own.
 func (c *Config) Quiet(t time.Time) bool {
-	return c.QuietHours.IsSet() && c.QuietHours.Contains(t.In(c.Location()))
+	return c.Clock.QuietHours.IsSet() && c.Clock.QuietHours.Contains(t.In(c.Location()))
 }
 
 // Location is the resolved time zone.
@@ -326,18 +335,74 @@ func expandAny(v any, expand func(string) string) any {
 	}
 }
 
+// fillStops moves each board's own stop into Stops and gives every stop its
+// system. It works on copies, as c shares its boards' stops with the File.
+func (c *Config) fillStops() error {
+	var errs []error
+	for i := range c.Boards {
+		if err := c.Boards[i].fillStops(); err != nil {
+			errs = append(errs, boardError(i, c.Boards[i], err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func (b *Board) fillStops() error {
+	own := b.Stop
+	b.Stop = Stop{}
+	b.listed = len(b.Stops) > 0
+	if !b.listed {
+		b.Stops = []Stop{own}
+		return nil
+	}
+	if keys := own.keys(); len(keys) > 0 {
+		return fmt.Errorf("%s: set them in each [[boards.stops]] entry", strings.Join(keys, ", "))
+	}
+	b.Stops = slices.Clone(b.Stops)
+	for i := range b.Stops {
+		b.Stops[i].System = cmp.Or(b.Stops[i].System, own.System)
+	}
+	return nil
+}
+
+// keys names the settings of s that belong to one stop, so not its system.
+func (s Stop) keys() []string {
+	var keys []string
+	for _, k := range []struct {
+		name string
+		set  bool
+	}{
+		{"stop", s.ID != ""},
+		{"lines", len(s.Lines) > 0},
+		{"headsigns", len(s.Headsigns) > 0},
+		{"directions", len(s.Directions) > 0},
+		{"min_lead", s.MinLead != 0},
+		{"keep_canceled", s.KeepCanceled},
+		{"fallback", s.Fallback != nil},
+	} {
+		if k.set {
+			keys = append(keys, k.name)
+		}
+	}
+	return keys
+}
+
+func boardError(i int, b Board, err error) error {
+	return fmt.Errorf("boards[%d] (%s): %w", i, b.Name, err)
+}
+
 func (c *Config) validate() error {
 	var errs []error
-	if c.Timezone != "" {
-		loc, err := time.LoadLocation(c.Timezone)
+	if c.Clock.Timezone != "" {
+		loc, err := time.LoadLocation(c.Clock.Timezone)
 		if err != nil {
-			errs = append(errs, fmt.Errorf("timezone: %w", err))
+			errs = append(errs, fmt.Errorf("clock.timezone: %w", err))
 		} else {
 			c.location = loc
 		}
 	}
-	if err := c.QuietHours.Validate(); err != nil {
-		errs = append(errs, fmt.Errorf("quiet_hours: %w", err))
+	if err := c.Clock.QuietHours.Validate(); err != nil {
+		errs = append(errs, fmt.Errorf("clock.quiet_hours: %w", err))
 	}
 	if err := c.LongWaits.Validate(); err != nil {
 		errs = append(errs, fmt.Errorf("long_waits: %w", err))
@@ -352,16 +417,16 @@ func (c *Config) validate() error {
 		b := &c.Boards[i]
 		b.applyDefaults()
 		b.location = c.Location()
-		if b.Timezone != "" {
-			loc, err := time.LoadLocation(b.Timezone)
+		if b.Clock.Timezone != "" {
+			loc, err := time.LoadLocation(b.Clock.Timezone)
 			if err != nil {
-				errs = append(errs, fmt.Errorf("boards[%d] (%s): timezone: %w", i, b.Name, err))
+				errs = append(errs, boardError(i, *b, fmt.Errorf("clock.timezone: %w", err)))
 			} else {
 				b.location = loc
 			}
 		}
 		if err := b.validate(c.Providers); err != nil {
-			errs = append(errs, fmt.Errorf("boards[%d] (%s): %w", i, b.Name, err))
+			errs = append(errs, boardError(i, *b, err))
 		}
 		if seen[b.Name] {
 			errs = append(errs, fmt.Errorf("boards[%d]: duplicate name %q", i, b.Name))
@@ -385,8 +450,8 @@ func (c *Config) RequireClock() error {
 }
 
 func (b *Board) applyDefaults() {
-	if b.PollInterval == 0 {
-		b.PollInterval = Duration(DefaultPollInterval)
+	if b.Clock.PollInterval == 0 {
+		b.Clock.PollInterval = Duration(DefaultPollInterval)
 	}
 	if b.Window == 0 {
 		b.Window = Duration(DefaultWindow)
@@ -395,10 +460,10 @@ func (b *Board) applyDefaults() {
 		b.PerRow = DefaultPerRow
 	}
 	if b.Clock.Lifetime == 0 {
-		b.Clock.Lifetime = 3 * b.PollInterval
+		b.Clock.Lifetime = 3 * b.Clock.PollInterval
 	}
-	if b.MaxStale == 0 {
-		b.MaxStale = Duration(DefaultMaxStale)
+	if b.Clock.MaxStale == 0 {
+		b.Clock.MaxStale = Duration(DefaultMaxStale)
 	}
 }
 
@@ -407,13 +472,13 @@ func (b *Board) validate(providers map[string]map[string]any) error {
 	if !awtrix.ValidAppName(b.Name) {
 		errs = append(errs, fmt.Errorf("name %q must be 1-32 letters, digits, - or _", b.Name))
 	}
-	if err := b.ActiveHours.Validate(); err != nil {
-		errs = append(errs, fmt.Errorf("active_hours: %w", err))
+	if err := b.Clock.ActiveHours.Validate(); err != nil {
+		errs = append(errs, fmt.Errorf("clock.active_hours: %w", err))
 	}
-	if b.PollInterval.D() < MinPollInterval {
-		errs = append(errs, fmt.Errorf("poll_interval must be at least %s", MinPollInterval))
+	if b.Clock.PollInterval.D() < MinPollInterval {
+		errs = append(errs, fmt.Errorf("clock.poll_interval must be at least %s", MinPollInterval))
 	}
-	if b.Clock.Lifetime < b.PollInterval {
+	if b.Clock.Lifetime < b.Clock.PollInterval {
 		errs = append(errs, errors.New("clock.lifetime must be at least poll_interval, or the app expires between pushes"))
 	}
 	if err := b.Clock.options().Validate(); err != nil {
@@ -422,32 +487,50 @@ func (b *Board) validate(providers map[string]map[string]any) error {
 	if b.PerRow < 0 {
 		errs = append(errs, errors.New("per_row must not be negative"))
 	}
-	if b.Window < 0 || b.MaxStale < 0 || b.Clock.Duration < 0 {
+	if b.Window < 0 || b.Clock.MaxStale < 0 || b.Clock.Duration < 0 {
 		errs = append(errs, errors.New("durations must not be negative"))
 	}
-	if len(b.Stops) == 0 {
-		errs = append(errs, errors.New("at least one [[boards.stops]] entry is required"))
-	}
 	for j, s := range b.Stops {
-		if s.Provider == "" || s.Stop == "" {
-			errs = append(errs, fmt.Errorf("stops[%d]: provider and stop are required", j))
-			continue
+		label := ""
+		if b.listed {
+			label = fmt.Sprintf("stops[%d]: ", j)
 		}
-		if _, ok := providers[s.Provider]; !ok {
-			errs = append(errs, fmt.Errorf("stops[%d]: no [providers.%s] section", j, s.Provider))
-		}
-		if s.MinLead < 0 {
-			errs = append(errs, fmt.Errorf("stops[%d]: min_lead must not be negative", j))
-		}
-		if fb := s.Fallback; fb != nil {
-			if fb.Provider == "" || fb.Stop == "" {
-				errs = append(errs, fmt.Errorf("stops[%d].fallback: provider and stop are required", j))
-			} else if _, ok := providers[fb.Provider]; !ok {
-				errs = append(errs, fmt.Errorf("stops[%d].fallback: no [providers.%s] section", j, fb.Provider))
-			} else if fb.Provider == s.Provider && fb.Stop == s.Stop {
-				errs = append(errs, fmt.Errorf("stops[%d].fallback: is the stop itself", j))
-			}
+		for _, err := range s.validate(providers) {
+			errs = append(errs, fmt.Errorf("%s%w", label, err))
 		}
 	}
 	return errors.Join(errs...)
+}
+
+func (s Stop) validate(providers map[string]map[string]any) []error {
+	if err := checkSource(s.System, s.ID, providers); err != nil {
+		return []error{err}
+	}
+	var errs []error
+	if s.MinLead < 0 {
+		errs = append(errs, errors.New("min_lead must not be negative"))
+	}
+	if fb := s.Fallback; fb != nil {
+		if err := checkSource(fb.System, fb.ID, providers); err != nil {
+			errs = append(errs, fmt.Errorf("fallback: %w", err))
+		} else if fb.System == s.System && fb.ID == s.ID {
+			errs = append(errs, errors.New("fallback: is the stop itself"))
+		}
+	}
+	return errs
+}
+
+func checkSource(system, stop string, providers map[string]map[string]any) error {
+	switch {
+	case system == "" && stop == "":
+		return errors.New("system and stop are required")
+	case system == "":
+		return errors.New("system is required")
+	case stop == "":
+		return errors.New("stop is required")
+	}
+	if _, ok := providers[system]; !ok {
+		return fmt.Errorf("no [providers.%s] section", system)
+	}
+	return nil
 }

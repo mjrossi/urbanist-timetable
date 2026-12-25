@@ -41,8 +41,8 @@ func TestOneFailedTransitlandFetchKeepsTheBoard(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			b := config.Board{Name: "b", PollInterval: config.Duration(poll), Window: config.Duration(time.Hour), MaxStale: config.Duration(config.DefaultMaxStale)}
-			b.Stops = []config.Stop{{Provider: "tl", Stop: "f-x:1"}}
+			b := config.Board{Name: "b", Window: config.Duration(time.Hour), Clock: config.BoardClock{PollInterval: config.Duration(poll), MaxStale: config.Duration(config.DefaultMaxStale)}}
+			b.Stops = []config.Stop{{System: "tl", ID: "f-x:1"}}
 			sb, err := boardFor(&config.Config{}, b, map[string]transit.Provider{"tl": p})
 			if err != nil {
 				t.Fatal(err)

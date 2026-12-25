@@ -4,12 +4,6 @@
 # environment variable NAME, so secrets can stay out of the file. A missing
 # variable is an error.
 
-# IANA time zone for quiet_hours, active_hours and the time in "Next 5:42" on
-# the clock. Empty uses the TZ environment variable. A board's own `timezone`
-# overrides it for that board, except for quiet_hours; "Local" there means the
-# TZ zone.
-timezone = "Europe/Lisbon"
-
 # How `departures` writes waits of an hour or more: "time", the default, gives
 # the time of departure, such as 13:04, and "minutes" gives 75. The clock's
 # layouts always show waits in minutes.
@@ -19,11 +13,6 @@ timezone = "Europe/Lisbon"
 # it differs from yours. true always names it. The clock never does.
 # show_timezone = true
 
-# Optional night mode: every board is hidden, whatever its active_hours say,
-# and the service makes no requests except to hide them. The display itself
-# stays on.
-# quiet_hours = "23:30-06:30"
-
 # Needed only for the `clock` commands; `departures` shows boards without it.
 [clock]
 # Your AWTRIX NG clock: its IP address or awtrixng-<last 6 MAC hex>.local.
@@ -31,26 +20,30 @@ url = "http://awtrixng-a1b2c3.local"
 # Only if the clock has authEnabled:
 # username = "admin"
 # password = "${AWTRIX_PASSWORD}"
+#
+# IANA time zone for quiet_hours, active_hours and the time in "Next 5:42" on
+# the clock. Empty uses the TZ environment variable. A board's own `timezone`
+# overrides it for that board, except for quiet_hours; "Local" there means the
+# TZ zone.
+timezone = "Europe/Lisbon"
+# Optional night mode: every board is hidden, whatever its active_hours say,
+# and the service makes no requests except to hide them. The display itself
+# stays on.
+# quiet_hours = "23:30-06:30"
 
-# Each [providers.NAME] block configures one data source. Boards refer to
-# it by NAME. NAME is also the provider type unless the block sets `type`,
-# so one type can serve several agencies. Find stop IDs with:
-#   urbanist-timetable stops <NAME> <words...>
+# Boards name the system their stops belong to. A verified system, listed by
+# `urbanist-timetable systems`, needs nothing here, so most files have no
+# [providers] sections: write one only to tell the tool something it does not
+# know. A verified system's key is read from the environment, such as
+# CTA_API_KEY for `cta`; `urbanist-timetable systems cta` names it and says
+# where to get one.
 #
-# A system: find your agency's with `urbanist-timetable agencies <agency
-# or city>`, then `urbanist-timetable systems <id>` prints the block to
-# paste here. Verified systems, listed by `urbanist-timetable systems`,
-# take a block this short:
-# [providers.nyc]
-# system = "mta-subway"
-#
-# Any other agency with a GTFS schedule, GTFS-Realtime TripUpdates, or both
-# works through the generic provider (`agencies` finds feed URLs in
-# https://mobilitydatabase.org/ for you). Timetabled trips show at their
+# Any other agency with a GTFS schedule, GTFS-Realtime TripUpdates, or both:
+# `urbanist-timetable config add` finds its feeds and writes the section. By
+# hand, choose a name and give the addresses. Timetabled trips show at their
 # scheduled time until a feed predicts them. A station ID covers all its
 # platforms; a platform ID (such as "127S") narrows to one direction.
 # [providers.nyc]
-# type = "gtfsrt"
 # static_url = "http://web.mta.info/developers/data/nyct/subway/google_transit.zip"
 # realtime_urls = ["https://api-endpoint.mta.info/Dataservice/mtagtfsfeeds/nyct%2Fgtfs"]
 # headers = { "X-Api-Key" = "${NYC_KEY}" }   # only for feeds that need a key
@@ -58,37 +51,25 @@ url = "http://awtrixng-a1b2c3.local"
 # api_key_param = "key"    # added to each realtime URL as ?key=...
 # timetable = false   # realtime trips only, for feeds whose trips do not match the schedule's
 #
-# Carris Metropolitana: regional buses in the Lisbon metropolitan area.
-# Open API, no key needed.
-[providers.carrismetropolitana]
-
+# A verified system with a setting of your own, here a key in a variable with
+# another name:
+# [providers.metro]
+# system = "metro-lisboa"
+# client_id = "${MY_METRO_ID}"
+# client_secret = "${MY_METRO_SECRET}"
+#
 # Transitland: thousands of agencies through one API, schedule and realtime
 # merged. Prefer the agency's own feeds above where you can, since every
 # Transitland request counts against a monthly quota.
 # Get a key at https://www.transit.land/. With `feed` set to the feed's
 # Onestop ID, stops are its GTFS stop IDs; without it, use full stop keys
 # ("f-drt-mbta:place-sstat"). `config validate` estimates requests a month.
-# [providers.mbta]
+# [providers.boston]
 # type = "transitland"
 # api_key = "${TRANSITLAND_API_KEY}"
 # feed = "f-drt-mbta"
 # refresh_interval = "2m"   # one request per stop per interval, 1m to 10m; default 5m
 # monthly_quota = 50000     # your plan's: 50000 is Hobbyist/Academic; default 10000 (free plan)
-
-# Metro de Lisboa: needs an application subscribed to EstadoServicoML at
-# https://api.metrolisboa.pt/store/ (client-credentials grant, OAuth
-# tokens). Keep the keys in the environment, for example in
-# mise.local.toml. Station IDs are two letters, such as "BC".
-# [providers.metrolisboa]
-# client_id = "${METRO_LISBOA_CLIENT_ID}"
-# client_secret = "${METRO_LISBOA_CLIENT_SECRET}"
-
-# Transport for London: works without a key at a lower rate limit; an app
-# key from https://api-portal.tfl.gov.uk/ raises it. Stations have IDs such
-# as "940GZZLUOXC", bus stops such as "490013766E".
-# [providers.london]
-# system = "tfl"
-# app_key = "${TFL_APP_KEY}"
 
 # The demo provider generates departures from fixed headways. Use it to see
 # the display working before configuring a real transit API.
@@ -129,22 +110,32 @@ offset = "3m"
 [[boards]]
 # Its name, and the app's name on the clock: 1-32 letters, digits, - or _.
 name = "azul"
-# How often to fetch and push. Minimum 15s.
-poll_interval = "45s"
+# A verified system's ID, or the name of a [providers] section. Find stop IDs
+# with `urbanist-timetable stops <system> <words...>`.
+system = "demo"
+stop = "baixa-chiado"
+# Optional filters:
+lines = ["azul"]                 # line IDs or short names
+headsigns = ["Santa Apolónia"]   # substrings of the destination
+# directions = ["Westbound"]     # as the provider names them; see docs/providers.md
+# min_lead = "4m"                # hide departures you cannot reach in time
+# keep_canceled = true           # show canceled trips struck through
 # How far ahead to look for departures.
 window = "60m"
+# Departure times to show (fewer if they do not fit).
+per_row = 3
+
+# How the board runs and looks on the clock. Every setting is optional, and
+# `departures` uses none of them.
+[boards.clock]
+# How often to fetch and push. Minimum 15s; default 60s.
+poll_interval = "45s"
 # When you want to see the board, not when the agency runs. Outside these
 # hours it is not polled, and the clock skips it but keeps its place if you
 # have arranged the rotation in the clock's web UI. Leave empty for all day.
 active_hours = "06:30-23:30"
-# Departure times to show (fewer if they do not fit).
-per_row = 3
-# Optional:
 # timezone = "Europe/Madrid"  # IANA zone for active_hours and "Next 5:42"
 # max_stale = "10m"   # reuse the last good data this long while a provider fails
-
-# How the board looks on the clock. Every setting is optional.
-[boards.clock]
 # layout = "rows"     # one line and direction per row, two rows
 # layout = "grid"     # up to four lines, next time only, no destinations; suits busy bus stops
 # max_rows = 2        # rows layout only
@@ -165,40 +156,30 @@ per_row = 3
 [boards.clock.labels]
 "Santa Apolónia" = "Sta Apolónia"
 
-[[boards.stops]]
-provider = "demo"
-stop = "baixa-chiado"
-lines = ["azul"]                 # line IDs or short names
-headsigns = ["Santa Apolónia"]   # substrings of the destination
-# directions = ["Westbound"]     # as the provider names them; see docs/providers.md
-# min_lead = "4m"                # hide departures you cannot reach in time
-# keep_canceled = true           # show canceled trips struck through
-
+# A board of several stops lists them instead. Each can have its own filters,
+# and its own `system` if they differ.
 [[boards]]
 name = "verde"
-poll_interval = "45s"
-active_hours = "06:30-23:30"
+system = "demo"
+clock = { poll_interval = "45s", active_hours = "06:30-23:30" }
 
 [[boards.stops]]
-provider = "demo"
 stop = "baixa-chiado"
 lines = ["verde"]
 
-# Live Carris Metropolitana buses. A busy stop may suit the rows layout.
+[[boards.stops]]
+stop = "rossio"
+lines = ["verde"]
+
+# Live Carris Metropolitana buses, regional buses around Lisbon: no key and
+# no section needed. A busy stop may suit the rows layout.
 # [[boards]]
 # name = "bus"
-# poll_interval = "60s"
-#
-# [boards.clock]
-# layout = "rows"
-#
-# [[boards.stops]]
-# provider = "carrismetropolitana"
+# system = "carris-metropolitana"
 # stop = "060001"
+# clock = { layout = "rows" }
 #
-# A stop can name a second source to show once its own has had no data
-# for max_stale, such as the schedule; see docs/clock.md.
-# [boards.stops.fallback]
-# provider = "metro-schedule"    # a [providers.*] block
-# stop = "BC"
-# lines = ["Az"]                 # its own; min_lead and keep_canceled come from the stop
+# A stop can name a second source to show once its own has had no data for
+# max_stale, such as the schedule; see docs/clock.md. Its lines are its own;
+# min_lead and keep_canceled come from the stop.
+# fallback = { system = "metro-schedule", stop = "BC", lines = ["Az"] }

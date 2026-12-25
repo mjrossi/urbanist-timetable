@@ -521,8 +521,8 @@ func TestDeparturesBoardFallsBack(t *testing.T) {
 	providers := carrisServer(t) + "[providers.demo]\n[[providers.demo.lines]]\nid = \"azul\"\nheadsign = \"Reboleira\"\nheadway = \"6m\"\n"
 	config := func(stop string) string {
 		return "[clock]\nurl = \"http://clock.local\"\n" + providers +
-			"[[boards]]\nname = \"bus\"\n[[boards.stops]]\nprovider = \"cm\"\nstop = \"" + stop + "\"\n" +
-			"[boards.stops.fallback]\nprovider = \"demo\"\nstop = \"s1\"\n"
+			"[[boards]]\nname = \"bus\"\nsystem = \"cm\"\nstop = \"" + stop + "\"\n" +
+			"[boards.fallback]\nsystem = \"demo\"\nstop = \"s1\"\n"
 	}
 	const note = "Stop source unavailable; showing demo:s1."
 
@@ -731,8 +731,7 @@ offset = "15m"
 [[boards]]
 name = "home"
 window = "90m"
-[[boards.stops]]
-provider = "demo"
+system = "demo"
 stop = "x"
 `
 

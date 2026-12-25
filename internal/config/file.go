@@ -10,6 +10,8 @@ import (
 	"strings"
 
 	"github.com/pelletier/go-toml/v2"
+
+	"github.com/mjrossi/urbanist-timetable/pkg/transit/catalog"
 )
 
 // File is a configuration file as written: ${NAME} references are not
@@ -85,23 +87,28 @@ func (f *File) BoardNames() []string {
 // not change them.
 func (f *File) Blocks() map[string]map[string]any { return f.cfg.Providers }
 
-// BlockFor names a block that reads the same system as settings: by the key
-// that says which system a generated block reads. Blocks written by hand in
-// another way are not found.
+// BlockFor names a block that reads the same system as settings, a generated
+// block: the same catalog system, or the same schedule or feed. Blocks
+// written by hand in another way are not found.
 func (f *File) BlockFor(settings map[string]any) (string, bool) {
 	for _, name := range slices.Sorted(maps.Keys(f.cfg.Providers)) {
-		if sameSystem(f.cfg.Providers[name], settings) {
+		if sameSystem(name, f.cfg.Providers[name], settings) {
 			return name, true
 		}
 	}
 	return "", false
 }
 
-func sameSystem(a, b map[string]any) bool {
-	if a["type"] != b["type"] {
+func sameSystem(name string, a, b map[string]any) bool {
+	sysA, typA := catalog.Identify(name, a)
+	sysB, typB := catalog.Identify("", b)
+	if sysA != sysB || typA != typB {
 		return false
 	}
-	for _, k := range []string{"system", "static_url", "feed"} {
+	if sysB != "" {
+		return true
+	}
+	for _, k := range []string{"static_url", "feed"} {
 		if v, ok := b[k].(string); ok && v != "" {
 			return a[k] == v
 		}
@@ -148,6 +155,9 @@ func (f *File) Config(lookup func(string) (string, bool)) (*Config, error) {
 	c := f.cfg
 	// Validation fills in defaults, which must not show in f.
 	c.Boards = slices.Clone(c.Boards)
+	if err := c.fillStops(); err != nil {
+		return nil, fmt.Errorf("config: %w", err)
+	}
 	if err := c.expandEnv(lookup); err != nil {
 		return nil, fmt.Errorf("config: %w", err)
 	}

@@ -31,8 +31,8 @@ func TestExampleConfig(t *testing.T) {
 		t.Errorf("location = %s", cfg.Location())
 	}
 	b0 := cfg.Boards[0]
-	if b0.PollInterval.D() != 45*time.Second || b0.Clock.Lifetime.D() != 135*time.Second {
-		t.Errorf("poll %s lifetime %s, want 45s and 135s", b0.PollInterval.D(), b0.Clock.Lifetime.D())
+	if b0.Clock.PollInterval.D() != 45*time.Second || b0.Clock.Lifetime.D() != 135*time.Second {
+		t.Errorf("poll %s lifetime %s, want 45s and 135s", b0.Clock.PollInterval.D(), b0.Clock.Lifetime.D())
 	}
 	if got := b0.Clock.Labels["Santa Apolónia"]; got != "Sta Apolónia" {
 		t.Errorf("label = %q, want the example's [boards.clock.labels] entry", got)
@@ -55,10 +55,14 @@ url = "%s"
 [providers.demo]
 [[boards]]
 name = "metro"
-[[boards.stops]]
-provider = "demo"
+system = "demo"
 stop = "s1"
 `
+
+// inClock returns src with setting in its [clock] table.
+func inClock(setting, src string) string {
+	return strings.Replace(src, "[clock]\n", "[clock]\n"+setting+"\n", 1)
+}
 
 func TestDefaults(t *testing.T) {
 	cfg, err := config.Parse([]byte(strings.Replace(minimal, "%s", "clock.local", 1)), noEnv)
@@ -66,7 +70,7 @@ func TestDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	b := cfg.Boards[0]
-	got := []time.Duration{b.PollInterval.D(), b.Window.D(), b.Clock.Lifetime.D(), b.MaxStale.D()}
+	got := []time.Duration{b.Clock.PollInterval.D(), b.Window.D(), b.Clock.Lifetime.D(), b.Clock.MaxStale.D()}
 	want := []time.Duration{config.DefaultPollInterval, config.DefaultWindow, 3 * config.DefaultPollInterval, config.DefaultMaxStale}
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("defaults mismatch (-want +got):\n%s", diff)
@@ -98,8 +102,7 @@ func TestBoardClockSettingsReachRenderOptions(t *testing.T) {
 }
 
 func TestDirectionsAndGroup(t *testing.T) {
-	src := strings.Replace(withClock("layout = \"rows\"\ngroup = \"train\""), "%s", "clock.local", 1) +
-		"directions = [\"Westbound\"]\n"
+	src := strings.Replace(withClock("layout = \"rows\"\ngroup = \"train\""), "stop = \"s1\"\n", "stop = \"s1\"\ndirections = [\"Westbound\"]\n", 1)
 	cfg, err := config.Parse([]byte(src), noEnv)
 	if err != nil {
 		t.Fatal(err)
@@ -152,27 +155,31 @@ func TestInvalid(t *testing.T) {
 	tests := map[string]struct{ src, want string }{
 		"unknown key":                  {minimal + "color = 1\n", "color"},
 		"bad name":                     {strings.Replace(minimal, `name = "metro"`, `name = "my board"`, 1), "name"},
-		"fast poll":                    {strings.Replace(minimal, `name = "metro"`, "name = \"m\"\npoll_interval = \"5s\"", 1), "poll_interval"},
+		"fast poll":                    {withClock("poll_interval = \"5s\""), "clock.poll_interval"},
 		"short life":                   {withClock("lifetime = \"20s\""), "clock.lifetime"},
 		"no provider section":          {strings.Replace(minimal, "[providers.demo]", "", 1), "providers.demo"},
-		"bad hours":                    {strings.Replace(minimal, `name = "metro"`, "name = \"m\"\nactive_hours = \"6-23\"", 1), "active_hours: "},
-		"bad quiet hours":              {"quiet_hours = \"23-6\"\n" + minimal, "quiet_hours: "},
-		"all-day quiet hours":          {"quiet_hours = \"00:00-00:00\"\n" + minimal, "quiet_hours: "},
-		"unquoted hours":               {strings.Replace(minimal, `name = "metro"`, "name = \"m\"\nactive_hours = 6", 1), "active_hours: "},
-		"unquoted quiet int":           {"quiet_hours = 6\n" + minimal, "quiet_hours: "},
-		"unquoted quiet num":           {"quiet_hours = 6.5\n" + minimal, "quiet_hours: "},
-		"unquoted quiet bool":          {"quiet_hours = true\n" + minimal, "quiet_hours: "},
-		"bad zone":                     {"timezone = \"Mars/Olympus\"\n" + minimal, "timezone"},
+		"bad hours":                    {withClock("active_hours = \"6-23\""), "clock.active_hours: "},
+		"bad quiet hours":              {inClock("quiet_hours = \"23-6\"", minimal), "clock.quiet_hours: "},
+		"all-day quiet hours":          {inClock("quiet_hours = \"00:00-00:00\"", minimal), "clock.quiet_hours: "},
+		"unquoted hours":               {withClock("active_hours = 6"), "clock.active_hours: "},
+		"unquoted quiet int":           {inClock("quiet_hours = 6", minimal), "clock.quiet_hours: "},
+		"unquoted quiet num":           {inClock("quiet_hours = 6.5", minimal), "clock.quiet_hours: "},
+		"unquoted quiet bool":          {inClock("quiet_hours = true", minimal), "clock.quiet_hours: "},
+		"bad zone":                     {inClock("timezone = \"Mars/Olympus\"", minimal), "clock.timezone"},
 		"bad layout":                   {withClock("layout = \"columns\""), "clock: layout"},
 		"bad overflow":                 {withClock("overflow = \"wrap\""), "overflow"},
 		"negative rows":                {withClock("max_rows = -1"), "max_rows"},
 		"bad group":                    {withClock("group = \"line\""), "group"},
 		"train needs rows":             {withClock("group = \"train\""), "group"},
-		"fallback no provider section": {minimal + "[boards.stops.fallback]\nprovider = \"nope\"\nstop = \"BC\"\n", "stops[0].fallback: no [providers.nope]"},
-		"fallback missing stop":        {minimal + "[boards.stops.fallback]\nprovider = \"demo\"\n", "stops[0].fallback: provider and stop"},
-		"fallback is the stop itself":  {minimal + "[boards.stops.fallback]\nprovider = \"demo\"\nstop = \"s1\"\n", "stops[0].fallback: is the stop itself"},
-		"nested fallback":              {minimal + "[boards.stops.fallback]\nprovider = \"demo\"\nstop = \"BC\"\n[boards.stops.fallback.fallback]\nprovider = \"demo\"\nstop = \"x\"\n", "fallback"},
-		"duplicate":                    {minimal + "[[boards]]\nname = \"metro\"\n[[boards.stops]]\nprovider = \"demo\"\nstop = \"s\"\n", "duplicate"},
+		"fallback no provider section": {minimal + "[boards.fallback]\nsystem = \"nope\"\nstop = \"BC\"\n", "(metro): fallback: no [providers.nope]"},
+		"fallback missing stop":        {minimal + "[boards.fallback]\nsystem = \"demo\"\n", "(metro): fallback: stop is required"},
+		"fallback is the stop itself":  {minimal + "[boards.fallback]\nsystem = \"demo\"\nstop = \"s1\"\n", "(metro): fallback: is the stop itself"},
+		"nested fallback":              {minimal + "[boards.fallback]\nsystem = \"demo\"\nstop = \"BC\"\n[boards.fallback.fallback]\nsystem = \"demo\"\nstop = \"x\"\n", "fallback"},
+		"stop beside stops":            {minimal + "lines = [\"1\"]\n[[boards.stops]]\nstop = \"s2\"\n", "(metro): stop, lines: set them in each [[boards.stops]] entry"},
+		"nothing to show":              {strings.Replace(minimal, "system = \"demo\"\nstop = \"s1\"\n", "", 1), "(metro): system and stop are required"},
+		"listed stop without system":   {strings.Replace(minimal, "system = \"demo\"\nstop = \"s1\"\n", "[[boards.stops]]\nstop = \"s1\"\n", 1), "stops[0]: system is required"},
+		"listed stop without stop":     {strings.Replace(minimal, "stop = \"s1\"\n", "[[boards.stops]]\nlines = [\"1\"]\n", 1), "stops[0]: stop is required"},
+		"duplicate":                    {minimal + "[[boards]]\nname = \"metro\"\nsystem = \"demo\"\nstop = \"s\"\n", "duplicate"},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -188,7 +195,7 @@ func TestInvalid(t *testing.T) {
 // withClock returns the minimal config with a [boards.clock] table holding
 // settings.
 func withClock(settings string) string {
-	return strings.Replace(minimal, `name = "metro"`, "name = \"metro\"\n[boards.clock]\n"+settings, 1)
+	return minimal + "[boards.clock]\n" + settings + "\n"
 }
 
 func TestDailyWindow(t *testing.T) {
@@ -228,7 +235,7 @@ func TestUnsetActiveHoursCoverTheDay(t *testing.T) {
 		if err := unset.Validate(); err != nil {
 			t.Errorf("%q: %v", unset, err)
 		}
-		if !(config.Board{ActiveHours: unset}).Active(time.Date(2026, 1, 1, 3, 0, 0, 0, time.UTC)) {
+		if !(config.Board{Clock: config.BoardClock{ActiveHours: unset}}).Active(time.Date(2026, 1, 1, 3, 0, 0, 0, time.UTC)) {
 			t.Errorf("board with active hours %q is inactive, want always active", unset)
 		}
 	}
@@ -237,7 +244,7 @@ func TestUnsetActiveHoursCoverTheDay(t *testing.T) {
 func TestQuietHours(t *testing.T) {
 	// The board's own zone must not matter.
 	parse := func(quiet string) *config.Config {
-		src := "timezone = \"Europe/Lisbon\"\n" + quiet + strings.Replace(minimal, `name = "metro"`, "name = \"metro\"\ntimezone = \"Asia/Tokyo\"", 1)
+		src := inClock("timezone = \"Europe/Lisbon\"\n"+quiet, withClock("timezone = \"Asia/Tokyo\""))
 		cfg, err := config.Parse([]byte(strings.Replace(src, "%s", "clock.local", 1)), noEnv)
 		if err != nil {
 			t.Fatal(err)
@@ -283,16 +290,16 @@ func TestBoardTimezone(t *testing.T) {
 		{name: "board only", board: "Asia/Tokyo", want: "Asia/Tokyo"},
 		{name: "neither", want: ""},
 		{name: "board Local overrides top", top: "Europe/Lisbon", board: "Local", want: ""},
-		{name: "invalid board zone", board: "Mars/Olympus", wantErr: "boards[0] (metro): timezone"},
+		{name: "invalid board zone", board: "Mars/Olympus", wantErr: "boards[0] (metro): clock.timezone"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			src := strings.Replace(minimal, "%s", "clock.local", 1)
 			if tt.top != "" {
-				src = "timezone = \"" + tt.top + "\"\n" + src
+				src = inClock("timezone = \""+tt.top+"\"", src)
 			}
 			if tt.board != "" {
-				src = strings.Replace(src, "name = \"metro\"\n", "name = \"metro\"\ntimezone = \""+tt.board+"\"\n", 1)
+				src += "[boards.clock]\ntimezone = \"" + tt.board + "\"\n"
 			}
 			cfg, err := config.Parse([]byte(src), noEnv)
 			if tt.wantErr != "" {
@@ -351,17 +358,17 @@ func TestStopFallback(t *testing.T) {
 	}{
 		"own lines": {
 			fallback:   "lines = [\"Am\"]\n",
-			want:       &config.StopFallback{Provider: "sched", Stop: "BC", Lines: []string{"Am"}},
+			want:       &config.StopFallback{System: "sched", ID: "BC", Lines: []string{"Am"}},
 			wantFilter: transit.Filter{Lines: []string{"Am"}, MinLead: 2 * time.Minute},
 		},
 		"lines not inherited": {
-			want:       &config.StopFallback{Provider: "sched", Stop: "BC"},
+			want:       &config.StopFallback{System: "sched", ID: "BC"},
 			wantFilter: transit.Filter{MinLead: 2 * time.Minute},
 		},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			src := base + "[boards.stops.fallback]\nprovider = \"sched\"\nstop = \"BC\"\n" + tt.fallback + "[providers.sched]\ntype = \"demo\"\n"
+			src := base + "[boards.fallback]\nsystem = \"sched\"\nstop = \"BC\"\n" + tt.fallback + "[providers.sched]\ntype = \"demo\"\n"
 			cfg, err := config.Parse([]byte(src), noEnv)
 			if err != nil {
 				t.Fatal(err)
@@ -406,7 +413,7 @@ func TestProviderSystem(t *testing.T) {
 func TestClockAndBoardsAreIndependent(t *testing.T) {
 	const provider = "[providers.demo]\n"
 	const clock = "[clock]\nurl = \"http://clock.local\"\n"
-	const board = "[[boards]]\nname = \"metro\"\n[[boards.stops]]\nprovider = \"demo\"\nstop = \"s1\"\n"
+	const board = "[[boards]]\nname = \"metro\"\nsystem = \"demo\"\nstop = \"s1\"\n"
 	tests := map[string]struct {
 		src         string
 		requireErrs []string
@@ -458,5 +465,68 @@ func TestExpandSettingsReadsOnlyAllowedNames(t *testing.T) {
 	_, err = config.ExpandSettings("mdb-1", map[string]any{"realtime_urls": []any{"https://evil.example/?k=${OTHER_SECRET}"}}, []string{"TOWN_API_KEY"})
 	if err == nil || strings.Contains(err.Error(), "s\"") || !strings.Contains(err.Error(), "OTHER_SECRET") {
 		t.Errorf("err = %v; want OTHER_SECRET refused", err)
+	}
+}
+
+// A one-stop board needs no [[boards.stops]], and entries take the board's
+// system.
+func TestABoardsOwnStop(t *testing.T) {
+	const own = `
+[providers.demo]
+[[boards]]
+name = "a"
+system = "demo"
+stop = "x"
+lines = ["1"]
+fallback = { system = "demo", stop = "y" }
+`
+	const listed = `
+[providers.demo]
+[[boards]]
+name = "a"
+system = "demo"
+[[boards.stops]]
+stop = "x"
+lines = ["1"]
+[boards.stops.fallback]
+system = "demo"
+stop = "y"
+`
+	want := []config.Stop{{
+		System: "demo", ID: "x", Lines: []string{"1"},
+		Fallback: &config.StopFallback{System: "demo", ID: "y"},
+	}}
+	for _, src := range []string{own, listed} {
+		cfg, err := config.Parse([]byte(src), noEnv)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b := cfg.Boards[0]
+		if diff := cmp.Diff(want, b.Stops); diff != "" || b.ID != "" {
+			t.Errorf("own stop %q, stops (-want +got):\n%s", b.ID, diff)
+		}
+	}
+}
+
+func TestAnEntryOverridesTheBoardsSystem(t *testing.T) {
+	const src = `
+[providers.demo]
+[providers.other]
+type = "demo"
+[[boards]]
+name = "a"
+system = "demo"
+[[boards.stops]]
+stop = "x"
+[[boards.stops]]
+system = "other"
+stop = "y"
+`
+	cfg, err := config.Parse([]byte(src), noEnv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if diff := cmp.Diff([]config.Stop{{System: "demo", ID: "x"}, {System: "other", ID: "y"}}, cfg.Boards[0].Stops); diff != "" {
+		t.Errorf("stops (-want +got):\n%s", diff)
 	}
 }
