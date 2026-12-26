@@ -78,18 +78,22 @@ type Row struct {
 }
 
 // Group merges departures from any number of stops into rows keyed by
-// line, direction and headsign. Rows are ordered by their soonest
-// departure, each row holds at most perRow departures (zero means no cap),
+// line, direction and headsign. Route IDs that riders see as one line, as
+// Line.Rider tells, share rows, under the soonest departure's Line. Rows are
+// ordered by their soonest departure, each row holds at most perRow departures (zero means no cap),
 // and at most maxRows rows are returned (zero means no cap).
 func Group(deps []Departure, maxRows, perRow int) []Row {
 	sorted := slices.Clone(deps)
 	SortByTime(sorted)
 
-	type key struct{ line, direction, headsign string }
+	type key struct {
+		line                Line
+		direction, headsign string
+	}
 	index := map[key]int{}
 	var rows []Row
 	for _, d := range sorted {
-		k := key{d.Line.ID, d.Direction, d.Headsign}
+		k := key{d.Line.Rider(), d.Direction, d.Headsign}
 		i, ok := index[k]
 		if !ok {
 			i = len(rows)

@@ -29,6 +29,9 @@ var (
 	two   = transit.Line{ID: "2", ShortName: "2", Color: "#D82233", Mode: transit.ModeMetro}
 	three = transit.Line{ID: "3", ShortName: "3", Color: "#D82233", Mode: transit.ModeMetro}
 	bus   = transit.Line{ID: "735", ShortName: "735", Mode: transit.ModeBus}
+	// One line under two route IDs, as Carris publishes them.
+	variantA = transit.Line{ID: "103_4", ShortName: "727", Mode: transit.ModeBus}
+	variantB = transit.Line{ID: "103_5", ShortName: "727", Mode: transit.ModeBus}
 )
 
 // dep departs in m minutes. Live departures carry a prediction.
@@ -92,6 +95,10 @@ func TestText(t *testing.T) {
 		"directions": {board(
 			directed(dep(bus, "Circular", 2, true), "0"), directed(dep(bus, "Circular", 5, true), "1"),
 			directed(dep(two, "Wakefield-241 St", 4, true), "0"),
+		), termout.Options{}},
+		"split_line": {board(
+			directed(dep(variantA, "Caselas", 1, true), "0"), directed(dep(variantB, "Caselas", 13, true), "0"),
+			directed(dep(variantB, "Circular", 5, true), "0"), directed(dep(variantA, "Circular", 8, true), "1"),
 		), termout.Options{}},
 	}
 	for name, tt := range tests {

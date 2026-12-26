@@ -185,6 +185,42 @@ func TestGroup(t *testing.T) {
 	}
 }
 
+// An agency can give each variant of a line its own route ID, as Carris does.
+func TestGroupJoinsLineVariants(t *testing.T) {
+	line := func(id, name, color string, mode transit.Mode) transit.Line {
+		return transit.Line{ID: id, ShortName: name, Color: color, Mode: mode}
+	}
+	first := line("103_4", "727", "#FFCC00", transit.ModeBus)
+	tests := map[string]struct {
+		other transit.Line
+		want  int
+	}{
+		"another variant": {line("103_5", "727", "#FFCC00", transit.ModeBus), 1},
+		"another name":    {line("103_5", "728", "#FFCC00", transit.ModeBus), 2},
+		"another mode":    {line("103_5", "727", "#FFCC00", transit.ModeTram), 2},
+		"another color":   {line("103_5", "727", "#0072CE", transit.ModeBus), 2},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			a, b := dep("", "Caselas", 5, false), dep("", "Caselas", 2, false)
+			a.Line, b.Line = first, tt.other
+			rows := transit.Group([]transit.Departure{a, b}, 0, 0)
+			if len(rows) != tt.want {
+				t.Fatalf("got %d rows, want %d: %+v", len(rows), tt.want, rows)
+			}
+			if rows[0].Line != tt.other {
+				t.Errorf("first row's line = %+v, want the soonest departure's, %+v", rows[0].Line, tt.other)
+			}
+		})
+	}
+
+	a, b := dep("", "Caselas", 2, false), dep("", "Caselas", 5, false)
+	a.Line, b.Line = line("x", "", "", transit.ModeBus), line("y", "", "", transit.ModeBus)
+	if n := len(transit.Group([]transit.Departure{a, b}, 0, 0)); n != 2 {
+		t.Errorf("lines without a short name gave %d rows, want 2", n)
+	}
+}
+
 func TestNormalizeColor(t *testing.T) {
 	tests := []struct{ in, want string }{
 		{"ee352e", "#EE352E"},

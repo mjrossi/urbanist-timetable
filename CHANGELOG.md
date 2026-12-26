@@ -7,6 +7,16 @@ version may break configuration.
 
 ## [Unreleased]
 
+### Added
+
+- `Line.Rider` in the library: a line as riders tell it apart, to group
+  departures by.
+
+### Fixed
+
+- A line that its agency splits into several route IDs, such as Carris's 727,
+  shows once. It took a row, or a cell of the clock's grid, for each. (#34)
+
 ## [0.12.0] - 2026-12-25
 
 ### Breaking

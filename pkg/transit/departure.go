@@ -84,6 +84,16 @@ type Line struct {
 	Mode  Mode
 }
 
+// Rider is l as riders tell it apart: by name, mode and color. The ID stays
+// only when there is no name, since an agency can give each variant of a line
+// a route ID of its own. Use it as a key to group departures by line.
+func (l Line) Rider() Line {
+	if l.ShortName != "" {
+		l.ID = ""
+	}
+	return l
+}
+
 // CompareLines orders lines for listing: numbered ones first, in numeric
 // order so 2 comes before 10, then named ones, then by ID.
 func CompareLines(a, b Line) int {

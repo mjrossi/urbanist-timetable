@@ -140,14 +140,17 @@ func newTextTable(rows []transit.Row, at time.Time, minutesOnly bool) textTable 
 	var t textTable
 	// A line and headsign served in two directions, such as a loop, would
 	// print as two identical rows without the direction.
-	type route struct{ line, headsign string }
+	type route struct {
+		line     transit.Line
+		headsign string
+	}
 	ways := map[route]int{}
 	for _, r := range rows {
-		ways[route{r.Line.ID, r.Headsign}]++
+		ways[route{r.Line.Rider(), r.Headsign}]++
 	}
 	for _, r := range rows {
 		c := textCells{line: Clean(cmp.Or(r.Line.ShortName, r.Line.ID)), headsign: Clean(r.Headsign)}
-		if r.Direction != "" && ways[route{r.Line.ID, r.Headsign}] > 1 {
+		if r.Direction != "" && ways[route{r.Line.Rider(), r.Headsign}] > 1 {
 			c.headsign = strings.TrimSpace(c.headsign + " (" + Clean(r.Direction) + ")")
 		}
 		day := date(at)

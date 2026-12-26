@@ -52,6 +52,11 @@ var piccadilly = transit.Line{ID: "piccadilly", ShortName: "Piccadilly", Color: 
 
 // directed sets the direction of r and its departures, as transit.Group
 // would.
+// split is one line under one of its several route IDs.
+func split(id string) transit.Line {
+	return transit.Line{ID: id, ShortName: "727", Mode: transit.ModeBus}
+}
+
 func directed(r transit.Row, dir string) transit.Row {
 	r.Direction = dir
 	r.Departures = slices.Clone(r.Departures)
@@ -134,6 +139,10 @@ func TestTC002Golden(t *testing.T) {
 				directed(row(piccadilly, "Cockfosters", 5, 6), "Eastbound"),
 			},
 			opts: render.Options{Layout: render.LayoutRows, Group: render.GroupDirection},
+		},
+		"grid_split_line": {
+			rows: []transit.Row{row(split("103_4"), "Caselas", 1, 27), row(split("103_5"), "Entrecampos", 13), row(bus, "Cacilhas", 4)},
+			opts: render.Options{Layout: render.LayoutGrid},
 		},
 		"rows_train": {
 			rows: []transit.Row{
@@ -763,6 +772,11 @@ func TestGroups(t *testing.T) {
 			rows: []transit.Row{westT4, westUx, eastAG, eastCf},
 			opts: render.Options{Layout: render.LayoutRows, Group: render.GroupDirection},
 			want: []shown{{"Arnos Grove", []int{4, 5, 6}}, {"Heathrow T4", []int{2, 3, 12, 16}}},
+		},
+		"direction joins a line's route IDs": {
+			rows: []transit.Row{directed(row(split("103_4"), "Caselas", 1), "0"), directed(row(split("103_5"), "Restelo", 4), "0")},
+			opts: render.Options{Layout: render.LayoutRows, Group: render.GroupDirection},
+			want: []shown{{"Caselas", []int{1, 4}}},
 		},
 		"direction names the next trip a rider can catch": {
 			rows: []transit.Row{canceled(directed(row(piccadilly, "Heathrow T4", 1), "Westbound"), 0), westUx},
