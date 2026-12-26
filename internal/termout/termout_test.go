@@ -60,6 +60,12 @@ var live = board(
 	dep(three, "Harlem-148 St", 18, true),
 )
 
+// wide mixes names whose characters take no column, one or two.
+var wide = board(
+	dep(transit.Line{ID: "a", ShortName: "山手", Color: "#80C241", Mode: transit.ModeRail}, "東京", 2, true),
+	dep(one, "Sa\u0303o Sebastia\u0303o", 4, true), dep(one, "Reboleira", 12, true),
+)
+
 func golden(t *testing.T, name string, got []byte) {
 	t.Helper()
 	path := filepath.Join("testdata", name+".golden")
@@ -90,6 +96,8 @@ func TestText(t *testing.T) {
 		"color":         {board(dep(one, "Van Cortlandt Park-242 St", 2, true), dep(bus, "Cais do Sodré", 5, true)), termout.Options{Color: true}},
 		"limit":         {live, termout.Options{Limit: 1, PerRow: 2}},
 		"accents":       {board(dep(bus, "São Sebastião", 1, true), dep(bus, "Reboleira", 4, true)), termout.Options{}},
+		"wide":          {wide, termout.Options{}},
+		"wide_color":    {wide, termout.Options{Color: true}},
 		"empty":         {board(), termout.Options{}},
 		"empty_next":    {withNext(board(), at.Add(7*time.Hour+11*time.Minute)), termout.Options{}},
 		"directions": {board(
@@ -331,6 +339,20 @@ func TestTable(t *testing.T) {
 	want := "mdb-53   BART             realtime\ntld-716  Metro de Lisboa  schedule\nx\n"
 	if b.String() != want {
 		t.Errorf("got\n%q\nwant\n%q", b.String(), want)
+	}
+}
+
+func TestTableAlignsByColumn(t *testing.T) {
+	names := map[string]int{
+		"plain": 5, "Caf\u00e9": 4, "Cafe\u0301": 4, "東京": 4, "서울역": 6, "ＡＢ": 4, "ｶﾅ": 2, "🚇": 2, "ไทย": 3, "กี่": 1, "": 0,
+	}
+	for name, width := range names {
+		var out bytes.Buffer
+		termout.Table(&out, [][]string{{name, "x"}, {strings.Repeat("-", 10), "x"}})
+		want := name + strings.Repeat(" ", 10-width+2) + "x\n"
+		if got, _, _ := strings.Cut(out.String(), "\n"); got+"\n" != want {
+			t.Errorf("%q: row %q, want %q", name, got+"\n", want)
+		}
 	}
 }
 

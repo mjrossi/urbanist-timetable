@@ -18,6 +18,8 @@ version may break configuration.
   shows once. It took a row, or a cell of the clock's grid, for each. (#34)
 - Trips on a detour no longer show a second time as line "unknown", as they
   did in Halifax, whose feed describes each such trip twice.
+- Columns line up for names with wide characters, such as "東京", and with
+  accents written as separate characters.
 
 ## [0.12.0] - 2026-12-25
 

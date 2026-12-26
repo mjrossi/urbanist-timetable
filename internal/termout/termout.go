@@ -13,7 +13,6 @@ import (
 	"strings"
 	"time"
 	"unicode"
-	"unicode/utf8"
 
 	"github.com/mjrossi/urbanist-timetable/pkg/transit"
 )
@@ -285,8 +284,49 @@ func Clean(s string) string {
 	}, s)
 }
 
-// width counts characters, so accented names align.
-func width(s string) int { return utf8.RuneCountInString(s) }
+// width is how many columns a terminal gives s.
+func width(s string) int {
+	n := 0
+	for _, r := range s {
+		n += runeWidth(r)
+	}
+	return n
+}
+
+// runeWidth is 0 for marks drawn over the letter before them, 2 for the wide
+// characters of East Asian scripts and emoji, and otherwise 1.
+func runeWidth(r rune) int {
+	switch {
+	case unicode.In(r, unicode.Mn, unicode.Me):
+		return 0
+	case unicode.Is(wide, r):
+		return 2
+	}
+	return 1
+}
+
+// wide approximates Unicode's East Asian Width classes W and F by block, since
+// the standard library has no table of them and golang.org/x/text is not an
+// approved module.
+var wide = &unicode.RangeTable{
+	R16: []unicode.Range16{
+		{Lo: 0x1100, Hi: 0x115F, Stride: 1}, // Hangul Jamo, leading consonants
+		{Lo: 0x2E80, Hi: 0x303E, Stride: 1}, // CJK radicals and punctuation
+		{Lo: 0x3041, Hi: 0xA4CF, Stride: 1}, // Kana to Yi, with CJK ideographs
+		{Lo: 0xA960, Hi: 0xA97F, Stride: 1}, // Hangul Jamo Extended-A
+		{Lo: 0xAC00, Hi: 0xD7A3, Stride: 1}, // Hangul syllables
+		{Lo: 0xF900, Hi: 0xFAFF, Stride: 1}, // CJK compatibility ideographs
+		{Lo: 0xFE30, Hi: 0xFE6F, Stride: 1}, // CJK compatibility forms
+		{Lo: 0xFF01, Hi: 0xFF60, Stride: 1}, // Fullwidth forms
+		{Lo: 0xFFE0, Hi: 0xFFE6, Stride: 1}, // Fullwidth signs
+	},
+	R32: []unicode.Range32{
+		{Lo: 0x1F300, Hi: 0x1F64F, Stride: 1}, // Symbols and emoticons
+		{Lo: 0x1F680, Hi: 0x1F6FF, Stride: 1}, // Transport
+		{Lo: 0x1F900, Hi: 0x1F9FF, Stride: 1}, // More symbols
+		{Lo: 0x20000, Hi: 0x3FFFD, Stride: 1}, // CJK extensions
+	},
+}
 
 // visibleWidth is width without the escape sequences colored adds.
 func visibleWidth(s string) int {
@@ -298,7 +338,7 @@ func visibleWidth(s string) int {
 		case inEscape:
 			inEscape = r != 'm'
 		default:
-			n++
+			n += runeWidth(r)
 		}
 	}
 	return n

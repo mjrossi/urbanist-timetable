@@ -136,8 +136,6 @@ providers). Each widens who the project works for.
 
 Small, and deferred:
 
-- `departures` aligns columns by character count, so combining accents and
-  wide characters (such as CJK) misalign.
 - CI's `oldest-go` job does not build `examples/departures`.
 - `transittest`'s example shows its test as an unused closure.
 
