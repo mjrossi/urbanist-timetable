@@ -50,13 +50,13 @@ var (
 
 var piccadilly = transit.Line{ID: "piccadilly", ShortName: "Piccadilly", Color: "#0019A8", Mode: transit.ModeMetro}
 
-// directed sets the direction of r and its departures, as transit.Group
-// would.
 // split is one line under one of its several route IDs.
 func split(id string) transit.Line {
 	return transit.Line{ID: id, ShortName: "727", Mode: transit.ModeBus}
 }
 
+// directed sets the direction of r and its departures, as transit.Group
+// would.
 func directed(r transit.Row, dir string) transit.Row {
 	r.Direction = dir
 	r.Departures = slices.Clone(r.Departures)

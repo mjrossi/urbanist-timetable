@@ -262,10 +262,10 @@ func (o Options) arrange(rows []transit.Row) []transit.Row {
 	case o.Layout == LayoutGrid:
 		// The grid shows no destinations, so a line's destinations would be
 		// cells that look the same.
-		return merge(rows, func(r transit.Row) (rowKey, bool) { return rowKey{line: r.Line.Rider()}, true })
+		return merge(rows, func(r transit.Row) (rowKey, bool) { return rowKey{line: r.Line.GroupKey()}, true })
 	case o.Group == GroupDirection:
 		out := merge(rows, func(r transit.Row) (rowKey, bool) {
-			return rowKey{r.Line.Rider(), r.Direction}, r.Direction != ""
+			return rowKey{r.Line.GroupKey(), r.Direction}, r.Direction != ""
 		})
 		for i, r := range out {
 			if r.Direction != "" && len(r.Departures) > 0 {

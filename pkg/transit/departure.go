@@ -84,10 +84,11 @@ type Line struct {
 	Mode  Mode
 }
 
-// Rider is l as riders tell it apart: by name, mode and color. The ID stays
-// only when there is no name, since an agency can give each variant of a line
-// a route ID of its own. Use it as a key to group departures by line.
-func (l Line) Rider() Line {
+// GroupKey is the same for the lines that riders see as one: those with one
+// name, mode and color, and without a name, one ID. An agency can give each
+// variant of a line a route ID of its own. It is a key, not a line to show,
+// and a field added to Line becomes part of it.
+func (l Line) GroupKey() Line {
 	if l.ShortName != "" {
 		l.ID = ""
 	}
