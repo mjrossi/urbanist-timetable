@@ -1,0 +1,24 @@
+agency = "Metra"
+city = "Chicago"
+country = "US"
+modes = ["rail"]
+provider = "gtfsrt"
+status = "community"
+verified = ""
+sample_stop = "OTC"
+info_url = "https://metra.com/metra-gtfs-api"
+data_license = "Metra GTFS-Realtime API License Agreement (https://metra.com/gtfs-realtime-api-key-request-license-agreement)"
+required_options = ["api_key"]
+notes = """
+Commuter rail on all eleven lines. Needs a free GTFS-Realtime key from
+Metra (https://metra.com/developers); each user fetches with their own key.
+Stop IDs are short codes: "OTC" (Ogilvie), "CUS" (Union Station),
+"MILLENNIUM", "LSS" (LaSalle Street). Destinations are long; shorten them
+with [boards.clock.labels]."""
+mobility_db = ["mdb-2854"]
+transitland_feeds = ["f-dp3-metra"]
+
+[options]
+static_url = "https://schedules.metrarail.com/gtfs/schedule.zip"
+realtime_urls = ["https://gtfspublic.metrarr.com/gtfs/public/tripupdates"]
+api_key_param = "api_token"
