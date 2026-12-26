@@ -1,66 +1,66 @@
 package main
 
 import (
+	"context"
 	"fmt"
+	"slices"
 	"strings"
+	"unicode/utf8"
+
+	"github.com/mjrossi/urbanist-timetable/internal/suggest"
+	"github.com/mjrossi/urbanist-timetable/internal/termout"
+	"github.com/mjrossi/urbanist-timetable/pkg/transit"
 )
-
-// minPrefix is how much of a name says which one was meant.
-const minPrefix = 3
-
-// closest returns the shortest candidate that name is the start of, else the
-// one most like it, or "" when none is close enough to be a likely typo.
-func closest(name string, candidates []string) string {
-	name = strings.ToLower(name)
-	whole := ""
-	for _, c := range candidates {
-		if len(name) >= minPrefix && strings.HasPrefix(strings.ToLower(c), name) && (whole == "" || len(c) < len(whole)) {
-			whole = c
-		}
-	}
-	if whole != "" {
-		return whole
-	}
-	best, bestDist := "", -1
-	for _, c := range candidates {
-		d := distance(name, strings.ToLower(c))
-		if d < bestDist || bestDist < 0 {
-			best, bestDist = c, d
-		}
-	}
-	if bestDist < 0 || bestDist > max(2, len(name)/3) {
-		return ""
-	}
-	return best
-}
 
 // didYouMean is "; did you mean X?" for the candidate closest to name, or
 // "" when none is close.
 func didYouMean(name string, candidates []string) string {
-	if s := closest(name, candidates); s != "" {
+	if s := suggest.Closest(name, candidates); s != "" {
 		return fmt.Sprintf("; did you mean %q?", s)
 	}
 	return ""
 }
 
-// distance is the Levenshtein edit distance between a and b, by rune.
-func distance(a, b string) int {
-	ra, rb := []rune(a), []rune(b)
-	prev := make([]int, len(rb)+1)
-	cur := make([]int, len(rb)+1)
-	for j := range prev {
-		prev[j] = j
+// noMatches is the line for a search that found nothing: found with the
+// corrected search, or else with advice.
+func noMatches(found, corrected, advice string) string {
+	if corrected != "" {
+		return fmt.Sprintf("%s; did you mean %q?", found, termout.Clean(corrected))
 	}
-	for i := 1; i <= len(ra); i++ {
-		cur[0] = i
-		for j := 1; j <= len(rb); j++ {
-			cost := 1
-			if ra[i-1] == rb[j-1] {
-				cost = 0
-			}
-			cur[j] = min(prev[j]+1, cur[j-1]+1, prev[j-1]+cost)
+	return found + "; " + advice
+}
+
+// suggestPrefix is how much of a word suggestStops searches for.
+const suggestPrefix = 4
+
+// suggestStops returns search with its longest word corrected, or "" when
+// that finds no stop. It looks for the word among the stops that match its
+// first letters: one more search, since each can cost a request against a
+// quota. A failure only loses the suggestion.
+func suggestStops(ctx context.Context, searcher transit.StopSearcher, search string) string {
+	words := suggest.Words(search)
+	longest := 0
+	for i, w := range words {
+		if utf8.RuneCountInString(w) > utf8.RuneCountInString(words[longest]) {
+			longest = i
 		}
-		prev, cur = cur, prev
 	}
-	return prev[len(rb)]
+	if len(words) == 0 || !suggest.Correctable(words[longest]) {
+		return ""
+	}
+	stops, _ := searcher.SearchStops(ctx, string([]rune(words[longest])[:suggestPrefix]))
+	var known []string
+	for _, s := range stops {
+		known = append(known, suggest.Words(s.Name)...)
+	}
+	word := suggest.Word(words[longest], known)
+	if word == "" {
+		return ""
+	}
+	words[longest] = word
+	corrected := strings.Join(words, " ")
+	if !slices.ContainsFunc(stops, func(s transit.Stop) bool { return transit.MatchesSearch(s.Name, corrected) }) {
+		return ""
+	}
+	return corrected
 }

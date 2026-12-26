@@ -10,6 +10,7 @@ import (
 	"github.com/mjrossi/urbanist-timetable/internal/config"
 	"github.com/mjrossi/urbanist-timetable/internal/directory"
 	"github.com/mjrossi/urbanist-timetable/internal/source"
+	"github.com/mjrossi/urbanist-timetable/internal/suggest"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit/registry"
 )
@@ -46,7 +47,7 @@ func openSource(ctx context.Context, c *cli.Command, name string) (transit.Provi
 	if errors.As(err, &te) {
 		serr := &sourceError{name: name, configPath: path, hasBlocks: len(file.Blocks()) > 0, err: te.Err}
 		if errors.Is(err, registry.ErrUnknownProvider) {
-			serr.suggestion = closest(name, sourceNames(path))
+			serr.suggestion = suggest.Closest(name, sourceNames(path))
 		}
 		return nil, serr
 	}

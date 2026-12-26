@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/x509"
 	"encoding/json"
 	"errors"
@@ -98,6 +99,7 @@ func TestStopsSearchPrintsMatches(t *testing.T) {
 	src := demoConfig + fmt.Sprintf("[providers.carrismetropolitana]\nbase_url = %q\n", srv.URL)
 	tests := map[string]struct{ search, want string }{
 		"match":    {"cais", "010001  Cais do Sodré\n"},
+		"typo":     {"rossoi", "no stops found; did you mean \"rossio\"?\n"},
 		"no match": {"nowhere", "no stops found; check the spelling, or try fewer words, or only the start of one\n"},
 	}
 	for name, tt := range tests {
@@ -115,8 +117,49 @@ func TestStopsSearchPrintsMatches(t *testing.T) {
 	if want := "[\n  {\n    \"id\": \"010001\",\n    \"name\": \"Cais do Sodré\"\n  }\n]\n"; err != nil || out != want {
 		t.Errorf("--json: %q, %v; want %q", out, err, want)
 	}
+	if out, err := runCLI(t, src, "stops", "--json", "carrismetropolitana", "rossoi"); err != nil || out != "[]\n" {
+		t.Errorf("--json without a match: %q, %v", out, err)
+	}
 	if _, err := runCLI(t, src, "stops", "demo", "x"); err == nil || !strings.Contains(err.Error(), "cannot search stops") {
 		t.Errorf("err = %v, want the provider to lack search", err)
+	}
+}
+
+// countingSearcher finds stops as the providers do, and counts the searches.
+type countingSearcher struct {
+	names    []string
+	searches int
+}
+
+func (s *countingSearcher) SearchStops(_ context.Context, search string) ([]transit.Stop, error) {
+	s.searches++
+	var out []transit.Stop
+	for _, n := range s.names {
+		if transit.MatchesSearch(n, search) {
+			out = append(out, transit.Stop{ID: n, Name: n})
+		}
+	}
+	return out, nil
+}
+
+func TestSuggestStops(t *testing.T) {
+	names := []string{"Embarcadero", "Harvard Sq @ Garden St", "Harvard Ave", "Cais do Sodré"}
+	tests := map[string]struct {
+		want     string
+		searches int
+	}{
+		"embarcodero":     {"embarcadero", 1},
+		"harvrad square":  {"harvard square", 1},
+		"harvrad station": {"", 1}, // corrected, it still finds nothing
+		"nowhere":         {"", 1},
+		"xyz":             {"", 0},
+		"70061":           {"", 0},
+	}
+	for search, tt := range tests {
+		s := &countingSearcher{names: names}
+		if got := suggestStops(t.Context(), s, search); got != tt.want || s.searches != tt.searches {
+			t.Errorf("suggestStops(%q) = %q after %d searches, want %q after %d", search, got, s.searches, tt.want, tt.searches)
+		}
 	}
 }
 

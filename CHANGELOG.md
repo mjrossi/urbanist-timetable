@@ -11,6 +11,9 @@ version may break configuration.
 
 - `Line.Rider` in the library: a line as riders tell it apart, to group
   departures by.
+- When `agencies`, `stops` or the questions of `config add` and `config edit`
+  find nothing, they suggest the search you probably meant, such as
+  `did you mean "embarcadero"?`.
 
 ### Fixed
 

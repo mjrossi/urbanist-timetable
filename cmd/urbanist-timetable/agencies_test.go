@@ -60,6 +60,17 @@ func TestAgenciesSearch(t *testing.T) {
 	}
 }
 
+func TestAgenciesSuggests(t *testing.T) {
+	fakeDirectories(t)
+	out, _, err := runCLIOut(t, demoConfig, "agencies", "caltrian")
+	if err != nil || !strings.Contains(out, "no agencies found; did you mean \"caltrain\"?") {
+		t.Errorf("err %v, output:\n%s", err, out)
+	}
+	if out, _, err = runCLIOut(t, demoConfig, "agencies", "--json", "caltrian"); err != nil || strings.TrimSpace(out) != "[]" {
+		t.Errorf("--json: err %v, output:\n%s", err, out)
+	}
+}
+
 // "search" was once a subcommand, and is a word like any other.
 func TestAgenciesSearchesForEveryWord(t *testing.T) {
 	fakeDirectories(t)

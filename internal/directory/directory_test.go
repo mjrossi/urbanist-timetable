@@ -139,6 +139,29 @@ func TestSearch(t *testing.T) {
 	}
 }
 
+func TestSearchSuggests(t *testing.T) {
+	tests := map[string]string{
+		"caltrian":          "caltrain",
+		"metro-nroth":       "metro north",
+		"lisobn":            "lisbon",
+		"san matoe":         "san mateo",
+		"xqzv":              "",
+		"mtz":               "", // too short to tell
+		"caltrian helsinki": "", // corrected, it still finds nothing
+		"caltrain":          "", // found
+	}
+	d := newServer(t).directory(t.TempDir(), "")
+	for words, want := range tests {
+		res, err := d.Search(t.Context(), words)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.Suggestion != want {
+			t.Errorf("Search(%q).Suggestion = %q, want %q", words, res.Suggestion, want)
+		}
+	}
+}
+
 func TestSearchLabels(t *testing.T) {
 	res, err := newServer(t).directory("", "").Search(t.Context(), "metro-north")
 	if err != nil {

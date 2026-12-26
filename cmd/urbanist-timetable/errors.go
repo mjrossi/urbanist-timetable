@@ -17,6 +17,7 @@ import (
 	"github.com/mjrossi/urbanist-timetable/internal/directory"
 	"github.com/mjrossi/urbanist-timetable/internal/fetch"
 	"github.com/mjrossi/urbanist-timetable/internal/source"
+	"github.com/mjrossi/urbanist-timetable/internal/suggest"
 	"github.com/mjrossi/urbanist-timetable/internal/termout"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit/catalog"
@@ -319,7 +320,7 @@ func onUsageError(_ context.Context, c *cli.Command, err error, _ bool) error {
 		for _, f := range c.VisibleFlags() {
 			names = append(names, f.Names()...)
 		}
-		if s := closest(m[1], names); s != "" {
+		if s := suggest.Closest(m[1], names); s != "" {
 			msg += fmt.Sprintf("; did you mean --%s?", s)
 		}
 	}
