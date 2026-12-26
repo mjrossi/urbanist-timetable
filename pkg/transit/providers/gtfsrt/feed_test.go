@@ -133,7 +133,11 @@ func TestDecodeModifiedTrips(t *testing.T) {
 	}{
 		"copy after the ordinary update":  {[][]byte{plain("t1", "20261226"), modified("t1", "20261226")}, []trip{ordinary}},
 		"copy before the ordinary update": {[][]byte{modified("t1", "20261226"), plain("t1", "20261226")}, []trip{ordinary}},
-		"no ordinary update":              {[][]byte{modified("t1", "20261226")}, []trip{detour}},
+		"start written another way": {
+			[][]byte{update(bytesField(1, []byte("t1")), bytesField(2, []byte("8:05:00")), bytesField(3, []byte("20261226"))), modified("t1", "20261226")},
+			[]trip{{ID: "t1", Start: "8:05:00", Date: "20261226", HasSeq: true}},
+		},
+		"no ordinary update": {[][]byte{modified("t1", "20261226")}, []trip{detour}},
 		"ordinary update on another day": {
 			[][]byte{plain("t1", "20261227"), modified("t1", "20261226")},
 			[]trip{{ID: "t1", Date: "20261227", HasSeq: true}, detour},

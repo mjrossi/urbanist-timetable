@@ -903,3 +903,78 @@ T,Market,0,,
 		})
 	}
 }
+
+// A trip on a detour can have an update of its own beside its ordinary one,
+// which is the only one to list temporary stops.
+func TestDetours(t *testing.T) {
+	detour := func(trip, start string, stops ...[]byte) []byte {
+		selector := bytesField(7, bytesField(1, []byte("works")), bytesField(2, []byte(trip)), bytesField(3, []byte(start)), bytesField(4, []byte("20260330")))
+		return bytesField(2, bytesField(1, []byte("d-"+trip)), bytesField(3, append([][]byte{bytesField(1, selector)}, stops...)...))
+	}
+	dep := func(seq int, stop string, hh, mm int) []byte {
+		return stopUpdate(seq, stop, 0, timeOf(at(2026, 3, 30, hh, mm)))
+	}
+	ordinary1 := tripEntity("t1", "20260330", "R1", 0, dep(1, "T", 8, 3), dep(2, "S1", 8, 13), stopUpdate(3, "U", stopSkipped))
+	ordinary2 := tripEntity("t2", "20260330", "R1", 0, dep(1, "T", 8, 32), dep(2, "S2", 8, 42), dep(3, "U", 8, 52))
+	// The detour's stops are numbered anew, so S1 is its third.
+	detour1 := detour("t1", "8:00:00", dep(1, "T", 8, 3), dep(2, "TMP", 8, 8), dep(3, "S1", 8, 14), dep(4, "U", 8, 25))
+	row := func(time, scheduled string) plannedRow {
+		return plannedRow{"Mon " + time, scheduled, "1", "Harbor", true, "scheduled"}
+	}
+	tests := map[string]struct {
+		feed [][]byte
+		stop string
+		want []plannedRow
+	}{
+		"a stop in both updates":                  {[][]byte{ordinary1, detour1}, "S1", []plannedRow{row("08:13", "08:10")}},
+		"the detour's update first":               {[][]byte{detour1, ordinary1}, "S1", []plannedRow{row("08:13", "08:10")}},
+		"a temporary stop":                        {[][]byte{ordinary1, detour1}, "TMP", []plannedRow{row("08:08", "08:08")}},
+		"a stop the ordinary update skips":        {[][]byte{ordinary1, detour1, ordinary2}, "U", []plannedRow{row("08:52", "08:52")}},
+		"no ordinary update":                      {[][]byte{detour1}, "S1", []plannedRow{row("08:14", "08:10")}},
+		"no ordinary update, a temporary stop":    {[][]byte{detour1}, "TMP", []plannedRow{row("08:08", "08:08")}},
+		"a canceled trip":                         {[][]byte{tripEntity("t1", "20260330", "R1", tripCanceled), detour1}, "S1", []plannedRow{{"Mon 08:10", "08:10", "1", "Harbor", false, "canceled"}}},
+		"an update that lists only the next stop": {[][]byte{tripEntity("t1", "20260330", "R1", 0, stopUpdate(1, "T", 0, delayOf(180))), detour1}, "S1", []plannedRow{row("08:13", "08:10")}},
+		"a canceled trip's temporary stop":        {[][]byte{tripEntity("t1", "20260330", "R1", tripCanceled), ordinary2, detour("t1", "", dep(2, "S2", 8, 20))}, "S2", []plannedRow{row("08:42", "08:40")}},
+		// Halifax sends some detour updates with the stops of the vehicle's
+		// next trip, which has an ordinary update too.
+		"another trip's stops": {[][]byte{ordinary1, ordinary2, detour("t1", "08:00:00", dep(2, "S2", 8, 42))}, "S2", []plannedRow{row("08:42", "08:40")}},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			s := newTown(t, town)
+			s.setFeed(tt.feed...)
+			deps, err := s.provider(t, true).Departures(t.Context(), transit.Query{StopID: tt.stop, Now: monday8, Window: 55 * time.Minute})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if diff := cmp.Diff(tt.want, rows(deps)); diff != "" {
+				t.Errorf("mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// Runs of a frequency trip share its trip ID, so a detour's update is a copy
+// only of its own run's.
+func TestDetourOnOneRun(t *testing.T) {
+	run := func(field, id int, start string) []byte {
+		desc := [][]byte{bytesField(id, []byte("freq")), bytesField(field, []byte(start))}
+		if id == 2 {
+			desc = [][]byte{bytesField(7, desc...)}
+		}
+		return bytesField(2, bytesField(1, []byte(start)), bytesField(3, bytesField(1, desc...), stopUpdate(0, "S1", 0, delayOf(120))))
+	}
+	s := newTown(t, town)
+	s.setFeed(run(2, 1, "10:00:00"), run(3, 2, "10:20:00"))
+	deps, err := s.provider(t, true).Departures(t.Context(), transit.Query{StopID: "S1", Now: at(2026, 3, 30, 10, 0), Window: 30 * time.Minute})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []plannedRow{
+		{"Mon 10:02", "10:00", "2", "Market", true, "scheduled"},
+		{"Mon 10:22", "10:20", "2", "Market", true, "scheduled"},
+	}
+	if diff := cmp.Diff(want, rows(deps)); diff != "" {
+		t.Errorf("mismatch (-want +got):\n%s", diff)
+	}
+}

@@ -20,7 +20,8 @@ version may break configuration.
 - A line that its agency splits into several route IDs, such as Carris's 727,
   shows once. It took a row, or a cell of the clock's grid, for each. (#34)
 - Trips on a detour no longer show a second time as line "unknown", as they
-  did in Halifax, whose feed describes each such trip twice.
+  did in Halifax, whose feed describes each such trip twice. A detour's temporary stops
+  show the line's name too.
 - Columns line up for names with wide characters, such as "東京", and with
   accents written as separate characters.
 
