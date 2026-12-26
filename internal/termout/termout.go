@@ -90,11 +90,11 @@ func Text(w io.Writer, b Board, o Options) error {
 		var row strings.Builder
 		if o.Color {
 			// A badge: the name padded inside its line color.
-			row.WriteString(colored(" "+pad(c.line, t.lineW)+" ", rows[i].Line.Color) + " ")
+			row.WriteString(colored(" "+Pad(c.line, t.lineW)+" ", rows[i].Line.Color) + " ")
 		} else {
-			row.WriteString(pad(c.line, t.lineW+2))
+			row.WriteString(Pad(c.line, t.lineW+2))
 		}
-		row.WriteString(pad(c.headsign, t.headW+2))
+		row.WriteString(Pad(c.headsign, t.headW+2))
 		for j, m := range c.mins {
 			if j > 0 {
 				row.WriteByte(' ')
@@ -102,7 +102,7 @@ func Text(w io.Writer, b Board, o Options) error {
 			row.WriteString(strings.Repeat(" ", t.minW[j]-len(m)) + m)
 		}
 		lines[i] = strings.TrimRight(row.String(), " ")
-		rowW = max(rowW, visibleWidth(lines[i]))
+		rowW = max(rowW, width(lines[i]))
 	}
 	gap := max(rowW-width(title)-len(clock), 2)
 	sb.WriteString(title + strings.Repeat(" ", gap) + clock + "\n")
@@ -145,11 +145,11 @@ func newTextTable(rows []transit.Row, at time.Time, minutesOnly bool) textTable 
 	}
 	ways := map[route]int{}
 	for _, r := range rows {
-		ways[route{r.Line.Rider(), r.Headsign}]++
+		ways[route{r.Line.GroupKey(), r.Headsign}]++
 	}
 	for _, r := range rows {
 		c := textCells{line: Clean(cmp.Or(r.Line.ShortName, r.Line.ID)), headsign: Clean(r.Headsign)}
-		if r.Direction != "" && ways[route{r.Line.Rider(), r.Headsign}] > 1 {
+		if r.Direction != "" && ways[route{r.Line.GroupKey(), r.Headsign}] > 1 {
 			c.headsign = strings.TrimSpace(c.headsign + " (" + Clean(r.Direction) + ")")
 		}
 		day := date(at)
@@ -283,68 +283,6 @@ func Clean(s string) string {
 		return r
 	}, s)
 }
-
-// width is how many columns a terminal gives s.
-func width(s string) int {
-	n := 0
-	for _, r := range s {
-		n += runeWidth(r)
-	}
-	return n
-}
-
-// runeWidth is 0 for marks drawn over the letter before them, 2 for the wide
-// characters of East Asian scripts and emoji, and otherwise 1.
-func runeWidth(r rune) int {
-	switch {
-	case unicode.In(r, unicode.Mn, unicode.Me):
-		return 0
-	case unicode.Is(wide, r):
-		return 2
-	}
-	return 1
-}
-
-// wide approximates Unicode's East Asian Width classes W and F by block, since
-// the standard library has no table of them and golang.org/x/text is not an
-// approved module.
-var wide = &unicode.RangeTable{
-	R16: []unicode.Range16{
-		{Lo: 0x1100, Hi: 0x115F, Stride: 1}, // Hangul Jamo, leading consonants
-		{Lo: 0x2E80, Hi: 0x303E, Stride: 1}, // CJK radicals and punctuation
-		{Lo: 0x3041, Hi: 0xA4CF, Stride: 1}, // Kana to Yi, with CJK ideographs
-		{Lo: 0xA960, Hi: 0xA97F, Stride: 1}, // Hangul Jamo Extended-A
-		{Lo: 0xAC00, Hi: 0xD7A3, Stride: 1}, // Hangul syllables
-		{Lo: 0xF900, Hi: 0xFAFF, Stride: 1}, // CJK compatibility ideographs
-		{Lo: 0xFE30, Hi: 0xFE6F, Stride: 1}, // CJK compatibility forms
-		{Lo: 0xFF01, Hi: 0xFF60, Stride: 1}, // Fullwidth forms
-		{Lo: 0xFFE0, Hi: 0xFFE6, Stride: 1}, // Fullwidth signs
-	},
-	R32: []unicode.Range32{
-		{Lo: 0x1F300, Hi: 0x1F64F, Stride: 1}, // Symbols and emoticons
-		{Lo: 0x1F680, Hi: 0x1F6FF, Stride: 1}, // Transport
-		{Lo: 0x1F900, Hi: 0x1F9FF, Stride: 1}, // More symbols
-		{Lo: 0x20000, Hi: 0x3FFFD, Stride: 1}, // CJK extensions
-	},
-}
-
-// visibleWidth is width without the escape sequences colored adds.
-func visibleWidth(s string) int {
-	n, inEscape := 0, false
-	for _, r := range s {
-		switch {
-		case r == '\x1b':
-			inEscape = true
-		case inEscape:
-			inEscape = r != 'm'
-		default:
-			n += runeWidth(r)
-		}
-	}
-	return n
-}
-
-func pad(s string, n int) string { return s + strings.Repeat(" ", max(n-width(s), 0)) }
 
 type jsonBoard struct {
 	Board      string          `json:"board,omitempty"`
@@ -482,7 +420,7 @@ func Table(w io.Writer, rows [][]string) {
 				b.WriteString(Clean(c))
 				break
 			}
-			b.WriteString(pad(Clean(c), widths[i]) + "  ")
+			b.WriteString(Pad(Clean(c), widths[i]) + "  ")
 		}
 		fmt.Fprintln(w, strings.TrimRight(b.String(), " "))
 	}

@@ -55,7 +55,7 @@ func listSystems(c *cli.Command) error {
 	fmt.Fprintln(w, "Verified systems (for any other agency: urbanist-timetable agencies <agency or city>)")
 	for _, s := range all {
 		needs := envList("needs", s, s.RequiredOptions) + envList("optional", s, s.OptionalOptions)
-		fmt.Fprintf(w, "%-28s %-22s %-24s %s%s\n", s.ID, s.Title(), s.City, strings.Join(s.Modes, ", "), needs)
+		fmt.Fprintf(w, "%s %s %s %s%s\n", termout.Pad(s.ID, 28), termout.Pad(s.Title(), 22), termout.Pad(s.City, 24), strings.Join(s.Modes, ", "), needs)
 	}
 	fmt.Fprintln(w, "\nShow how to configure one: urbanist-timetable systems <id>")
 	return nil

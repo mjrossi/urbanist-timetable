@@ -344,7 +344,7 @@ func TestTable(t *testing.T) {
 
 func TestTableAlignsByColumn(t *testing.T) {
 	names := map[string]int{
-		"plain": 5, "Caf\u00e9": 4, "Cafe\u0301": 4, "東京": 4, "서울역": 6, "ＡＢ": 4, "ｶﾅ": 2, "🚇": 2, "ไทย": 3, "กี่": 1, "": 0,
+		"plain": 5, "Caf\u00e9": 4, "Cafe\u0301": 4, "東京": 4, "서울역": 6, "ＡＢ": 4, "ｶﾅ": 2, "🚇": 2, "⚡": 2, "♿": 2, "🟠": 2, "\u1109\u1165\u110b\u116e\u11af": 4, "ไทย": 3, "กี่": 1, "": 0,
 	}
 	for name, width := range names {
 		var out bytes.Buffer
