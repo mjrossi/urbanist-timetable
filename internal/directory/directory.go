@@ -297,30 +297,9 @@ func (d *Directory) Search(ctx context.Context, words string) (Results, error) {
 		for _, id := range feeds.order {
 			texts = append(texts, feeds.haystacks[id])
 		}
-		res.Suggestion = correct(words, texts)
+		res.Suggestion = suggest.Search(words, texts, matches)
 	}
 	return res, nil
-}
-
-// correct returns search with its mistyped words replaced by the closest in
-// texts, or "" when there are none or the result matches none of texts.
-func correct(search string, texts []string) string {
-	var known []string
-	for _, t := range texts {
-		known = append(known, suggest.Words(t)...)
-	}
-	words := suggest.Words(search)
-	changed := false
-	for i, w := range words {
-		if fix := suggest.Word(w, known); fix != "" {
-			words[i], changed = fix, true
-		}
-	}
-	corrected := strings.Join(words, " ")
-	if !changed || !slices.ContainsFunc(texts, func(t string) bool { return matches(t, corrected) }) {
-		return ""
-	}
-	return corrected
 }
 
 // matches reports whether every word of search starts a word of text,

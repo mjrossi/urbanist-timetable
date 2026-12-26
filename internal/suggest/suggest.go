@@ -2,6 +2,7 @@
 package suggest
 
 import (
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -38,42 +39,65 @@ func Closest(name string, candidates []string) string {
 	return best
 }
 
-// minWord is the shortest word Word corrects, and longWord the shortest that
-// may be two edits away. Words of a search are compared with thousands, so a
-// looser limit would find one for any word.
+// minWord is the shortest word that Search corrects, and longWord the shortest
+// that may be two edits away. Words of a search are compared with thousands,
+// so a looser limit turns real names into others: with two edits, "bruges" is
+// "buses".
 const (
 	minWord  = 4
-	longWord = 6
+	longWord = 8
 )
 
-// Word returns the one of known that word is probably a typo of, or "". It is
-// "" too when word starts one of known, since a search finds that. known are
-// Words.
-func Word(word string, known []string) string {
-	word = fold.String(word)
-	if !Correctable(word) {
+// Search returns search with its mistyped words replaced by the closest in
+// texts, or "" when there are none or the result finds none of texts. A word
+// that finds a text by itself is not mistyped.
+func Search(search string, texts []string, finds func(text, search string) bool) string {
+	found := func(s string) bool {
+		return slices.ContainsFunc(texts, func(t string) bool { return finds(t, s) })
+	}
+	var known []string
+	for _, t := range texts {
+		known = append(known, Words(t)...)
+	}
+	words := Words(search)
+	changed := false
+	for i, w := range words {
+		if !Correctable(w) || found(w) {
+			continue
+		}
+		if fix := closestWord(w, known); fix != "" {
+			words[i], changed = fix, true
+		}
+	}
+	corrected := strings.Join(words, " ")
+	if !changed || !found(corrected) {
 		return ""
 	}
+	return corrected
+}
+
+// Correctable reports whether Search tries to correct word: long enough to
+// tell, and without digits, which make it a number or an ID.
+func Correctable(word string) bool {
+	return utf8.RuneCountInString(word) >= minWord && !strings.ContainsFunc(word, unicode.IsDigit)
+}
+
+// closestWord returns the one of known that word is probably a typo of, or "".
+func closestWord(word string, known []string) string {
 	limit := 1
 	if utf8.RuneCountInString(word) >= longWord {
 		limit = 2
 	}
 	best, bestDist := "", limit+1
 	for _, k := range known {
-		if strings.HasPrefix(k, word) {
-			return ""
+		if !Correctable(k) {
+			continue
 		}
 		if d := distance(word, k); d < bestDist {
 			best, bestDist = k, d
 		}
 	}
 	return best
-}
-
-// Correctable reports whether Word considers word: long enough to tell, and
-// without digits, which make it a number or an ID.
-func Correctable(word string) bool {
-	return utf8.RuneCountInString(word) >= minWord && !strings.ContainsFunc(word, unicode.IsDigit)
 }
 
 // Words splits text into its words, lowercase and without accents.

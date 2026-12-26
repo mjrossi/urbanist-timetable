@@ -47,7 +47,7 @@ func stopsCommand() *cli.Command {
 			}
 			rankStops(stops, search)
 			rememberStops(c, name, stopEntries(stops))
-			return writeStops(ctx, c, name, search, searcher, p, stops)
+			return writeStops(ctx, c, name, search, p, stops)
 		},
 	}
 }
@@ -74,13 +74,13 @@ func rankStops(stops []transit.Stop, search string) {
 
 // writeStops prints search results, and at a terminal the command that
 // uses them.
-func writeStops(ctx context.Context, c *cli.Command, source, search string, searcher transit.StopSearcher, p transit.Provider, stops []transit.Stop) error {
+func writeStops(ctx context.Context, c *cli.Command, source, search string, p transit.Provider, stops []transit.Stop) error {
 	w := c.Root().Writer
 	if c.Bool("json") {
 		return termout.StopsJSON(w, stops)
 	}
 	if len(stops) == 0 {
-		fmt.Fprintln(w, noMatches("no stops found", suggestStops(ctx, searcher, search), "check the spelling, or try fewer words, or only the start of one"))
+		fmt.Fprintln(w, noMatches("no stops found", suggestStops(ctx, p, search), "check the spelling, or try fewer words, or only the start of one"))
 		return nil
 	}
 	termout.Stops(w, stops, false, sharedNameLines(ctx, p, stops))

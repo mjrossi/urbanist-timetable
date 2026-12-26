@@ -3,8 +3,6 @@ package main
 import (
 	"context"
 	"fmt"
-	"slices"
-	"strings"
 	"unicode/utf8"
 
 	"github.com/mjrossi/urbanist-timetable/internal/suggest"
@@ -21,11 +19,11 @@ func didYouMean(name string, candidates []string) string {
 	return ""
 }
 
-// noMatches is the line for a search that found nothing: found with the
-// corrected search, or else with advice.
+// noMatches says that a search found nothing, with the search that was
+// probably meant, if any, and advice.
 func noMatches(found, corrected, advice string) string {
 	if corrected != "" {
-		return fmt.Sprintf("%s; did you mean %q?", found, termout.Clean(corrected))
+		return fmt.Sprintf("%s; did you mean %q? Or %s", found, termout.Clean(corrected), advice)
 	}
 	return found + "; " + advice
 }
@@ -33,34 +31,26 @@ func noMatches(found, corrected, advice string) string {
 // suggestPrefix is how much of a word suggestStops searches for.
 const suggestPrefix = 4
 
-// suggestStops returns search with its longest word corrected, or "" when
-// that finds no stop. It looks for the word among the stops that match its
-// first letters: one more search, since each can cost a request against a
-// quota. A failure only loses the suggestion.
-func suggestStops(ctx context.Context, searcher transit.StopSearcher, search string) string {
-	words := suggest.Words(search)
-	longest := 0
-	for i, w := range words {
-		if utf8.RuneCountInString(w) > utf8.RuneCountInString(words[longest]) {
-			longest = i
+// suggestStops returns search with its mistyped words corrected, or "" when
+// that finds no stop or p cannot search. It knows only the stops that match
+// the first letters of the longest word: one more search, since each can cost
+// a request against a quota. A failure only loses the suggestion.
+func suggestStops(ctx context.Context, p transit.Provider, search string) string {
+	longest := ""
+	for _, w := range suggest.Words(search) {
+		if utf8.RuneCountInString(w) > utf8.RuneCountInString(longest) {
+			longest = w
 		}
 	}
-	if len(words) == 0 || !suggest.Correctable(words[longest]) {
+	searcher, ok := p.(transit.StopSearcher)
+	if !ok || !suggest.Correctable(longest) {
 		return ""
 	}
-	stops, _ := searcher.SearchStops(ctx, string([]rune(words[longest])[:suggestPrefix]))
-	var known []string
-	for _, s := range stops {
-		known = append(known, suggest.Words(s.Name)...)
+	prefix := []rune(longest)
+	stops, _ := searcher.SearchStops(ctx, string(prefix[:min(len(prefix), suggestPrefix)]))
+	names := make([]string, len(stops))
+	for i, s := range stops {
+		names[i] = s.Name
 	}
-	word := suggest.Word(words[longest], known)
-	if word == "" {
-		return ""
-	}
-	words[longest] = word
-	corrected := strings.Join(words, " ")
-	if !slices.ContainsFunc(stops, func(s transit.Stop) bool { return transit.MatchesSearch(s.Name, corrected) }) {
-		return ""
-	}
-	return corrected
+	return suggest.Search(search, names, transit.MatchesSearch)
 }

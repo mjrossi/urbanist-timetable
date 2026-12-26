@@ -231,7 +231,7 @@ func (p prompter) askStop(ctx context.Context, prov transit.Provider, orKeep str
 			continue
 		}
 		if len(stops) == 0 {
-			fmt.Fprintln(p.out, noMatches("No stops found", suggestStops(ctx, searcher, search), "check the spelling, or try fewer words."))
+			fmt.Fprintln(p.out, noMatches("No stops found", suggestStops(ctx, prov, search), "check the spelling, or try fewer words."))
 			continue
 		}
 		rankStops(stops, search)

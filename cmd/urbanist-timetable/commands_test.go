@@ -99,7 +99,7 @@ func TestStopsSearchPrintsMatches(t *testing.T) {
 	src := demoConfig + fmt.Sprintf("[providers.carrismetropolitana]\nbase_url = %q\n", srv.URL)
 	tests := map[string]struct{ search, want string }{
 		"match":    {"cais", "010001  Cais do Sodré\n"},
-		"typo":     {"rossoi", "no stops found; did you mean \"rossio\"?\n"},
+		"typo":     {"rossoi", "no stops found; did you mean \"rossio\"? Or check the spelling, or try fewer words, or only the start of one\n"},
 		"no match": {"nowhere", "no stops found; check the spelling, or try fewer words, or only the start of one\n"},
 	}
 	for name, tt := range tests {
@@ -127,6 +127,7 @@ func TestStopsSearchPrintsMatches(t *testing.T) {
 
 // countingSearcher finds stops as the providers do, and counts the searches.
 type countingSearcher struct {
+	transit.Provider
 	names    []string
 	searches int
 }
@@ -150,6 +151,7 @@ func TestSuggestStops(t *testing.T) {
 	}{
 		"embarcodero":     {"embarcadero", 1},
 		"harvrad square":  {"harvard square", 1},
+		"harvrad gardne":  {"harvard garden", 1},
 		"harvrad station": {"", 1}, // corrected, it still finds nothing
 		"nowhere":         {"", 1},
 		"xyz":             {"", 0},
