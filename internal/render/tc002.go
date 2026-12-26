@@ -262,10 +262,10 @@ func (o Options) arrange(rows []transit.Row) []transit.Row {
 	case o.Layout == LayoutGrid:
 		// The grid shows no destinations, so a line's destinations would be
 		// cells that look the same.
-		return merge(rows, func(r transit.Row) (string, bool) { return r.Line.ID, true })
+		return merge(rows, func(r transit.Row) (rowKey, bool) { return rowKey{line: r.Line.GroupKey()}, true })
 	case o.Group == GroupDirection:
-		out := merge(rows, func(r transit.Row) (string, bool) {
-			return r.Line.ID + "\x00" + r.Direction, r.Direction != ""
+		out := merge(rows, func(r transit.Row) (rowKey, bool) {
+			return rowKey{r.Line.GroupKey(), r.Direction}, r.Direction != ""
 		})
 		for i, r := range out {
 			if r.Direction != "" && len(r.Departures) > 0 {
@@ -279,11 +279,17 @@ func (o Options) arrange(rows []transit.Row) []transit.Row {
 	return rows
 }
 
+// rowKey is what the rows that merge joins have in common.
+type rowKey struct {
+	line      transit.Line
+	direction string
+}
+
 // merge joins the rows that share a key into the first of them, with their
 // departures in time order. Rows without a key are kept as they are. A
 // merged row whose headsigns differ has none.
-func merge(rows []transit.Row, key func(transit.Row) (string, bool)) []transit.Row {
-	index := map[string]int{}
+func merge(rows []transit.Row, key func(transit.Row) (rowKey, bool)) []transit.Row {
+	index := map[rowKey]int{}
 	var out []transit.Row
 	for _, r := range rows {
 		k, ok := key(r)

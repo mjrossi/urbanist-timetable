@@ -13,7 +13,6 @@ import (
 	"strings"
 	"time"
 	"unicode"
-	"unicode/utf8"
 
 	"github.com/mjrossi/urbanist-timetable/pkg/transit"
 )
@@ -91,11 +90,11 @@ func Text(w io.Writer, b Board, o Options) error {
 		var row strings.Builder
 		if o.Color {
 			// A badge: the name padded inside its line color.
-			row.WriteString(colored(" "+pad(c.line, t.lineW)+" ", rows[i].Line.Color) + " ")
+			row.WriteString(colored(" "+Pad(c.line, t.lineW)+" ", rows[i].Line.Color) + " ")
 		} else {
-			row.WriteString(pad(c.line, t.lineW+2))
+			row.WriteString(Pad(c.line, t.lineW+2))
 		}
-		row.WriteString(pad(c.headsign, t.headW+2))
+		row.WriteString(Pad(c.headsign, t.headW+2))
 		for j, m := range c.mins {
 			if j > 0 {
 				row.WriteByte(' ')
@@ -103,7 +102,7 @@ func Text(w io.Writer, b Board, o Options) error {
 			row.WriteString(strings.Repeat(" ", t.minW[j]-len(m)) + m)
 		}
 		lines[i] = strings.TrimRight(row.String(), " ")
-		rowW = max(rowW, visibleWidth(lines[i]))
+		rowW = max(rowW, width(lines[i]))
 	}
 	gap := max(rowW-width(title)-len(clock), 2)
 	sb.WriteString(title + strings.Repeat(" ", gap) + clock + "\n")
@@ -140,14 +139,17 @@ func newTextTable(rows []transit.Row, at time.Time, minutesOnly bool) textTable 
 	var t textTable
 	// A line and headsign served in two directions, such as a loop, would
 	// print as two identical rows without the direction.
-	type route struct{ line, headsign string }
+	type route struct {
+		line     transit.Line
+		headsign string
+	}
 	ways := map[route]int{}
 	for _, r := range rows {
-		ways[route{r.Line.ID, r.Headsign}]++
+		ways[route{r.Line.GroupKey(), r.Headsign}]++
 	}
 	for _, r := range rows {
 		c := textCells{line: Clean(cmp.Or(r.Line.ShortName, r.Line.ID)), headsign: Clean(r.Headsign)}
-		if r.Direction != "" && ways[route{r.Line.ID, r.Headsign}] > 1 {
+		if r.Direction != "" && ways[route{r.Line.GroupKey(), r.Headsign}] > 1 {
 			c.headsign = strings.TrimSpace(c.headsign + " (" + Clean(r.Direction) + ")")
 		}
 		day := date(at)
@@ -281,27 +283,6 @@ func Clean(s string) string {
 		return r
 	}, s)
 }
-
-// width counts characters, so accented names align.
-func width(s string) int { return utf8.RuneCountInString(s) }
-
-// visibleWidth is width without the escape sequences colored adds.
-func visibleWidth(s string) int {
-	n, inEscape := 0, false
-	for _, r := range s {
-		switch {
-		case r == '\x1b':
-			inEscape = true
-		case inEscape:
-			inEscape = r != 'm'
-		default:
-			n++
-		}
-	}
-	return n
-}
-
-func pad(s string, n int) string { return s + strings.Repeat(" ", max(n-width(s), 0)) }
 
 type jsonBoard struct {
 	Board      string          `json:"board,omitempty"`
@@ -439,7 +420,7 @@ func Table(w io.Writer, rows [][]string) {
 				b.WriteString(Clean(c))
 				break
 			}
-			b.WriteString(pad(Clean(c), widths[i]) + "  ")
+			b.WriteString(Pad(Clean(c), widths[i]) + "  ")
 		}
 		fmt.Fprintln(w, strings.TrimRight(b.String(), " "))
 	}

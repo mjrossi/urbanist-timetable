@@ -82,6 +82,18 @@ func TestPrompterAsksForEverything(t *testing.T) {
 	}
 }
 
+func TestPrompterSuggestsAStop(t *testing.T) {
+	var out bytes.Buffer
+	p := prompter{in: bufio.NewReader(strings.NewReader("embarcodero\n\n")), out: &out}
+	src := fakeSource{stops: []transit.Stop{{ID: "EMBR", Name: "Embarcadero"}}}
+	if _, err := p.askStop(t.Context(), src, " or Enter to keep it"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), `No stops found; did you mean "embarcadero"?`) {
+		t.Errorf("prompts:\n%s", out.String())
+	}
+}
+
 func TestPrompterWithoutKeysAsksForAStopID(t *testing.T) {
 	t.Setenv("METRO_LISBOA_CLIENT_ID", "")
 	t.Setenv("METRO_LISBOA_CLIENT_SECRET", "")

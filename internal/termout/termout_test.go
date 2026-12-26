@@ -29,6 +29,9 @@ var (
 	two   = transit.Line{ID: "2", ShortName: "2", Color: "#D82233", Mode: transit.ModeMetro}
 	three = transit.Line{ID: "3", ShortName: "3", Color: "#D82233", Mode: transit.ModeMetro}
 	bus   = transit.Line{ID: "735", ShortName: "735", Mode: transit.ModeBus}
+	// One line under two route IDs, as Carris publishes them.
+	variantA = transit.Line{ID: "103_4", ShortName: "727", Mode: transit.ModeBus}
+	variantB = transit.Line{ID: "103_5", ShortName: "727", Mode: transit.ModeBus}
 )
 
 // dep departs in m minutes. Live departures carry a prediction.
@@ -55,6 +58,12 @@ var live = board(
 	dep(three, "Harlem-148 St", 6, true), dep(one, "Van Cortlandt Park-242 St", 9, true),
 	dep(two, "Wakefield-241 St", 14, true), dep(one, "Van Cortlandt Park-242 St", 16, true),
 	dep(three, "Harlem-148 St", 18, true),
+)
+
+// wide mixes names whose characters take no column, one or two.
+var wide = board(
+	dep(transit.Line{ID: "a", ShortName: "山手", Color: "#80C241", Mode: transit.ModeRail}, "東京", 2, true),
+	dep(one, "Sa\u0303o Sebastia\u0303o", 4, true), dep(one, "Reboleira", 12, true),
 )
 
 func golden(t *testing.T, name string, got []byte) {
@@ -87,11 +96,17 @@ func TestText(t *testing.T) {
 		"color":         {board(dep(one, "Van Cortlandt Park-242 St", 2, true), dep(bus, "Cais do Sodré", 5, true)), termout.Options{Color: true}},
 		"limit":         {live, termout.Options{Limit: 1, PerRow: 2}},
 		"accents":       {board(dep(bus, "São Sebastião", 1, true), dep(bus, "Reboleira", 4, true)), termout.Options{}},
+		"wide":          {wide, termout.Options{}},
+		"wide_color":    {wide, termout.Options{Color: true}},
 		"empty":         {board(), termout.Options{}},
 		"empty_next":    {withNext(board(), at.Add(7*time.Hour+11*time.Minute)), termout.Options{}},
 		"directions": {board(
 			directed(dep(bus, "Circular", 2, true), "0"), directed(dep(bus, "Circular", 5, true), "1"),
 			directed(dep(two, "Wakefield-241 St", 4, true), "0"),
+		), termout.Options{}},
+		"split_line": {board(
+			directed(dep(variantA, "Caselas", 1, true), "0"), directed(dep(variantB, "Caselas", 13, true), "0"),
+			directed(dep(variantB, "Circular", 5, true), "0"), directed(dep(variantA, "Circular", 8, true), "1"),
 		), termout.Options{}},
 	}
 	for name, tt := range tests {
@@ -324,6 +339,20 @@ func TestTable(t *testing.T) {
 	want := "mdb-53   BART             realtime\ntld-716  Metro de Lisboa  schedule\nx\n"
 	if b.String() != want {
 		t.Errorf("got\n%q\nwant\n%q", b.String(), want)
+	}
+}
+
+func TestTableAlignsByColumn(t *testing.T) {
+	names := map[string]int{
+		"plain": 5, "Caf\u00e9": 4, "Cafe\u0301": 4, "東京": 4, "서울역": 6, "ＡＢ": 4, "ｶﾅ": 2, "🚇": 2, "⚡": 2, "♿": 2, "🟠": 2, "\u1109\u1165\u110b\u116e\u11af": 4, "ไทย": 3, "กี่": 1, "": 0,
+	}
+	for name, width := range names {
+		var out bytes.Buffer
+		termout.Table(&out, [][]string{{name, "x"}, {strings.Repeat("-", 10), "x"}})
+		want := name + strings.Repeat(" ", 10-width+2) + "x\n"
+		if got, _, _ := strings.Cut(out.String(), "\n"); got+"\n" != want {
+			t.Errorf("%q: row %q, want %q", name, got+"\n", want)
+		}
 	}
 }
 

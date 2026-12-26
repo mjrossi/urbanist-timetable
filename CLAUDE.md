@@ -68,6 +68,7 @@ Part of the Urbanist family with *The Urbanist Lexicon* (mjrossi.com) and
   JSON.
 - `internal/fold/` — lowercase, unaccented text, shared by stop search
   and board names.
+- `internal/suggest/` — what a mistyped name or search was meant to be.
 - `internal/tomlout/` — TOML values for generated files, such as
   `config add` output and `systems` blocks.
 - `internal/directory/` — systems by search or ID, from the catalog, the

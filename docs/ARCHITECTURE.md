@@ -59,9 +59,10 @@ Mobility Database's feed list, and Transitland lookups of directory IDs.
 | `internal/scheduler` | polling, backoff, last-good cache, active and quiet hours, `Snapshot`, the `Output` interface | `transit` |
 | `internal/termout` | departures and stop lists → aligned terminal text or JSON | `transit` |
 | `internal/fold` | lowercase, unaccented text for stop search and board names | none |
+| `internal/suggest` | what a mistyped name or search was meant to be | `fold` |
 | `internal/tomlout` | TOML values for generated files | none |
 | `internal/recent` | the systems and stops searches found, kept in the cache directory for shell completion | `atomicfile` |
-| `internal/directory` | systems from every directory: searching the catalog, the Mobility Database's feed list (cached a week) and Transitland's operators, and turning an ID into a system and its provider block (Transitland lookups cached a week) | `atomicfile`, `fold`, `tomlout`, `catalog` |
+| `internal/directory` | systems from every directory: searching the catalog, the Mobility Database's feed list (cached a week) and Transitland's operators, and turning an ID into a system and its provider block (Transitland lookups cached a week) | `atomicfile`, `fold`, `suggest`, `tomlout`, `catalog` |
 | `internal/source` | opening providers by name: a configuration block, a system, or a type (`Opener`) | `transit`, `config`, `directory`, `catalog`, `providers` |
 | `internal/configedit` | changing the configuration file as text, so comments stay: adding or removing a board (`Append`, `RemoveBoard`), changing settings (`Set`), converting and ordering the file (`Tidy`), comparing what two files mean (`SameMeaning`), and hiding secrets in one for showing (`Mask`) | `transit`, `catalog`, `atomicfile`, `config`, `directory`, `fold`, `render`, `termout`, `tomlout` |
 | `internal/fetch` | one fetch of each board for the terminal, with fallbacks and warnings, and checking the stops of a new board (`CheckStops`) | `scheduler` (`Source`), `termout`, `transit` |

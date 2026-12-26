@@ -24,10 +24,13 @@ func merge(st *static, plans []planned, feeds []feed, q transit.Query) ([]transi
 	}
 	byTrip := map[string][]*tripUpdate{}
 	byStart := map[tripStart]*tripUpdate{}
+	detours := map[string][]*tripUpdate{}
 	for _, f := range feeds {
 		for i := range f.trips {
 			tu := &f.trips[i]
-			if _, ok := st.trips[tu.tripID]; ok {
+			if tu.detour {
+				detours[tu.tripID] = append(detours[tu.tripID], tu)
+			} else if _, ok := st.trips[tu.tripID]; ok {
 				byTrip[tu.tripID] = append(byTrip[tu.tripID], tu)
 			} else if k, ok := startOf(tu); ok {
 				byStart[k] = tu
@@ -43,6 +46,13 @@ func merge(st *static, plans []planned, feeds []feed, q transit.Query) ([]transi
 			StopID:    q.StopID,
 			Scheduled: pl.at,
 			Status:    transit.StatusScheduled,
+		}
+		for _, tu := range detours[pl.trip] {
+			// The timetable has this stop, so it is not a temporary one, and
+			// the ordinary update speaks for it.
+			if tu.startDate == "" || tu.startDate == pl.day.String() {
+				used[tu] = true
+			}
 		}
 		if tu := matchUpdate(byTrip, byStart, pl); tu != nil {
 			used[tu] = true

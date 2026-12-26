@@ -7,6 +7,31 @@ version may break configuration.
 
 ## [Unreleased]
 
+### Added
+
+- `Line.GroupKey` in the library: the same for the lines that riders see as
+  one, to group departures by.
+- When `agencies`, `stops` or the questions of `config add` and `config edit`
+  find nothing, they suggest the search you probably meant, such as
+  `did you mean "embarcadero"?`.
+
+### Changed
+
+- `transit.Group` in the library puts route IDs with one name, mode and color
+  in one row, so a row's `Line.ID` may not be that of all its departures.
+- Suggestions for a mistyped command, option or board name count two swapped
+  letters as one mistake.
+
+### Fixed
+
+- A line that its agency splits into several route IDs, such as Carris's 727,
+  shows once. It took a row, or a cell of the clock's grid, for each. (#34)
+- Trips on a detour no longer show a second time as line "unknown", as they
+  did in Halifax, whose feed describes each such trip twice. A detour's temporary stops
+  show the line's name too.
+- Columns line up, in `clock preview` too, for names with wide characters, such as "東京", and with
+  accents written as separate characters.
+
 ## [0.12.0] - 2026-12-25
 
 ### Breaking

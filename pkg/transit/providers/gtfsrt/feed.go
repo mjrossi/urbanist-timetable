@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"slices"
 )
 
 // This file decodes the parts of a GTFS-Realtime FeedMessage that departure
@@ -41,8 +42,11 @@ type tripUpdate struct {
 	// startDate, in feeds that leave tripID out, such as HSL's.
 	startTime string
 	direction int // -1 when absent
-	relation  int
-	stops     []stopTimeUpdate
+	// detour is set on the update that a detoured trip, named by
+	// modified_trip, has beside its ordinary one.
+	detour   bool
+	relation int
+	stops    []stopTimeUpdate
 }
 
 type stopTimeUpdate struct {
@@ -101,11 +105,94 @@ func decodeFeed(b []byte) (feed, error) {
 	if err != nil {
 		return feed{}, fmt.Errorf("decode GTFS-RT feed: %w", err)
 	}
+	f.foldDetours()
 	return f, nil
+}
+
+// foldDetours leaves a detour's update only what the ordinary updates lack.
+// GTFS-RT asks feeds to send both, the ordinary one for apps that do not apply
+// detours to the schedule, as this one does not; but only the detour's lists
+// temporary stops. Without an ordinary update, the detour's stands in for it.
+func (f *feed) foldDetours() {
+	type call struct {
+		stop string
+		time int64
+	}
+	ordinary := map[string][]tripUpdate{}
+	calls := map[call]bool{}
+	for _, tu := range f.trips {
+		if tu.detour {
+			continue
+		}
+		ordinary[tu.tripID] = append(ordinary[tu.tripID], tu)
+		for _, stu := range tu.stops {
+			if t, ok := stu.time(); ok {
+				calls[call{stu.stopID, t}] = true
+			}
+		}
+	}
+	trips := f.trips[:0]
+	for _, tu := range f.trips {
+		if !tu.detour {
+			trips = append(trips, tu)
+			continue
+		}
+		i := slices.IndexFunc(ordinary[tu.tripID], tu.sameRun)
+		if i < 0 {
+			tu.detour = false
+			trips = append(trips, tu)
+			continue
+		}
+		own := ordinary[tu.tripID][i]
+		if own.relation == tripCanceled || own.relation == tripDeleted {
+			continue
+		}
+		listed := map[string]bool{}
+		for _, stu := range own.stops {
+			listed[stu.stopID] = true
+		}
+		adds := false
+		for k := range tu.stops {
+			stu := &tu.stops[k]
+			t, ok := stu.time()
+			// Halifax gives some detours the stops of the vehicle's next
+			// trip, so calls holds those of every trip.
+			if !ok || listed[stu.stopID] || calls[call{stu.stopID, t}] {
+				// Skipped, not removed, so that the last stop stays last.
+				stu.relation = stopSkipped
+				continue
+			}
+			adds = true
+		}
+		if adds {
+			trips = append(trips, tu)
+		}
+	}
+	f.trips = trips
+}
+
+// sameRun reports whether tu and o can be the same run of one trip: on one
+// day and, for a frequency trip, with one start.
+func (tu tripUpdate) sameRun(o tripUpdate) bool {
+	if tu.startDate != "" && o.startDate != "" && tu.startDate != o.startDate {
+		return false
+	}
+	a, okA := parseClock(tu.startTime)
+	b, okB := parseClock(o.startTime)
+	return !okA || !okB || a == b
+}
+
+// time is the predicted departure, or arrival where that is all there is.
+func (s stopTimeUpdate) time() (int64, bool) {
+	if s.departure.hasTime {
+		return s.departure.time, true
+	}
+	return s.arrival.time, s.arrival.hasTime
 }
 
 func decodeTripUpdate(b []byte) (tripUpdate, error) {
 	tu := tripUpdate{direction: -1}
+	var modified tripUpdate
 	err := fields(b, func(num, wt int, _ uint64, data []byte) error {
 		if wt != wireBytes {
 			return nil
@@ -126,6 +213,10 @@ func decodeTripUpdate(b []byte) (tripUpdate, error) {
 					tu.relation = int(v)
 				case num == 5 && wt == wireBytes:
 					tu.routeID = string(data)
+				case num == 7 && wt == wireBytes:
+					var err error
+					modified, err = decodeModifiedTrip(data)
+					return err
 				}
 				return nil
 			})
@@ -135,6 +226,34 @@ func decodeTripUpdate(b []byte) (tripUpdate, error) {
 				return err
 			}
 			tu.stops = append(tu.stops, stu)
+		}
+		return nil
+	})
+	if tu.tripID == "" && modified.tripID != "" {
+		tu.tripID, tu.startTime, tu.startDate, tu.detour = modified.tripID, modified.startTime, modified.startDate, true
+		for i := range tu.stops {
+			// Stops are numbered anew along the detour, so the numbers do
+			// not find them in the schedule.
+			tu.stops[i].hasSeq = false
+		}
+	}
+	return tu, err
+}
+
+// decodeModifiedTrip reads the trip that a ModifiedTripSelector names.
+func decodeModifiedTrip(b []byte) (tripUpdate, error) {
+	var tu tripUpdate
+	err := fields(b, func(num, wt int, _ uint64, data []byte) error {
+		if wt != wireBytes {
+			return nil
+		}
+		switch num {
+		case 2: // affected_trip_id
+			tu.tripID = string(data)
+		case 3:
+			tu.startTime = string(data)
+		case 4:
+			tu.startDate = string(data)
 		}
 		return nil
 	})

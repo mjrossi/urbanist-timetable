@@ -235,7 +235,7 @@ func printRows(w io.Writer, b config.Board, rows []transit.Row, now, next time.T
 		case v.Overflows:
 			mark, scrolls = " ~", true
 		}
-		fmt.Fprintf(w, "#   %-8s %-24s %s%s\n", v.Row.Line.ShortName, v.Name, strings.Join(mins, " "), mark)
+		fmt.Fprintf(w, "#   %s %s %s%s\n", termout.Pad(v.Row.Line.ShortName, 8), termout.Pad(v.Name, 24), strings.Join(mins, " "), mark)
 	}
 	fmt.Fprintln(w, "#   (* = schedule only)")
 	if scrolls {

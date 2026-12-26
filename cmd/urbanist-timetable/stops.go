@@ -80,7 +80,7 @@ func writeStops(ctx context.Context, c *cli.Command, source, search string, p tr
 		return termout.StopsJSON(w, stops)
 	}
 	if len(stops) == 0 {
-		fmt.Fprintln(w, "no stops found; check the spelling, or try fewer words, or only the start of one")
+		fmt.Fprintln(w, noMatches("no stops found", suggestStops(ctx, p, search), "check the spelling, or try fewer words, or only the start of one"))
 		return nil
 	}
 	termout.Stops(w, stops, false, sharedNameLines(ctx, p, stops))

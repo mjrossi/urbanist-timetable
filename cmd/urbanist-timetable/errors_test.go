@@ -47,24 +47,6 @@ func TestPrintErrorPutsJoinedErrorsOnTheirOwnLines(t *testing.T) {
 	}
 }
 
-func TestClosest(t *testing.T) {
-	names := []string{"departures", "stops", "systems", "config", "clock"}
-	tests := map[string]string{
-		"departuers": "departures",
-		"sytems":     "systems",
-		"Clock":      "clock",
-		"weather":    "",
-		"depart":     "departures",
-		"st":         "",
-		"":           "",
-	}
-	for in, want := range tests {
-		if got := closest(in, names); got != want {
-			t.Errorf("closest(%q) = %q, want %q", in, got, want)
-		}
-	}
-}
-
 // TestMistakesGetAHint runs commands with common mistakes and checks the
 // error and the hint printed with it.
 func TestMistakesGetAHint(t *testing.T) {

@@ -84,6 +84,17 @@ type Line struct {
 	Mode  Mode
 }
 
+// GroupKey is the same for the lines that riders see as one: those with one
+// name, mode and color, and without a name, one ID. An agency can give each
+// variant of a line a route ID of its own. It is a key, not a line to show,
+// and a field added to Line becomes part of it.
+func (l Line) GroupKey() Line {
+	if l.ShortName != "" {
+		l.ID = ""
+	}
+	return l
+}
+
 // CompareLines orders lines for listing: numbered ones first, in numeric
 // order so 2 comes before 10, then named ones, then by ID.
 func CompareLines(a, b Line) int {

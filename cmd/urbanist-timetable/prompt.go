@@ -126,7 +126,7 @@ func (p prompter) askSystem(ctx context.Context) (directory.System, directory.Bl
 			fmt.Fprintf(p.out, "warning: %s\n", oneLine(problem))
 		}
 		if err != nil || len(res.Systems) == 0 {
-			fmt.Fprintln(p.out, "No systems found; try the city or region, or the country for national railways.")
+			fmt.Fprintln(p.out, noMatches("No systems found", res.Suggestion, "try the city or region, or the country for national railways."))
 			res.Systems = nil
 		} else {
 			termout.Table(p.out, systemRows(res.Systems, true))
@@ -231,7 +231,7 @@ func (p prompter) askStop(ctx context.Context, prov transit.Provider, orKeep str
 			continue
 		}
 		if len(stops) == 0 {
-			fmt.Fprintln(p.out, "No stops found; check the spelling, or try fewer words.")
+			fmt.Fprintln(p.out, noMatches("No stops found", suggestStops(ctx, prov, search), "check the spelling, or try fewer words."))
 			continue
 		}
 		rankStops(stops, search)

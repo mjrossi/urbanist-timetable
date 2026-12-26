@@ -24,6 +24,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/mjrossi/urbanist-timetable/internal/fold"
+	"github.com/mjrossi/urbanist-timetable/internal/suggest"
 	"github.com/mjrossi/urbanist-timetable/internal/tomlout"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit/catalog"
 )
@@ -215,6 +216,9 @@ type Results struct {
 	// NoTransitland is true when Transitland was not searched for want of
 	// a key.
 	NoTransitland bool
+	// Suggestion is the search that was probably meant, when this one found
+	// nothing but looks mistyped.
+	Suggestion string
 }
 
 // SearchLimit caps the systems Search returns, so a short search does not
@@ -235,6 +239,7 @@ func (d *Directory) Search(ctx context.Context, words string) (Results, error) {
 		return res, err
 	}
 	known := map[string]bool{}
+	var texts []string
 	var found []System
 	for _, s := range cat {
 		for _, id := range slices.Concat(s.MobilityDB, s.TransitlandFeeds) {
@@ -243,7 +248,9 @@ func (d *Directory) Search(ctx context.Context, words string) (Results, error) {
 		if u, ok := s.Options["static_url"].(string); ok {
 			known[u] = true
 		}
-		if matches(strings.Join([]string{s.ID, s.Agency, s.Name, s.City, s.Country}, " "), words) {
+		text := strings.Join([]string{s.ID, s.Agency, s.Name, s.City, s.Country}, " ")
+		texts = append(texts, text)
+		if matches(text, words) {
 			found = append(found, catalogSystem(s))
 		}
 	}
@@ -285,6 +292,12 @@ func (d *Directory) Search(ctx context.Context, words string) (Results, error) {
 	res.Systems = found
 	if len(found) == 0 && len(res.Problems) > 0 {
 		return res, errors.Join(res.Problems...)
+	}
+	if len(found) == 0 {
+		for _, id := range feeds.order {
+			texts = append(texts, feeds.haystacks[id])
+		}
+		res.Suggestion = suggest.Search(words, texts, matches)
 	}
 	return res, nil
 }
