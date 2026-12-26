@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"slices"
 )
 
 // This file decodes the parts of a GTFS-Realtime FeedMessage that departure
@@ -41,8 +42,11 @@ type tripUpdate struct {
 	// startDate, in feeds that leave tripID out, such as HSL's.
 	startTime string
 	direction int // -1 when absent
-	relation  int
-	stops     []stopTimeUpdate
+	// modified is set when only modified_trip named the trip: the update
+	// describes it as a detour changed it.
+	modified bool
+	relation int
+	stops    []stopTimeUpdate
 }
 
 type stopTimeUpdate struct {
@@ -101,11 +105,31 @@ func decodeFeed(b []byte) (feed, error) {
 	if err != nil {
 		return feed{}, fmt.Errorf("decode GTFS-RT feed: %w", err)
 	}
+	f.dropCopies()
 	return f, nil
+}
+
+// dropCopies removes the updates for modified trips that also have an
+// ordinary update, which GTFS-RT asks feeds to send for apps that do not
+// apply detours to the schedule, as this one does not.
+func (f *feed) dropCopies() {
+	ordinary := map[string][]tripUpdate{}
+	for _, tu := range f.trips {
+		if !tu.modified {
+			ordinary[tu.tripID] = append(ordinary[tu.tripID], tu)
+		}
+	}
+	agree := func(a, b string) bool { return a == b || a == "" || b == "" }
+	f.trips = slices.DeleteFunc(f.trips, func(tu tripUpdate) bool {
+		return tu.modified && slices.ContainsFunc(ordinary[tu.tripID], func(o tripUpdate) bool {
+			return agree(o.startDate, tu.startDate) && agree(o.startTime, tu.startTime)
+		})
+	})
 }
 
 func decodeTripUpdate(b []byte) (tripUpdate, error) {
 	tu := tripUpdate{direction: -1}
+	var detour tripUpdate
 	err := fields(b, func(num, wt int, _ uint64, data []byte) error {
 		if wt != wireBytes {
 			return nil
@@ -126,6 +150,10 @@ func decodeTripUpdate(b []byte) (tripUpdate, error) {
 					tu.relation = int(v)
 				case num == 5 && wt == wireBytes:
 					tu.routeID = string(data)
+				case num == 7 && wt == wireBytes:
+					var err error
+					detour, err = decodeModifiedTrip(data)
+					return err
 				}
 				return nil
 			})
@@ -135,6 +163,34 @@ func decodeTripUpdate(b []byte) (tripUpdate, error) {
 				return err
 			}
 			tu.stops = append(tu.stops, stu)
+		}
+		return nil
+	})
+	if tu.tripID == "" && detour.tripID != "" {
+		tu.tripID, tu.startTime, tu.startDate, tu.modified = detour.tripID, detour.startTime, detour.startDate, true
+		for i := range tu.stops {
+			// Stops are numbered anew along the detour, so the numbers do
+			// not find them in the schedule.
+			tu.stops[i].seq, tu.stops[i].hasSeq = 0, false
+		}
+	}
+	return tu, err
+}
+
+// decodeModifiedTrip reads the trip that a ModifiedTripSelector names.
+func decodeModifiedTrip(b []byte) (tripUpdate, error) {
+	var tu tripUpdate
+	err := fields(b, func(num, wt int, _ uint64, data []byte) error {
+		if wt != wireBytes {
+			return nil
+		}
+		switch num {
+		case 2: // affected_trip_id
+			tu.tripID = string(data)
+		case 3:
+			tu.startTime = string(data)
+		case 4:
+			tu.startDate = string(data)
 		}
 		return nil
 	})

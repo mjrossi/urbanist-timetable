@@ -1,6 +1,7 @@
 package gtfsrt
 
 import (
+	"bytes"
 	"encoding/binary"
 	"os"
 	"testing"
@@ -101,6 +102,57 @@ func TestDecodeSkipsDeletedEntities(t *testing.T) {
 	}
 	if len(f.trips) != 1 {
 		t.Errorf("got %d trips, want the one not marked is_deleted", len(f.trips))
+	}
+}
+
+// A trip on a detour can have two updates: one that names it in modified_trip
+// only, and an ordinary one for apps that do not follow detours. Halifax
+// Transit sends both.
+func TestDecodeModifiedTrips(t *testing.T) {
+	update := func(desc ...[]byte) []byte {
+		stop := bytesField(2, varint(1, 9), bytesField(4, []byte("S")))
+		return bytesField(2, bytesField(1, []byte("e")), bytesField(3, bytesField(1, desc...), stop))
+	}
+	plain := func(id, date string) []byte {
+		return update(bytesField(1, []byte(id)), bytesField(3, []byte(date)))
+	}
+	modified := func(id, date string) []byte {
+		return update(bytesField(7, bytesField(1, []byte("detour")), bytesField(2, []byte(id)), bytesField(3, []byte("08:05:00")), bytesField(4, []byte(date))))
+	}
+	type trip struct {
+		ID, Start, Date string
+		HasSeq          bool
+	}
+	ordinary := trip{ID: "t1", Date: "20261226", HasSeq: true}
+	// Its stops are numbered anew along the detour, so the numbers are not
+	// the schedule's.
+	detour := trip{ID: "t1", Start: "08:05:00", Date: "20261226"}
+	tests := map[string]struct {
+		msg  [][]byte
+		want []trip
+	}{
+		"copy after the ordinary update":  {[][]byte{plain("t1", "20261226"), modified("t1", "20261226")}, []trip{ordinary}},
+		"copy before the ordinary update": {[][]byte{modified("t1", "20261226"), plain("t1", "20261226")}, []trip{ordinary}},
+		"no ordinary update":              {[][]byte{modified("t1", "20261226")}, []trip{detour}},
+		"ordinary update on another day": {
+			[][]byte{plain("t1", "20261227"), modified("t1", "20261226")},
+			[]trip{{ID: "t1", Date: "20261227", HasSeq: true}, detour},
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			f, err := decodeFeed(bytes.Join(tt.msg, nil))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []trip
+			for _, tu := range f.trips {
+				got = append(got, trip{tu.tripID, tu.startTime, tu.startDate, tu.stops[0].hasSeq})
+			}
+			if diff := cmp.Diff(tt.want, got); diff != "" {
+				t.Errorf("trips mismatch (-want +got):\n%s", diff)
+			}
+		})
 	}
 }
 
