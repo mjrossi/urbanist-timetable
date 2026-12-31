@@ -76,10 +76,11 @@ func handler(t *testing.T, src string, provs map[string]transit.Provider, openEr
 	a := &app.App{Now: func() time.Time { return now }}
 	saved := app.Saved{Providers: provs}
 	for _, b := range file.Boards() {
+		b.PerRow = 3
 		b.Stops = []config.Stop{b.Stop}
 		fb := app.StopsBoard(b.System, provs[b.System], []string{b.ID}, transit.Filter{}, time.Hour)
 		fb.Name = b.Name
-		saved.Boards = append(saved.Boards, app.SavedBoard{Config: b, Fetch: fb, PerRow: 3})
+		saved.Boards = append(saved.Boards, app.SavedBoard{Config: b, Fetch: fb})
 	}
 	var log bytes.Buffer
 	return httpapi.New(httpapi.Config{App: a, File: file, Saved: saved, OpenErr: openErr, Log: slog.New(slog.NewTextHandler(&log, nil))}), &log

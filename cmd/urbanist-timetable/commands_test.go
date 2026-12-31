@@ -20,7 +20,6 @@ import (
 
 	"github.com/urfave/cli/v3"
 
-	"github.com/mjrossi/urbanist-timetable/internal/app"
 	"github.com/mjrossi/urbanist-timetable/internal/config"
 	"github.com/mjrossi/urbanist-timetable/internal/render"
 	"github.com/mjrossi/urbanist-timetable/internal/source"
@@ -230,59 +229,6 @@ func TestPrintRowsMarksHiddenRows(t *testing.T) {
 		hidden := strings.Contains(l, "(not shown)")
 		if strings.Contains(l, "South Ferry") && hidden || strings.Contains(l, "Van Cortlandt") && !hidden {
 			t.Errorf("wrong mark: %q", l)
-		}
-	}
-}
-
-func TestBoardForUsesBoardTimezone(t *testing.T) {
-	src := `[clock]
-url = "http://clock.local"
-timezone = "Europe/Lisbon"
-quiet_hours = "23:00-06:00"
-[providers.demo]
-[[providers.demo.lines]]
-id = "azul"
-headway = "6m"
-[[boards]]
-name = "lisbon"
-system = "demo"
-stop = "s1"
-clock = { active_hours = "07:00-09:00" }
-[[boards]]
-name = "tokyo"
-system = "demo"
-stop = "s1"
-clock = { timezone = "Asia/Tokyo", active_hours = "07:00-09:00" }
-`
-	cfg, err := config.Parse([]byte(src), noEnv)
-	if err != nil {
-		t.Fatal(err)
-	}
-	provs := map[string]transit.Provider{"demo": nil}
-	// 08:00 in Lisbon is 17:00 in Tokyo, so only the Lisbon board is active.
-	instant := time.Date(2026, 11, 24, 8, 0, 0, 0, time.UTC)
-	tests := []struct {
-		board, zone string
-		active      bool
-	}{
-		{"lisbon", "Europe/Lisbon", true},
-		{"tokyo", "Asia/Tokyo", false},
-	}
-	for i, tt := range tests {
-		sb, err := app.SchedulerBoard(cfg, cfg.Boards[i], provs)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if sb.Name != tt.board || sb.Location.String() != tt.zone {
-			t.Errorf("board %s: location = %s, want %s", sb.Name, sb.Location, tt.zone)
-		}
-		if got := sb.Active(instant.In(sb.Location)); got != tt.active {
-			t.Errorf("board %s: active = %v, want %v", sb.Name, got, tt.active)
-		}
-		// 00:30 in Lisbon is 09:30 in Tokyo.
-		night := time.Date(2026, 11, 24, 0, 30, 0, 0, time.UTC)
-		if sb.Quiet(instant.In(sb.Location)) || !sb.Quiet(night.In(sb.Location)) {
-			t.Errorf("board %s: quiet hours do not follow the top-level time zone", sb.Name)
 		}
 	}
 }

@@ -96,7 +96,7 @@ func (a *api) savedDepartures(r *http.Request) (any, error) {
 	var wg sync.WaitGroup
 	for i, b := range saved {
 		wg.Go(func() {
-			boards[i], errs[i] = a.wait(r.Context(), a.boards, b.Config.Name, b.Fetch, b.PerRow, a.notesFor(b.Config))
+			boards[i], errs[i] = a.wait(r.Context(), a.boards, b.Config.Name, b.Fetch, b.Config.PerRow, a.notesFor(b.Config))
 		})
 	}
 	wg.Wait()

@@ -59,8 +59,6 @@ func SchedulerBoard(cfg *config.Config, b config.Board, provs map[string]transit
 type SavedBoard struct {
 	Config config.Board
 	Fetch  fetch.Board
-	// PerRow caps the departures in a row.
-	PerRow int
 }
 
 // ScheduleOnly is a system that is read without its live times, because Vars
@@ -214,7 +212,7 @@ func savedBoard(b config.Board, sb scheduler.Board) SavedBoard {
 			fb.FallbackBlocks[fallback.Name] = s.Fallback.System
 		}
 	}
-	return SavedBoard{Config: b, Fetch: fb, PerRow: sb.PerRow}
+	return SavedBoard{Config: b, Fetch: fb}
 }
 
 // StopsBoard is what to fetch for stops of source, which p reads, that are not
