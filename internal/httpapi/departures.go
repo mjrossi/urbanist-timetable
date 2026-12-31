@@ -40,6 +40,8 @@ type boardBody struct {
 	ScheduleOnly  []scheduleOnlyBody `json:"schedule_only,omitempty"`
 	Problems      []string           `json:"problems,omitempty"`
 	Error         string             `json:"error,omitempty"`
+	// Loading is set when the board needs longer than a reader should wait.
+	Loading bool `json:"loading,omitempty"`
 }
 
 type rowBody struct {
@@ -94,9 +96,7 @@ func (a *api) savedDepartures(r *http.Request) (any, error) {
 	var wg sync.WaitGroup
 	for i, b := range saved {
 		wg.Go(func() {
-			boards[i], errs[i] = a.boards.get(r.Context(), b.Config.Name, func(ctx context.Context) (fetched, error) {
-				return a.fetch(ctx, b.Fetch, b.PerRow, a.notesFor(b.Config)), nil
-			})
+			boards[i], errs[i] = a.wait(r.Context(), a.boards, b.Config.Name, b.Fetch, b.PerRow, a.notesFor(b.Config))
 		})
 	}
 	wg.Wait()
@@ -122,9 +122,8 @@ func (a *api) stopDepartures(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	b, err := a.departures.get(r.Context(), id+"\x00"+stop, func(ctx context.Context) (fetched, error) {
-		return a.fetch(ctx, app.StopsBoard(id, sys.provider, []string{stop}, transit.Filter{}, config.DefaultWindow), config.DefaultPerRow, sys.notes), nil
-	})
+	board := app.StopsBoard(id, sys.provider, []string{stop}, transit.Filter{}, config.DefaultWindow)
+	b, err := a.wait(r.Context(), a.departures, id+"\x00"+stop, board, config.DefaultPerRow, sys.notes)
 	if err != nil {
 		return nil, err
 	}
@@ -179,23 +178,41 @@ func (a *api) notesFor(b config.Board) []app.ScheduleOnly {
 	return out
 }
 
+// wait fetches b, or says that it is still loading after boardWait. The fetch
+// goes on for the next request.
+func (a *api) wait(ctx context.Context, m *memo[fetched], key string, b fetch.Board, perRow int, notes []app.ScheduleOnly) (fetched, error) {
+	limited, cancel := context.WithTimeout(ctx, boardWait)
+	defer cancel()
+	f, err := m.get(limited, key, func(ctx context.Context) (fetched, error) { return a.fetch(ctx, b, perRow, notes), nil })
+	if err != nil && ctx.Err() == nil {
+		body := emptyBoard(b)
+		body.Loading = true
+		return fetched{body: body}, nil
+	}
+	return f, err
+}
+
+// emptyBoard is b before anything is known, titled with its stops' IDs.
+func emptyBoard(b fetch.Board) boardBody {
+	ids := make([]string, len(b.Stops))
+	for i, s := range b.Stops {
+		ids[i] = s.StopID
+	}
+	return boardBody{Name: b.Name, Title: strings.Join(ids, " / "), WindowMinutes: int(b.Window / time.Minute), Rows: []rowBody{}}
+}
+
 func (a *api) fetch(ctx context.Context, b fetch.Board, perRow int, notes []app.ScheduleOnly) fetched {
 	r := fetch.All(ctx, a.App.Now(), a.Log, []fetch.Board{b})[0]
 	log := a.Log.With(slog.String("board", b.Name))
 	for _, err := range r.Warnings {
 		log.WarnContext(ctx, "board incomplete", slog.Any("err", err))
 	}
-	body := boardBody{Name: b.Name, WindowMinutes: int(b.Window / time.Minute), Rows: []rowBody{}}
+	body := emptyBoard(b)
 	for _, n := range notes {
 		body.ScheduleOnly = append(body.ScheduleOnly, scheduleOnlyBody(n))
 	}
 	if r.Err != nil {
 		log.WarnContext(ctx, "board not loaded", slog.Any("err", r.Err))
-		ids := make([]string, len(b.Stops))
-		for i, s := range b.Stops {
-			ids[i] = s.StopID
-		}
-		body.Title = strings.Join(ids, " / ")
 		body.Error = explain(r.Err, "These departures could not be loaded.")
 		return fetched{body: body}
 	}

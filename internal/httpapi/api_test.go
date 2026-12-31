@@ -6,12 +6,14 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/google/go-cmp/cmp"
@@ -140,6 +142,7 @@ func TestErrorsSayWhatToDo(t *testing.T) {
 		"an unknown stop": {transit.ErrUnknownStop, "The agency does not know this stop."},
 		"missing keys":    {&config.MissingEnvError{Names: []string{"TOWN_KEY"}}, "TOWN_KEY is not set where Urbanist Timetable runs."},
 		"no answer":       {context.DeadlineExceeded, "The agency did not answer in time."},
+		"unreachable":     {&net.OpError{Op: "dial", Err: errors.New("connection refused to header-secret")}, "The agency's server could not be reached."},
 		"refused":         {&transit.Problem{Status: 403, Title: "Forbidden", Instance: "https://rt.example.org/feed"}, "rt.example.org"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -284,4 +287,34 @@ func TestOpenedFromAFile(t *testing.T) {
 			t.Errorf("%s has %d stops, want its own", b.Config.Name, len(b.Config.Stops))
 		}
 	}
+}
+
+// slow answers after a minute, as a first schedule download can.
+type slow struct{}
+
+func (slow) Departures(ctx context.Context, q transit.Query) ([]transit.Departure, error) {
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-time.After(time.Minute):
+		return town{}.Departures(ctx, q)
+	}
+}
+
+func TestSlowBoardDoesNotHoldBackTheOthers(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h, _ := handler(t, src, map[string]transit.Provider{"town": town{}, "down": slow{}}, nil)
+		start := time.Now()
+		_, _, body := get(t, h, "/api/v1/departures")
+		if waited := time.Since(start); waited > 10*time.Second {
+			t.Errorf("waited %v", waited)
+		}
+		if !strings.Contains(body, "Harbor") || !strings.Contains(body, `"name":"work","title":"W","window_minutes":60,"rows":[],"loading":true`) {
+			t.Errorf("body %s", body)
+		}
+		time.Sleep(time.Minute)
+		if _, _, body := get(t, h, "/api/v1/departures"); strings.Contains(body, "loading") {
+			t.Errorf("later: %s", body)
+		}
+	})
 }

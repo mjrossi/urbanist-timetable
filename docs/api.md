@@ -18,7 +18,7 @@ curl http://127.0.0.1:8080/api/v1/departures
 | `/api/v1/systems/ID/departures?stop=` | Departures at any stop |
 | `/healthz` | `ok`, for a container's health check |
 
-`ID` is a verified system, a directory ID such as `mdb-53`, or a `[providers]`
+`ID` is a verified system, a directory ID such as `mdb-2929`, or a `[providers]`
 section. Searches take 2 to 100 characters.
 
 ## Departures
@@ -56,6 +56,8 @@ section. Searches take 2 to 100 characters.
   time, and `canceled` is true for a trip that will not run.
 - A board that could not be loaded has an `error` and no rows; the others still
   answer. `problems` are what may be missing from one that was.
+- A board still `loading` after 8 seconds, as when a schedule is downloaded for
+  the first time, is empty. Ask again in a few seconds.
 - `next` is the first departure past the window, when there is none in it.
   `hidden` counts what the board's filters left out, when that was everything.
 - `schedule_only` lists systems read without live times, and the variables to set.

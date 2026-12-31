@@ -31,9 +31,11 @@ const (
 	// data, while several readers share it.
 	departuresTTL = 15 * time.Second
 	searchTTL     = 10 * time.Minute
-	maxAnswers    = 100
-	maxQuery      = 100
-	maxStops      = 50
+	// boardWait keeps one slow agency from holding back the other boards.
+	boardWait  = 8 * time.Second
+	maxAnswers = 100
+	maxQuery   = 100
+	maxStops   = 50
 )
 
 type api struct {

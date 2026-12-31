@@ -57,6 +57,7 @@ const seeLog = " The log says why."
 // that the log has them.
 func explain(err error, otherwise string) string {
 	var timeout net.Error
+	var dial *net.OpError
 	if vars := app.MissingVars(err); len(vars) > 0 {
 		verb := " is"
 		if len(vars) > 1 {
@@ -72,6 +73,8 @@ func explain(err error, otherwise string) string {
 		return "The agency does not know this stop."
 	case errors.Is(err, context.DeadlineExceeded), errors.As(err, &timeout) && timeout.Timeout():
 		return "The agency did not answer in time."
+	case errors.As(err, &dial) && dial.Op == "dial":
+		return "The agency's server could not be reached."
 	}
 	return otherwise + seeLog
 }
