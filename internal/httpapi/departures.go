@@ -1,0 +1,244 @@
+package httpapi
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"log/slog"
+	"net/http"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/mjrossi/urbanist-timetable/internal/app"
+	"github.com/mjrossi/urbanist-timetable/internal/config"
+	"github.com/mjrossi/urbanist-timetable/internal/fetch"
+	"github.com/mjrossi/urbanist-timetable/internal/termout"
+	"github.com/mjrossi/urbanist-timetable/pkg/transit"
+)
+
+type departuresBody struct {
+	At time.Time `json:"at"`
+	// Configured is false when there are no boards to show yet.
+	Configured bool             `json:"configured"`
+	Error      string           `json:"error,omitempty"`
+	LongWaits  string           `json:"long_waits"`
+	Boards     []boardBody      `json:"boards"`
+	Credits    []transit.Credit `json:"credits"`
+	Notice     string           `json:"notice"`
+}
+
+type boardBody struct {
+	Name          string             `json:"name,omitempty"`
+	Title         string             `json:"title"`
+	Clock         string             `json:"clock,omitempty"`
+	WindowMinutes int                `json:"window_minutes"`
+	Rows          []rowBody          `json:"rows"`
+	Next          string             `json:"next,omitempty"`
+	Hidden        int                `json:"hidden,omitempty"`
+	ScheduleOnly  []scheduleOnlyBody `json:"schedule_only,omitempty"`
+	Problems      []string           `json:"problems,omitempty"`
+	Error         string             `json:"error,omitempty"`
+}
+
+type rowBody struct {
+	Line       lineBody        `json:"line"`
+	Headsign   string          `json:"headsign"`
+	Direction  string          `json:"direction,omitempty"`
+	Departures []departureBody `json:"departures"`
+}
+
+type lineBody struct {
+	Name  string `json:"name"`
+	Color string `json:"color,omitempty"`
+	Mode  string `json:"mode,omitempty"`
+}
+
+type departureBody struct {
+	// At has the offset of the stop's zone, so its clock can be read from it.
+	At       time.Time `json:"at"`
+	Live     bool      `json:"live"`
+	Canceled bool      `json:"canceled,omitempty"`
+}
+
+type scheduleOnlyBody struct {
+	System string   `json:"system"`
+	Vars   []string `json:"vars"`
+}
+
+// fetched is a board to keep for a while. Its clock is added when it is shown.
+type fetched struct {
+	body     boardBody
+	loc      *time.Location
+	showZone bool
+}
+
+func (a *api) savedDepartures(r *http.Request) (any, error) {
+	if a.mistaken() {
+		body := a.body(nil, nil)
+		body.Configured = true
+		body.Error = "The configuration file has a mistake." + seeLog
+		return body, nil
+	}
+	saved := a.Saved.Boards
+	if name := r.URL.Query().Get("board"); name != "" {
+		i := slices.IndexFunc(saved, func(b app.SavedBoard) bool { return b.Config.Name == name })
+		if i < 0 {
+			return nil, newProblem(http.StatusNotFound, "There is no board with this name.")
+		}
+		saved = saved[i : i+1]
+	}
+	boards := make([]fetched, len(saved))
+	errs := make([]error, len(saved))
+	var wg sync.WaitGroup
+	for i, b := range saved {
+		wg.Go(func() {
+			boards[i], errs[i] = a.boards.get(r.Context(), b.Config.Name, func(ctx context.Context) (fetched, error) {
+				return a.fetch(ctx, b.Fetch, b.PerRow, a.notesFor(b.Config)), nil
+			})
+		})
+	}
+	wg.Wait()
+	if err := errors.Join(errs...); err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, b := range saved {
+		names = append(names, systemsOf(b.Config)...)
+	}
+	body := a.body(boards, a.App.Credits(a.File, a.Saved.Providers, names))
+	body.Configured = len(saved) > 0
+	return body, nil
+}
+
+// stopDepartures is for a stop that no board has.
+func (a *api) stopDepartures(r *http.Request) (any, error) {
+	id, stop := r.PathValue("id"), strings.TrimSpace(r.URL.Query().Get("stop"))
+	if err := checkID(stop, "stop"); err != nil {
+		return nil, err
+	}
+	sys, err := a.system(r.Context(), id)
+	if err != nil {
+		return nil, err
+	}
+	b, err := a.departures.get(r.Context(), id+"\x00"+stop, func(ctx context.Context) (fetched, error) {
+		return a.fetch(ctx, app.StopsBoard(id, sys.provider, []string{stop}, transit.Filter{}, config.DefaultWindow), config.DefaultPerRow, sys.notes), nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	body := a.body([]fetched{b}, sys.credits())
+	body.Configured = len(a.Saved.Boards) > 0
+	return body, nil
+}
+
+func (a *api) body(boards []fetched, credits []transit.Credit) departuresBody {
+	now := a.App.Now()
+	body := departuresBody{
+		At: now, LongWaits: string(config.LongWaitsTime), Boards: make([]boardBody, len(boards)),
+		Credits: append([]transit.Credit{}, credits...), Notice: app.Notice,
+	}
+	if w, err := a.File.LongWaits(); err == nil && w != "" {
+		body.LongWaits = string(w)
+	}
+	for i, b := range boards {
+		body.Boards[i] = b.body
+		if b.loc != nil {
+			layout := "15:04"
+			if b.showZone || a.File.ShowTimezone() {
+				layout = "15:04 MST"
+			}
+			body.Boards[i].Clock = now.In(b.loc).Format(layout)
+		}
+	}
+	return body
+}
+
+// systemsOf names the systems that b reads.
+func systemsOf(b config.Board) []string {
+	var out []string
+	for _, s := range b.Stops {
+		out = append(out, s.System)
+		if s.Fallback != nil {
+			out = append(out, s.Fallback.System)
+		}
+	}
+	return out
+}
+
+// notesFor is the systems of b that lack a key.
+func (a *api) notesFor(b config.Board) []app.ScheduleOnly {
+	used := systemsOf(b)
+	var out []app.ScheduleOnly
+	for _, n := range a.Saved.Notes {
+		if slices.Contains(used, n.System) {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+func (a *api) fetch(ctx context.Context, b fetch.Board, perRow int, notes []app.ScheduleOnly) fetched {
+	r := fetch.All(ctx, a.App.Now(), a.Log, []fetch.Board{b})[0]
+	log := a.Log.With(slog.String("board", b.Name))
+	for _, err := range r.Warnings {
+		log.WarnContext(ctx, "board incomplete", slog.Any("err", err))
+	}
+	body := boardBody{Name: b.Name, WindowMinutes: int(b.Window / time.Minute), Rows: []rowBody{}}
+	for _, n := range notes {
+		body.ScheduleOnly = append(body.ScheduleOnly, scheduleOnlyBody(n))
+	}
+	if r.Err != nil {
+		log.WarnContext(ctx, "board not loaded", slog.Any("err", r.Err))
+		ids := make([]string, len(b.Stops))
+		for i, s := range b.Stops {
+			ids[i] = s.StopID
+		}
+		body.Title = strings.Join(ids, " / ")
+		body.Error = explain(r.Err, "These departures could not be loaded.")
+		return fetched{body: body}
+	}
+	body.Title = termout.Clean(strings.TrimPrefix(r.Board.Title, b.Name+": "))
+	loc := r.Board.At.Location()
+	for _, row := range transit.Group(r.Board.Departures, 0, perRow) {
+		body.Rows = append(body.Rows, rowFor(row, loc))
+	}
+	if !r.Board.Next.IsZero() {
+		body.Next = termout.NextText(r.Board.Next, r.Board.At)
+	}
+	if r.Hidden != nil {
+		body.Hidden = r.Hidden.Count
+	}
+	body.Problems = problemsOf(r.Board)
+	return fetched{body: body, loc: loc, showZone: r.Board.ShowZone}
+}
+
+// problemsOf says what b lacks, and why where that is safe to show.
+func problemsOf(b termout.Board) []string {
+	var out []string
+	if len(b.Fallbacks) > 0 {
+		out = append(out, "A stop's own source did not answer, so these are from its fallback.")
+	}
+	why := sentences(b.Problems...)
+	if b.Partial {
+		s := "Some departures may be missing."
+		if len(why) == 0 {
+			s += seeLog
+		}
+		out = append(out, s)
+	}
+	return append(out, why...)
+}
+
+func rowFor(r transit.Row, loc *time.Location) rowBody {
+	out := rowBody{Line: lineFor(r.Line), Headsign: termout.Clean(r.Headsign), Direction: termout.Clean(r.Direction)}
+	for _, d := range r.Departures {
+		out.Departures = append(out.Departures, departureBody{At: d.Time().In(loc), Live: d.Realtime(), Canceled: d.Status == transit.StatusCanceled})
+	}
+	return out
+}
+
+func lineFor(l transit.Line) lineBody {
+	return lineBody{Name: termout.Clean(cmp.Or(l.ShortName, l.ID)), Color: transit.NormalizeColor(l.Color), Mode: string(l.Mode)}
+}

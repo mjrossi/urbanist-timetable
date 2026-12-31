@@ -20,6 +20,9 @@ const Notice = "Urbanist Timetable is not affiliated with or endorsed by these a
 // covers the feeds behind its API too.
 const transitlandTerms = "https://www.transit.land/terms"
 
+// SearchCredit is the credit for search results from Transitland.
+var SearchCredit = transit.Credit{Text: "Some results are from Transitland.", URL: transitlandTerms, Label: "Transitland terms"}
+
 // CatalogCredit is the credit for a verified system's data, shown at now.
 func CatalogCredit(s catalog.System, now time.Time) transit.Credit {
 	return transit.Credit{

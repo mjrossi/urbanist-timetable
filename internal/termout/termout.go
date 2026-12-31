@@ -75,7 +75,7 @@ func Text(w io.Writer, b Board, o Options) error {
 	if len(rows) == 0 {
 		next := ""
 		if !b.Next.IsZero() {
-			next = "; next at " + nextText(b.Next, b.At)
+			next = "; next at " + NextText(b.Next, b.At)
 		}
 		_, err := fmt.Fprintf(w, "%s  %s\nNo departures in the next %s%s\n%s", title, clock, windowText(b.Window), next, footer(b))
 		return err
@@ -198,8 +198,8 @@ func waitText(d transit.Departure, at time.Time, day *time.Time, minutesOnly boo
 	return t.Format("Jan 2 15:04")
 }
 
-// nextText is next's time, with its day unless that is at's.
-func nextText(next, at time.Time) string {
+// NextText is next's time, with its day unless that is at's.
+func NextText(next, at time.Time) string {
 	next = next.In(at.Location())
 	clock := next.Format("15:04")
 	switch date(next).Sub(date(at)) {

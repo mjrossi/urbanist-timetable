@@ -20,7 +20,7 @@ import (
 func (a *App) OpenSource(ctx context.Context, file *config.File, name string) (p transit.Provider, only *ScheduleOnly, err error) {
 	o := a.Opener()
 	p, err = o.Open(ctx, file, name)
-	if vars := missingVars(err); len(vars) > 0 {
+	if vars := MissingVars(err); len(vars) > 0 {
 		settings, written := file.Blocks()[name]
 		if !written {
 			settings = map[string]any{"system": name}
@@ -32,8 +32,8 @@ func (a *App) OpenSource(ctx context.Context, file *config.File, name string) (p
 	return p, nil, err
 }
 
-// missingVars lists the variables that err says are not set.
-func missingVars(err error) []string {
+// MissingVars lists the variables that err says are not set.
+func MissingVars(err error) []string {
 	var keys *source.MissingKeysError
 	var vars *config.MissingEnvError
 	switch {
