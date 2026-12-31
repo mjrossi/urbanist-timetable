@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -77,8 +76,8 @@ func envList(label string, s catalog.System, options []string) string {
 }
 
 func showSystem(ctx context.Context, c *cli.Command, id string) error {
-	dir := newDirectory(c)
-	sys, block, err := resolveSystem(ctx, dir, id)
+	a := newApp(c)
+	sys, block, err := a.ResolveSystem(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -92,7 +91,7 @@ func showSystem(ctx context.Context, c *cli.Command, id string) error {
 		if err != nil {
 			return err
 		}
-		describeListed(w, sys, block, dir.LargeSchedule(ctx, sys))
+		describeListed(w, sys, block, a.Dir.LargeSchedule(ctx, sys))
 		fmt.Fprintf(w, "\n%s", text)
 	}
 	fmt.Fprintf(w, "\n# Find stop IDs: urbanist-timetable stops %s <words...>\n", id)
@@ -141,23 +140,6 @@ func describeListed(w io.Writer, sys directory.System, b directory.Block, largeM
 	if largeMB > 0 {
 		fmt.Fprintf(w, "# The schedule is %d MB, which a small machine such as a NAS may struggle to load.\n", largeMB)
 	}
-}
-
-// resolveSystem finds a system by catalog or directory ID, and suggests one
-// for an ID that is neither.
-func resolveSystem(ctx context.Context, dir *directory.Directory, id string) (directory.System, directory.Block, error) {
-	sys, b, err := dir.Resolve(ctx, id)
-	if errors.Is(err, catalog.ErrUnknownSystem) {
-		err = unknownSystemError(id)
-	}
-	return sys, b, err
-}
-
-func unknownSystemError(id string) error {
-	if to, ok := catalog.Renamed(id); ok {
-		return fmt.Errorf("%w %q: it was renamed %q", catalog.ErrUnknownSystem, id, to)
-	}
-	return fmt.Errorf("%w %q%s", catalog.ErrUnknownSystem, id, didYouMean(id, systemIDs()))
 }
 
 // newDirectory searches with the cache directory and Transitland key the

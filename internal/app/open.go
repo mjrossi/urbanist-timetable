@@ -1,0 +1,144 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"slices"
+
+	"github.com/mjrossi/urbanist-timetable/internal/config"
+	"github.com/mjrossi/urbanist-timetable/internal/directory"
+	"github.com/mjrossi/urbanist-timetable/internal/source"
+	"github.com/mjrossi/urbanist-timetable/internal/suggest"
+	"github.com/mjrossi/urbanist-timetable/pkg/transit"
+	"github.com/mjrossi/urbanist-timetable/pkg/transit/catalog"
+)
+
+// OpenSource opens the block, system or provider type called name. only is set
+// when its keys are missing, and p gives its schedule alone.
+func (a *App) OpenSource(ctx context.Context, file *config.File, name string) (p transit.Provider, only *ScheduleOnly, err error) {
+	o := a.Opener()
+	p, err = o.Open(ctx, file, name)
+	if vars := missingVars(err); len(vars) > 0 {
+		settings, written := file.Blocks()[name]
+		if !written {
+			settings = map[string]any{"system": name}
+		}
+		if p, hasSchedule, _ := o.OpenWithoutKeys(name, settings, vars); hasSchedule {
+			return p, &ScheduleOnly{System: name, Vars: vars}, nil
+		}
+	}
+	return p, nil, err
+}
+
+// missingVars lists the variables that err says are not set.
+func missingVars(err error) []string {
+	var keys *source.MissingKeysError
+	var vars *config.MissingEnvError
+	switch {
+	case errors.As(err, &keys):
+		return keys.Vars
+	case errors.As(err, &vars):
+		return vars.Names
+	}
+	return nil
+}
+
+// OpenNew opens the system of a board to add. When its keys are missing, p is
+// its schedule alone, or nil if that needs a key too.
+func (a *App) OpenNew(ctx context.Context, file *config.File, sys directory.System, b directory.Block) (p transit.Provider, missing []string, err error) {
+	if missing = MissingFor(file, sys, b); len(missing) > 0 {
+		p, err = a.Opener().OpenSchedule(b)
+		return p, missing, err
+	}
+	p, err = a.Opener().OpenSystem(ctx, file, sys, b)
+	return p, nil, err
+}
+
+// OpenNamed is OpenNew for a system as a board in file names it.
+func (a *App) OpenNamed(ctx context.Context, file *config.File, name string) (p transit.Provider, missing []string, err error) {
+	if _, ok := file.Blocks()[name]; ok {
+		p, err = a.Opener().Open(ctx, file, name)
+		return p, nil, err
+	}
+	sys, b, err := a.Dir.Resolve(ctx, name)
+	if err != nil {
+		return nil, nil, err
+	}
+	return a.OpenNew(ctx, file, sys, b)
+}
+
+// MissingFor lists the environment variables a board of sys needs that are
+// not set. A section in the file is taken to bring its own keys.
+func MissingFor(file *config.File, sys directory.System, b directory.Block) []string {
+	if _, ok := file.BlockFor(b.Settings(), sys.Source == directory.SourceGiven); ok {
+		return nil
+	}
+	return unset(sys.Needs)
+}
+
+// UnsetOptional lists the variables b works without that are not set.
+func UnsetOptional(b directory.Block) []string {
+	vars := make([]string, len(b.Optional))
+	for i, o := range b.Optional {
+		vars[i] = o.Var
+	}
+	return unset(vars)
+}
+
+func unset(vars []string) []string {
+	return slices.DeleteFunc(slices.Clone(vars), func(v string) bool { return os.Getenv(v) != "" })
+}
+
+// UnsetIn lists the variables that file reads and the environment lacks.
+func UnsetIn(file *config.File) []string {
+	_, err := file.Config(os.LookupEnv)
+	var missing *config.MissingEnvError
+	if errors.As(err, &missing) {
+		return missing.Names
+	}
+	return nil
+}
+
+// UnknownSystemError is an ID that is no system's. At most one of Renamed, its
+// new ID, and Suggestion, the ID probably meant, is set.
+type UnknownSystemError struct{ ID, Renamed, Suggestion string }
+
+func (e *UnknownSystemError) Error() string {
+	msg := fmt.Sprintf("%v %q", catalog.ErrUnknownSystem, e.ID)
+	switch {
+	case e.Renamed != "":
+		return fmt.Sprintf("%s: it was renamed %q", msg, e.Renamed)
+	case e.Suggestion != "":
+		return fmt.Sprintf("%s; did you mean %q?", msg, e.Suggestion)
+	}
+	return msg
+}
+func (e *UnknownSystemError) Unwrap() error { return catalog.ErrUnknownSystem }
+
+// ResolveSystem finds a system by catalog or directory ID. The error for an ID
+// that is neither is an *UnknownSystemError.
+func (a *App) ResolveSystem(ctx context.Context, id string) (directory.System, directory.Block, error) {
+	sys, b, err := a.Dir.Resolve(ctx, id)
+	if errors.Is(err, catalog.ErrUnknownSystem) {
+		err = unknownSystem(id)
+	}
+	return sys, b, err
+}
+
+func unknownSystem(id string) *UnknownSystemError {
+	e := &UnknownSystemError{ID: id}
+	if to, ok := catalog.Renamed(id); ok {
+		e.Renamed = to
+		return e
+	}
+	// Without the catalog there is only no suggestion.
+	all, _ := catalog.All()
+	ids := make([]string, len(all))
+	for i, s := range all {
+		ids[i] = s.ID
+	}
+	e.Suggestion = suggest.Closest(id, ids)
+	return e
+}

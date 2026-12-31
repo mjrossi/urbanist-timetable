@@ -7,13 +7,13 @@ import (
 	"fmt"
 	"io"
 	"maps"
-	"os"
 	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/urfave/cli/v3"
 
+	"github.com/mjrossi/urbanist-timetable/internal/app"
 	"github.com/mjrossi/urbanist-timetable/internal/config"
 	"github.com/mjrossi/urbanist-timetable/internal/configedit"
 	"github.com/mjrossi/urbanist-timetable/internal/directory"
@@ -59,26 +59,13 @@ func editCommand() *cli.Command {
 			if !canAsk(c) {
 				return newUsageError(c, "edit asks questions, which needs a terminal; without one, change %s itself", path)
 			}
-			dir := newDirectory(c)
+			core := newApp(c)
 			e := editor{prompter: newPrompter(c), path: path, src: src, open: func(ctx context.Context, file *config.File, system string) (transit.Provider, []string, error) {
-				return openNamed(ctx, c, dir, file, system)
+				return core.OpenNamed(ctx, file, system)
 			}}
 			return e.save(ctx, c.Root().Writer, board, c.Bool("stdout"))
 		}),
 	}
-}
-
-// openNamed is openNew for a system as a board in file names it.
-func openNamed(ctx context.Context, c *cli.Command, dir *directory.Directory, file *config.File, name string) (p transit.Provider, missing []string, err error) {
-	if _, ok := file.Blocks()[name]; ok {
-		p, err = newOpener(c, dir).Open(ctx, file, name)
-		return p, nil, err
-	}
-	sys, b, err := dir.Resolve(ctx, name)
-	if err != nil {
-		return nil, nil, err
-	}
-	return openNew(ctx, newOpener(c, dir), file, sys, b)
 }
 
 // editor changes the settings of one file by asking.
@@ -123,23 +110,13 @@ func (e *editor) save(ctx context.Context, w io.Writer, board string, stdout boo
 	}
 	fmt.Fprintf(w, "Saved %s.\n", e.path)
 	file, _ := config.Decode([]byte(old))
-	before := unsetIn(file)
-	unset := slices.DeleteFunc(unsetIn(e.file()), func(v string) bool { return slices.Contains(before, v) })
+	before := app.UnsetIn(file)
+	unset := slices.DeleteFunc(app.UnsetIn(e.file()), func(v string) bool { return slices.Contains(before, v) })
 	if len(unset) > 0 {
 		fmt.Fprintf(w, "Set %s in the environment: without it, commands that use the file fail.\n", strings.Join(unset, " and "))
 	}
 	if e.file().HasClock() {
 		fmt.Fprintln(w, "A running `clock run` reads it when it is restarted.")
-	}
-	return nil
-}
-
-// unsetIn lists the variables that file reads and the environment lacks.
-func unsetIn(file *config.File) []string {
-	_, err := file.Config(os.LookupEnv)
-	var missing *config.MissingEnvError
-	if errors.As(err, &missing) {
-		return missing.Names
 	}
 	return nil
 }

@@ -481,3 +481,10 @@ stop = "x"
 		}
 	}
 }
+
+// An unset shell variable gives an empty name, which must not mean every board.
+func TestDeparturesForAnEmptyName(t *testing.T) {
+	if out, err := runCLI(t, demoConfig, "departures", ""); out != "" || err == nil || !strings.Contains(err.Error(), `no board named ""`) {
+		t.Errorf("output %q, err %v; want no board named that", out, err)
+	}
+}

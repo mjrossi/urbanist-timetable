@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
+	"github.com/mjrossi/urbanist-timetable/internal/app"
 	"github.com/mjrossi/urbanist-timetable/internal/configedit"
 	"github.com/mjrossi/urbanist-timetable/internal/directory"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit"
@@ -264,7 +265,7 @@ func withCatalog(p prompter) prompter {
 	}
 	p.resolve = func(ctx context.Context, id string) (directory.System, directory.Block, error) {
 		if directory.IsID(id) {
-			return directory.System{}, directory.Block{}, unknownSystemError(id)
+			return directory.System{}, directory.Block{}, &app.UnknownSystemError{ID: id}
 		}
 		return (&directory.Directory{}).Resolve(ctx, id)
 	}

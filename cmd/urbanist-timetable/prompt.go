@@ -30,8 +30,8 @@ const maxListed = 20
 // Ctrl-D.
 var errInputEnded = errors.New("config: input ended before the answers were complete")
 
-// prompter asks for the answers at a terminal. open is openNew, find searches for systems and resolve looks one up by
-// ID, so tests can give fakes.
+// prompter asks for the answers at a terminal. open is App.OpenNew, find
+// searches for systems and resolve looks one up by ID, so tests can give fakes.
 type prompter struct {
 	in      *bufio.Reader
 	out     io.Writer

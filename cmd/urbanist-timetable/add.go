@@ -14,13 +14,13 @@ import (
 
 	"github.com/urfave/cli/v3"
 
+	"github.com/mjrossi/urbanist-timetable/internal/app"
 	"github.com/mjrossi/urbanist-timetable/internal/config"
 	"github.com/mjrossi/urbanist-timetable/internal/configedit"
 	"github.com/mjrossi/urbanist-timetable/internal/directory"
 	"github.com/mjrossi/urbanist-timetable/internal/fetch"
 	"github.com/mjrossi/urbanist-timetable/internal/recent"
 	"github.com/mjrossi/urbanist-timetable/internal/render"
-	"github.com/mjrossi/urbanist-timetable/internal/source"
 	"github.com/mjrossi/urbanist-timetable/internal/termout"
 	"github.com/mjrossi/urbanist-timetable/pkg/awtrix"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit"
@@ -94,7 +94,7 @@ func addConfig(ctx context.Context, c *cli.Command) error {
 		return fmt.Errorf("config add: %w", err)
 	}
 
-	missing := missingFor(existing, a.System, a.Block)
+	missing := app.MissingFor(existing, a.System, a.Block)
 	w := c.Root().Writer
 	if c.Bool("stdout") {
 		if _, err := io.WriteString(w, src); err != nil {
@@ -123,7 +123,7 @@ func addConfig(ctx context.Context, c *cli.Command) error {
 		return &notSavedError{path, err}
 	}
 	fmt.Fprintln(w, saved+".")
-	if vars := unsetOptional(a.Block); len(vars) > 0 && added == "" {
+	if vars := app.UnsetOptional(a.Block); len(vars) > 0 && added == "" {
 		fmt.Fprintf(w, "Optional: %s in the environment.\n", strings.Join(vars, " and "))
 	}
 	printTry(w, a.System, missing, try)
@@ -186,9 +186,9 @@ func printKeySource(w io.Writer, sys directory.System) {
 // where stops are searched, and the layout is asked for only when it sets a
 // clock.
 func askAnswers(ctx context.Context, c *cli.Command, existing *config.File) (configedit.Board, error) {
-	dir := newDirectory(c)
+	core := newApp(c)
 	if c.IsSet("system") || c.IsSet("stop") || givesFeeds(c) || !canAsk(c) {
-		return answersFromFlags(ctx, c, dir, existing)
+		return answersFromFlags(ctx, c, core, existing)
 	}
 	given, err := givenAnswers(c, existing.BoardNames())
 	if err != nil {
@@ -198,18 +198,18 @@ func askAnswers(ctx context.Context, c *cli.Command, existing *config.File) (con
 		in:  bufio.NewReader(c.Root().Reader),
 		out: c.Root().ErrWriter,
 		open: func(sys directory.System, b directory.Block) (transit.Provider, []string, error) {
-			return openNew(ctx, newOpener(c, dir), existing, sys, b)
+			return core.OpenNew(ctx, existing, sys, b)
 		},
 		find: func(ctx context.Context, words string) (directory.Results, error) {
-			res, err := dir.Search(ctx, words)
+			res, err := core.Dir.Search(ctx, words)
 			remember(c, recent.AddSystems(cacheDir(c), systemEntries(res.Systems)))
 			return res, err
 		},
 		resolve: func(ctx context.Context, id string) (directory.System, directory.Block, error) {
-			return chooseSystem(ctx, c.Root().ErrWriter, dir, id)
+			return chooseSystem(ctx, c.Root().ErrWriter, core, id)
 		},
 		feeds: func(f directory.Feeds) (directory.System, directory.Block, error) {
-			return chooseFeeds(ctx, c.Root().ErrWriter, dir, f)
+			return chooseFeeds(ctx, c.Root().ErrWriter, core, f)
 		},
 		taken:      existing.BoardNames(),
 		given:      given,
@@ -244,7 +244,7 @@ func givenAnswers(c *cli.Command, taken []string) (configedit.Board, error) {
 	return a, nil
 }
 
-func answersFromFlags(ctx context.Context, c *cli.Command, dir *directory.Directory, existing *config.File) (configedit.Board, error) {
+func answersFromFlags(ctx context.Context, c *cli.Command, core *app.App, existing *config.File) (configedit.Board, error) {
 	taken := existing.BoardNames()
 	id, stops := c.String("system"), given(c, "stop")
 	switch {
@@ -261,9 +261,9 @@ func answersFromFlags(ctx context.Context, c *cli.Command, dir *directory.Direct
 		return configedit.Board{}, err
 	}
 	if givesFeeds(c) {
-		a.System, a.Block, err = chooseFeeds(ctx, c.Root().ErrWriter, dir, feedsFromFlags(c))
+		a.System, a.Block, err = chooseFeeds(ctx, c.Root().ErrWriter, core, feedsFromFlags(c))
 	} else {
-		a.System, a.Block, err = chooseSystem(ctx, c.Root().ErrWriter, dir, id)
+		a.System, a.Block, err = chooseSystem(ctx, c.Root().ErrWriter, core, id)
 	}
 	if err != nil {
 		return configedit.Board{}, err
@@ -274,15 +274,15 @@ func answersFromFlags(ctx context.Context, c *cli.Command, dir *directory.Direct
 	if a.Name == "" {
 		a.Name = configedit.BoardName(a.System.BlockName()+"-"+stops[0], taken)
 	}
-	return a, checkStops(ctx, c, dir, existing, a)
+	return a, checkStops(ctx, c, core, existing, a)
 }
 
 // checkStops fails when the system does not know one of a's stops, and
 // warns about lines that do not leave from them. What cannot be checked,
 // such as without keys or offline, is no reason to refuse the board.
-func checkStops(ctx context.Context, c *cli.Command, dir *directory.Directory, existing *config.File, a configedit.Board) error {
+func checkStops(ctx context.Context, c *cli.Command, core *app.App, existing *config.File, a configedit.Board) error {
 	w := c.Root().ErrWriter
-	p, missing, err := openNew(ctx, newOpener(c, dir), existing, a.System, a.Block)
+	p, missing, err := core.OpenNew(ctx, existing, a.System, a.Block)
 	if err != nil {
 		warn(w, inContext("could not check the stops", err))
 		return ctx.Err()
@@ -319,17 +319,6 @@ func checkStops(ctx context.Context, c *cli.Command, dir *directory.Directory, e
 	return nil
 }
 
-// openNew opens the system of a board to add. When its keys are missing, p is
-// its schedule alone, or nil if that needs a key too.
-func openNew(ctx context.Context, o source.Opener, existing *config.File, sys directory.System, b directory.Block) (p transit.Provider, missing []string, err error) {
-	if missing = missingFor(existing, sys, b); len(missing) > 0 {
-		p, err = o.OpenSchedule(b)
-		return p, missing, err
-	}
-	p, err = o.OpenSystem(ctx, existing, sys, b)
-	return p, nil, err
-}
-
 // noteAbsentLines says that no departure is on the lines in absent, which is
 // no mistake if they do not run at this hour.
 func noteAbsentLines(w io.Writer, absent []string, deps []transit.Departure) {
@@ -357,17 +346,17 @@ func layoutNamed(s string) (render.Layout, bool) {
 
 // chooseSystem finds a system for a new board by its ID, and warns when its
 // schedule is large.
-func chooseSystem(ctx context.Context, w io.Writer, dir *directory.Directory, id string) (directory.System, directory.Block, error) {
-	sys, b, err := resolveSystem(ctx, dir, id)
+func chooseSystem(ctx context.Context, w io.Writer, core *app.App, id string) (directory.System, directory.Block, error) {
+	sys, b, err := core.ResolveSystem(ctx, id)
 	if err != nil {
 		return sys, b, err
 	}
-	warnLarge(ctx, w, dir, sys)
+	warnLarge(ctx, w, core.Dir, sys)
 	return sys, b, nil
 }
 
 // chooseFeeds is chooseSystem for a system given by its feeds.
-func chooseFeeds(ctx context.Context, w io.Writer, dir *directory.Directory, f directory.Feeds) (directory.System, directory.Block, error) {
+func chooseFeeds(ctx context.Context, w io.Writer, core *app.App, f directory.Feeds) (directory.System, directory.Block, error) {
 	sys, b, err := directory.FromFeeds(f)
 	if err != nil {
 		return sys, b, err
@@ -377,7 +366,7 @@ func chooseFeeds(ctx context.Context, w io.Writer, dir *directory.Directory, f d
 			fmt.Fprintf(w, "note: the file keeps what the address gives for %s; if that is a key, write ${NAME} there and set the variable NAME\n", termout.Clean(strings.Join(params, ", ")))
 		}
 	}
-	warnLarge(ctx, w, dir, sys)
+	warnLarge(ctx, w, core.Dir, sys)
 	return sys, b, nil
 }
 
@@ -385,26 +374,4 @@ func warnLarge(ctx context.Context, w io.Writer, dir *directory.Directory, sys d
 	if mb := dir.LargeSchedule(ctx, sys); mb > 0 {
 		fmt.Fprintf(w, "warning: %s's schedule is %d MB, which a small machine such as a NAS may struggle to load\n", sys.ID, mb)
 	}
-}
-
-// missingFor lists the environment variables a board of sys needs that are
-// not set. A section in the file is taken to bring its own keys.
-func missingFor(file *config.File, sys directory.System, b directory.Block) []string {
-	if _, ok := file.BlockFor(b.Settings(), sys.Source == directory.SourceGiven); ok {
-		return nil
-	}
-	return unset(sys.Needs)
-}
-
-// unsetOptional lists the variables b works without that are not set.
-func unsetOptional(b directory.Block) []string {
-	vars := make([]string, len(b.Optional))
-	for i, o := range b.Optional {
-		vars[i] = o.Var
-	}
-	return unset(vars)
-}
-
-func unset(vars []string) []string {
-	return slices.DeleteFunc(slices.Clone(vars), func(v string) bool { return os.Getenv(v) != "" })
 }

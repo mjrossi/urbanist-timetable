@@ -4,21 +4,21 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"time"
 
 	"github.com/urfave/cli/v3"
 
+	"github.com/mjrossi/urbanist-timetable/internal/app"
 	"github.com/mjrossi/urbanist-timetable/internal/config"
-	"github.com/mjrossi/urbanist-timetable/internal/directory"
 	"github.com/mjrossi/urbanist-timetable/internal/source"
 	"github.com/mjrossi/urbanist-timetable/internal/suggest"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit/registry"
 )
 
-// newOpener opens providers with the options the global flags give. dir may
-// be nil when only configured blocks are opened.
-func newOpener(c *cli.Command, dir *directory.Directory) source.Opener {
-	return source.Opener{Dir: dir, Options: providerOptions(c)}
+// newApp is the shared core with the options the global flags give.
+func newApp(c *cli.Command) *app.App {
+	return &app.App{Dir: newDirectory(c), Options: providerOptions(c), Now: func() time.Time { return clock() }}
 }
 
 // openSource opens the block, system or provider type a command names.
@@ -31,17 +31,9 @@ func openSource(ctx context.Context, c *cli.Command, name string) (transit.Provi
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
 	}
-	o := newOpener(c, newDirectory(c))
-	p, err := o.Open(ctx, file, name)
-	if vars := missingVars(err); len(vars) > 0 {
-		settings, written := file.Blocks()[name]
-		if !written {
-			settings = map[string]any{"system": name}
-		}
-		if p, hasSchedule, _ := o.OpenWithoutKeys(name, settings, vars); hasSchedule {
-			noteScheduleOnly(c.Root().ErrWriter, name, vars)
-			return p, nil
-		}
+	p, only, err := newApp(c).OpenSource(ctx, file, name)
+	if only != nil {
+		noteScheduleOnly(c.Root().ErrWriter, *only)
 	}
 	var te *source.TypeError
 	if errors.As(err, &te) {
@@ -52,19 +44,6 @@ func openSource(ctx context.Context, c *cli.Command, name string) (transit.Provi
 		return nil, serr
 	}
 	return p, err
-}
-
-// missingVars lists the variables that err says are not set.
-func missingVars(err error) []string {
-	var keys *source.MissingKeysError
-	var vars *config.MissingEnvError
-	switch {
-	case errors.As(err, &keys):
-		return keys.Vars
-	case errors.As(err, &vars):
-		return vars.Names
-	}
-	return nil
 }
 
 // sourceNames lists what can name a source: the file's provider blocks and
