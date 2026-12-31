@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"log/slog"
+	"maps"
 	"os"
 	"reflect"
 	"slices"
@@ -123,7 +124,6 @@ func (l *Live) Apply(file *config.File, saved app.Saved) error {
 }
 
 func (l *Live) apply(file *config.File, saved app.Saved) error {
-	provs := saved.Providers
 	if !file.HasClock() || len(file.BoardNames()) == 0 {
 		l.stop()
 		return nil
@@ -139,95 +139,110 @@ func (l *Live) apply(file *config.File, saved app.Saved) error {
 	if err != nil {
 		return err
 	}
-	first := l.cfg == nil
-	sameClock := !first && l.clock.ID() == next.ID()
-	sameSettings := !first && l.cfg.Clock == cfg.Clock
-	if !first {
+	if l.cfg != nil {
 		// A section that broke with this change is a mistake in it. One that
 		// already was fails only its own boards.
 		for name, err := range saved.Broken {
-			if l.provs[name] != provs[name] {
+			if l.provs[name] != saved.Providers[name] {
 				return err
 			}
 		}
 	}
-	lasting := make(map[string]transit.Provider, len(provs))
-	for name, p := range provs {
-		lasting[name] = &lastingLoads{p, l}
-	}
+	return l.show(cfg, saved.Providers, next)
+}
 
-	var changed []config.Board
-	var toRun []scheduler.Board
-	kept := map[string]bool{}
-	for _, b := range cfg.Boards {
-		if old := l.boards[b.Name]; old != nil && sameSettings && reflect.DeepEqual(old.cfg, b) && l.sameProviders(b, provs) {
-			kept[b.Name] = true
-			continue
-		}
-		sb, err := app.SchedulerBoard(cfg, b, lasting)
-		if err != nil {
-			return err
-		}
-		changed, toRun = append(changed, b), append(toRun, sb)
+// show makes next the clock, and has it show cfg's boards, read from provs.
+func (l *Live) show(cfg *config.Config, provs map[string]transit.Provider, next clock) error {
+	changed, kept, err := l.compare(cfg, provs)
+	if err != nil {
+		return err
 	}
 	if len(changed) == 0 && len(kept) == len(l.boards) {
 		l.cfg, l.provs = cfg, provs
 		return nil
 	}
 
+	first := l.cfg == nil
+	sameClock := !first && l.clock.ID() == next.ID()
 	old := l.end(kept)
-	gone := map[string]*liveBoard{}
-	for name, b := range old {
-		i := slices.IndexFunc(cfg.Boards, func(n config.Board) bool { return n.Name == name })
-		// Until the first times of another stop are there, the old ones would
-		// stand in for them.
-		if !sameClock || i < 0 || !sameStops(b.cfg, cfg.Boards[i]) || !l.sameProviders(cfg.Boards[i], provs) {
-			gone[name] = b
-		}
-	}
 	if sameClock {
 		l.out.Set(next, outputBoards(cfg))
-		l.withdraw(gone)
+		l.withdraw(l.misleading(old, cfg, provs))
 	} else {
-		l.withdraw(gone)
+		l.withdraw(old)
 		l.out = NewOutput(cfg, next)
 	}
 	l.cfg, l.provs, l.clock = cfg, provs, next
 
-	log := l.opts.Log
-	if first {
-		logStartup(l.ctx, log, l.opts.Version, cfg, next.Host())
-	} else {
-		log.InfoContext(l.ctx, "the configuration changed", slog.Int("boards", len(cfg.Boards)), slog.String("clock", next.Host()))
-		logBoards(l.ctx, log, changed)
-	}
-	logQuotaUses(l.ctx, log, cfg.QuotaUses(provs))
-	for i, sb := range toRun {
-		r := scheduler.NewRunner(sb, l.out, log, nil)
-		if b := old[sb.Name]; b != nil && sameClock {
+	l.logChange(first, changed)
+	for _, c := range changed {
+		r := scheduler.NewRunner(c.run, l.out, l.opts.Log, nil)
+		if b := old[c.cfg.Name]; b != nil && sameClock {
 			r.TakeOver(b.runner)
 		}
-		l.boards[sb.Name] = &liveBoard{changed[i], r, start(l.ctx, func(ctx context.Context) { _ = r.Run(ctx) })}
+		l.boards[c.cfg.Name] = &liveBoard{c.cfg, r, start(l.ctx, func(ctx context.Context) { _ = r.Run(ctx) })}
 	}
 	if l.opts.State != "" {
-		l.cleanup = start(l.ctx, newCleanup(cfg, l.opts.State, next, log).Run)
-	} else if first {
-		log.InfoContext(l.ctx, "no state file; boards removed while this is not running keep their place on the clock")
+		l.cleanup = start(l.ctx, newCleanup(cfg, l.opts.State, next, l.opts.Log).Run)
 	}
 	return nil
 }
 
-// sameProviders reports whether b would read the providers it reads now.
-func (l *Live) sameProviders(b config.Board, provs map[string]transit.Provider) bool {
-	for _, s := range b.Stops {
-		if l.provs[s.System] != provs[s.System] {
-			return false
+// changedBoard is a board to start, and what its runner needs.
+type changedBoard struct {
+	cfg config.Board
+	run scheduler.Board
+}
+
+// compare returns the boards of cfg to start, and the names of those that go on
+// as they are.
+func (l *Live) compare(cfg *config.Config, provs map[string]transit.Provider) (changed []changedBoard, kept map[string]bool, err error) {
+	lasting := make(map[string]transit.Provider, len(provs))
+	for name, p := range provs {
+		lasting[name] = &lastingLoads{p, l}
+	}
+	kept = map[string]bool{}
+	for _, b := range cfg.Boards {
+		if old := l.boards[b.Name]; old != nil && l.cfg.Clock == cfg.Clock && reflect.DeepEqual(old.cfg, b) && app.SameProviders(b, l.provs, provs) {
+			kept[b.Name] = true
+			continue
 		}
-		if fb := s.Fallback; fb != nil && l.provs[fb.System] != provs[fb.System] {
-			return false
+		run, err := app.SchedulerBoard(cfg, b, lasting)
+		if err != nil {
+			return nil, nil, err
+		}
+		changed = append(changed, changedBoard{b, run})
+	}
+	return changed, kept, nil
+}
+
+// misleading returns the boards of old to hide at once: those that left cfg,
+// and those that read another stop now, since until its first times are there,
+// the old ones would stand in for them.
+func (l *Live) misleading(old map[string]*liveBoard, cfg *config.Config, provs map[string]transit.Provider) map[string]*liveBoard {
+	hide := maps.Clone(old)
+	for _, b := range cfg.Boards {
+		if was := old[b.Name]; was != nil && sameStops(was.cfg, b) && app.SameProviders(b, l.provs, provs) {
+			delete(hide, b.Name)
 		}
 	}
-	return true
+	return hide
+}
+
+func (l *Live) logChange(first bool, changed []changedBoard) {
+	log, host := l.opts.Log, l.clock.Host()
+	if first {
+		logStartup(l.ctx, log, l.opts.Version, l.cfg, host)
+		if l.opts.State == "" {
+			log.InfoContext(l.ctx, "no state file; boards removed while this is not running keep their place on the clock")
+		}
+	} else {
+		log.InfoContext(l.ctx, "the configuration changed", slog.Int("boards", len(l.cfg.Boards)), slog.String("clock", host))
+		for _, c := range changed {
+			logBoard(l.ctx, log, c.cfg)
+		}
+	}
+	logQuotaUses(l.ctx, log, l.cfg.QuotaUses(l.provs))
 }
 
 func sameStops(a, b config.Board) bool {

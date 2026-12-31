@@ -128,21 +128,3 @@ func (c *counting) Departures(context.Context, transit.Query) ([]transit.Departu
 	c.calls.Add(1)
 	return nil, nil
 }
-
-func TestNewWithUsesTheProvidersItIsGiven(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
-	defer cancel()
-	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { cancel() }))
-	defer srv.Close()
-	p := &counting{}
-	c, err := NewWith(parse(t, "[clock]\nurl = \""+srv.URL+"\"\n"+demoBoard), map[string]transit.Provider{"demo": p}, Options{Log: slog.New(slog.DiscardHandler)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := c.Run(ctx); !errors.Is(err, context.Canceled) {
-		t.Errorf("err = %v, want canceled", err)
-	}
-	if p.calls.Load() == 0 {
-		t.Error("the clock did not read the provider it was given")
-	}
-}

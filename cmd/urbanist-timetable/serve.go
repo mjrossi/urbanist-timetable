@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"errors"
@@ -11,7 +10,6 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
-	"os"
 	"sync"
 	"time"
 
@@ -73,7 +71,7 @@ func serve(ctx context.Context, c *cli.Command) error {
 	defer cancel()
 	clock := service.NewLive(ctx, service.Options{State: c.String("state"), Version: version, Log: log})
 	f := &follower{app: a, path: path, clock: clock, log: log}
-	b, readErr := os.ReadFile(path)
+	watcher, b, readErr := reload.New(path, reloadEvery)
 	first := f.open(ctx, b, readErr)
 	api := httpapi.New(httpapi.Config{App: a, Log: log, Clock: clock.State}, first)
 
@@ -103,16 +101,12 @@ func serve(ctx context.Context, c *cli.Command) error {
 		clock.Wait()
 	}()
 	wg.Go(func() {
-		started := false
-		reload.Watcher{Path: path, Every: reloadEvery, Changed: func(now []byte, err error) {
-			st := first
-			if started || !bytes.Equal(now, b) || (err == nil) != (readErr == nil) {
-				st = f.open(ctx, now, err)
-				api.Set(st)
-			}
-			started = true
+		f.setClock(ctx, first)
+		watcher.Run(ctx, func(b []byte, err error) {
+			st := f.open(ctx, b, err)
+			api.Set(st)
 			f.setClock(ctx, st)
-		}}.Run(ctx)
+		})
 	})
 	return serveUntilDone(ctx, listener, handler, log)
 }
