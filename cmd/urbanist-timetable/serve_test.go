@@ -15,6 +15,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/urfave/cli/v3"
 )
 
 // syncBuffer is a log that a test reads while the server writes it.
@@ -144,7 +146,7 @@ func TestServeWithAMistakeInTheFile(t *testing.T) {
 }
 
 func TestServeReadsItsEnvironment(t *testing.T) {
-	t.Setenv("TIMETABLE_PUBLIC_URL", "https://timetable.example.org,https://other.example.org")
+	t.Setenv("TIMETABLE_PUBLIC_URL", "https://timetable.example.org, https://other.example.org")
 	t.Setenv("TIMETABLE_WEB_PASSWORD", "test-pass")
 	at, log, _ := startServe(t, webConfig)
 	as := func(host, password string) func(*http.Request) {
@@ -218,6 +220,19 @@ func TestServeOnAPortInUse(t *testing.T) {
 	_, err = runCLI(t, webConfig, "serve", "--listen", l.Addr().String())
 	if err == nil || !strings.Contains(err.Error(), l.Addr().String()) || !strings.Contains(err.Error(), "--listen") {
 		t.Errorf("err = %v", err)
+	}
+}
+
+func TestServeWithAnEmptyListenVariable(t *testing.T) {
+	t.Setenv("TIMETABLE_LISTEN", "")
+	cmd := serveCommand()
+	var got string
+	cmd.Action = func(_ context.Context, c *cli.Command) error {
+		got = listenAddress(c)
+		return nil
+	}
+	if err := cmd.Run(t.Context(), []string{"serve"}); err != nil || got != defaultListen {
+		t.Errorf("listens on %q, err %v; want %q", got, err, defaultListen)
 	}
 }
 

@@ -73,8 +73,10 @@ meant for one household, not the public internet.
 - **Other websites** cannot read it by pointing a name of their own at it (DNS
   rebinding): only IP addresses, `localhost` and the hosts in
   `TIMETABLE_PUBLIC_URL` are answered. Requests from other sites that would change
-  something are refused (`http.CrossOriginProtection`), ready for when some do, and
-  so are their requests to the API, which could spend a quota.
+  something are refused (`http.CrossOriginProtection`), ready for when some do.
+  Their requests to the API, which could spend a quota or start a download, are
+  refused only over HTTPS and on `localhost`: over plain HTTP, as at
+  `http://192.0.2.7:8080`, browsers do not say which site a request comes from.
 - **Feed text** reaches the page only as text, and the content security policy
   allows no inline script or style and nothing from another site.
 - **Answers hold no secrets.** They name variables, never values. An error that is
@@ -84,7 +86,8 @@ meant for one household, not the public internet.
   cannot have it fetch an address of their choosing. A directory ID does fetch the
   address that the directory lists.
 - At most four searched systems stay open, for 15 minutes, and answers are kept
-  briefly, so visitors cannot fill the memory with schedules one by one.
+  briefly. Schedules that are still downloading do not count, so many searches at
+  once can use much memory.
 
 ## Secrets
 

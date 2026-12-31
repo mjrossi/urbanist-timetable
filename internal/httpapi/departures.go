@@ -21,12 +21,12 @@ import (
 type departuresBody struct {
 	At time.Time `json:"at"`
 	// Configured is false when there are no boards to show yet.
-	Configured bool             `json:"configured"`
-	Error      string           `json:"error,omitempty"`
-	LongWaits  string           `json:"long_waits"`
-	Boards     []boardBody      `json:"boards"`
-	Credits    []transit.Credit `json:"credits"`
-	Notice     string           `json:"notice"`
+	Configured bool         `json:"configured"`
+	Error      string       `json:"error,omitempty"`
+	LongWaits  string       `json:"long_waits"`
+	Boards     []boardBody  `json:"boards"`
+	Credits    []app.Credit `json:"credits"`
+	Notice     string       `json:"notice"`
 }
 
 type boardBody struct {
@@ -105,7 +105,7 @@ func (a *api) savedDepartures(r *http.Request) (any, error) {
 	}
 	var names []string
 	for _, b := range saved {
-		names = append(names, systemsOf(b.Config)...)
+		names = append(names, b.Config.Systems()...)
 	}
 	body := a.body(boards, a.App.Credits(a.File, a.Saved.Providers, names))
 	body.Configured = len(saved) > 0
@@ -132,11 +132,11 @@ func (a *api) stopDepartures(r *http.Request) (any, error) {
 	return body, nil
 }
 
-func (a *api) body(boards []fetched, credits []transit.Credit) departuresBody {
+func (a *api) body(boards []fetched, credits []app.Credit) departuresBody {
 	now := a.App.Now()
 	body := departuresBody{
 		At: now, LongWaits: string(config.LongWaitsTime), Boards: make([]boardBody, len(boards)),
-		Credits: append([]transit.Credit{}, credits...), Notice: app.Notice,
+		Credits: append([]app.Credit{}, credits...), Notice: app.Notice,
 	}
 	if w, err := a.File.LongWaits(); err == nil && w != "" {
 		body.LongWaits = string(w)
@@ -154,21 +154,9 @@ func (a *api) body(boards []fetched, credits []transit.Credit) departuresBody {
 	return body
 }
 
-// systemsOf names the systems that b reads.
-func systemsOf(b config.Board) []string {
-	var out []string
-	for _, s := range b.Stops {
-		out = append(out, s.System)
-		if s.Fallback != nil {
-			out = append(out, s.Fallback.System)
-		}
-	}
-	return out
-}
-
 // notesFor is the systems of b that lack a key.
 func (a *api) notesFor(b config.Board) []app.ScheduleOnly {
-	used := systemsOf(b)
+	used := b.Systems()
 	var out []app.ScheduleOnly
 	for _, n := range a.Saved.Notes {
 		if slices.Contains(used, n.System) {

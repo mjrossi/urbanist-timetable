@@ -127,17 +127,19 @@ func (o Opener) OpenWithoutKeys(name string, settings map[string]any, vars []str
 	if p, err = o.openSchedule(typ, settings); p != nil || err != nil {
 		return p, p != nil, err
 	}
-	return withoutKeys{missing}, false, nil
+	return Failing(missing), false, nil
 }
 
-// withoutKeys stands in for a provider whose keys are not set.
-type withoutKeys struct{ err error }
+// Failing stands in for a provider that cannot be opened, and always gives err.
+func Failing(err error) transit.Provider { return &failing{err} }
 
-func (p withoutKeys) Departures(context.Context, transit.Query) ([]transit.Departure, error) {
+type failing struct{ err error }
+
+func (p *failing) Departures(context.Context, transit.Query) ([]transit.Departure, error) {
 	return nil, p.err
 }
 
-func (p withoutKeys) SearchStops(context.Context, string) ([]transit.Stop, error) { return nil, p.err }
+func (p *failing) SearchStops(context.Context, string) ([]transit.Stop, error) { return nil, p.err }
 
 // OpenBlocks builds every provider block once, so boards that share a
 // provider share its caches and connections.

@@ -39,6 +39,7 @@ func (p town) Departures(_ context.Context, q transit.Query) ([]transit.Departur
 	return []transit.Departure{
 		{StopID: q.StopID, Line: line, Headsign: "<b>Harbor</b>", Scheduled: q.Now.Add(3 * time.Minute), Predicted: &live, Status: transit.StatusScheduled},
 		{StopID: q.StopID, Line: line, Headsign: "<b>Harbor</b>", Scheduled: q.Now.Add(9 * time.Minute), Status: transit.StatusScheduled},
+		{StopID: q.StopID, Line: line, Headsign: "<b>Harbor</b>", Scheduled: q.Now.Add(15 * time.Minute), Status: transit.StatusCanceled},
 	}, nil
 }
 
@@ -61,6 +62,7 @@ static_url = "https://example.org/d.zip"
 name = "home"
 system = "town"
 stop = "S"
+keep_canceled = true
 [[boards]]
 name = "work"
 system = "down"
@@ -78,7 +80,7 @@ func handler(t *testing.T, src string, provs map[string]transit.Provider, openEr
 	for _, b := range file.Boards() {
 		b.PerRow = 3
 		b.Stops = []config.Stop{b.Stop}
-		fb := app.StopsBoard(b.System, provs[b.System], []string{b.ID}, transit.Filter{}, time.Hour)
+		fb := app.StopsBoard(b.System, provs[b.System], []string{b.ID}, b.Filter(), time.Hour)
 		fb.Name = b.Name
 		saved.Boards = append(saved.Boards, app.SavedBoard{Config: b, Fetch: fb})
 	}
@@ -113,7 +115,8 @@ func TestDepartures(t *testing.T) {
 		"boards": [
 			{"name": "home", "title": "S", "clock": "11:45 UTC", "window_minutes": 60, "rows": [
 				{"line": {"name": "1", "color": "#D82233", "mode": "metro"}, "headsign": "<b>Harbor</b>", "departures": [
-					{"at": "2026-12-31T11:49:00Z", "live": true}, {"at": "2026-12-31T11:54:00Z", "live": false}]}]},
+					{"at": "2026-12-31T11:49:00Z", "live": true}, {"at": "2026-12-31T11:54:00Z", "live": false},
+					{"at": "2026-12-31T12:00:00Z", "live": false, "canceled": true}]}]},
 			{"name": "work", "title": "W", "window_minutes": 60, "rows": [], "error": "These departures could not be loaded. The log says why."}],
 		"credits": [
 			{"text": "Data from town. License not stated: ask the agency before reusing it."},
@@ -279,7 +282,7 @@ func TestOpenedFromAFile(t *testing.T) {
 	if _, _, body := get(t, h, "/api/v1/systems/demo/departures?stop=s1"); !strings.Contains(body, "azul") {
 		t.Errorf("body %s", body)
 	}
-	var body struct{ Credits []transit.Credit }
+	var body struct{ Credits []app.Credit }
 	if _, _, b := get(t, h, "/api/v1/systems/town"); json.Unmarshal([]byte(b), &body) != nil || len(body.Credits) != 1 {
 		t.Errorf("credits %v", body.Credits)
 	}
