@@ -37,6 +37,8 @@ type Board struct {
 	Lines  []string
 	// Layout is empty for the default.
 	Layout render.Layout
+	// OffClock keeps the board off the clock.
+	OffClock bool
 }
 
 // Header starts a new file.
@@ -52,6 +54,10 @@ const Header = "# Written by `urbanist-timetable config add`.\n" +
 // ErrOldFormat reports a file in the format of v0.11 and earlier, which only
 // Tidy changes.
 var ErrOldFormat = errors.New("the file is written for v0.11 or earlier")
+
+// ErrOneLine reports a file whose boards or stops are in one list, which only a
+// person can change.
+var ErrOneLine = errors.New("the file has its boards or stops on one line")
 
 // Append returns the file old with b at its end. A system that is not
 // verified also gets a [providers] section when old has none for it. added
@@ -157,7 +163,7 @@ func RemoveBoard(src, name string, sections bool) (out string, unused []string, 
 		return "", nil, fmt.Errorf("removing the board would make an invalid file: %w", err)
 	}
 	if len(got.Boards()) != len(want.Boards()) {
-		return "", nil, errors.New("the file has its boards on one line: write them as [[boards]] first")
+		return "", nil, fmt.Errorf("%w: write them as [[boards]] first", ErrOneLine)
 	}
 	if err := SameMeaning(want, got); err != nil {
 		return "", nil, fmt.Errorf("the file without the board would not be right: %w", err)
@@ -223,9 +229,16 @@ func systemSection(sys directory.System, block directory.Block, name string) (st
 func BoardTOML(a Board, system string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "[[boards]]\nname = %s\nsystem = %s\n", tomlout.String(a.Name), tomlout.String(system))
-	clock := ""
+	var settings []string
+	if a.OffClock {
+		settings = append(settings, "show = false")
+	}
 	if a.Layout != "" {
-		clock = fmt.Sprintf("clock = { layout = %s }\n", tomlout.String(string(a.Layout)))
+		settings = append(settings, "layout = "+tomlout.String(string(a.Layout)))
+	}
+	clock := ""
+	if len(settings) > 0 {
+		clock = "clock = { " + strings.Join(settings, ", ") + " }\n"
 	}
 	if len(a.Stops) == 1 {
 		writeStop(&b, a.Stops[0], a.Lines)

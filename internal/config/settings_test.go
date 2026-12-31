@@ -331,3 +331,94 @@ func settingNamed(t *testing.T, key string) config.Setting {
 	}
 	return config.Settings()[i]
 }
+
+func TestSettingEncode(t *testing.T) {
+	for _, tt := range []struct {
+		key  string
+		v    any
+		want string
+	}{
+		{"clock.empty_text", ` say "hi" # 1 `, `"say \"hi\" # 1"`},
+		{"clock.empty_text", `"quoted"`, `"\"quoted\""`},
+		{"clock.empty_text", "", ""},
+		{"clock.empty_text", nil, ""},
+		{"clock.empty_text", "${HOME}", `"${HOME}"`},
+		{"clock.layout", "rows", `"rows"`},
+		{"clock.show", false, "false"},
+		{"clock.show", true, ""},
+		{"keep_canceled", true, "true"},
+		{"per_row", float64(4), "4"},
+		{"window", "45m", `"45m"`},
+		{"lines", []any{"1", "a, \"b\"", " "}, `["1", "a, \"b\""]`},
+		{"lines", []any{}, ""},
+		{"clock.labels", map[string]any{"A = B": "x, y"}, `{ "A = B" = "x, y" }`},
+		{"clock.labels", map[string]any{}, ""},
+	} {
+		s := settingNamed(t, tt.key)
+		got, err := s.Encode(tt.v)
+		if err != nil || got != tt.want {
+			t.Errorf("%s: %v = %s, %v; want %s", tt.key, tt.v, got, err, tt.want)
+		}
+		if got != "" {
+			if err := s.Check(got); err != nil {
+				t.Errorf("%s = %s: %v", tt.key, got, err)
+			}
+		}
+	}
+	for _, tt := range []struct {
+		key string
+		v   any
+	}{
+		{"clock.empty_text", 4.0},
+		{"clock.empty_text", "a\nb"},
+		{"clock.empty_text", strings.Repeat("a", 1001)},
+		{"clock.layout", "columns"},
+		{"clock.show", "false"},
+		{"per_row", 1.5},
+		{"per_row", "3"},
+		{"per_row", 1e30},
+		{"window", "90"},
+		{"lines", "1"},
+		{"lines", []any{1.0}},
+		{"lines", []any{"a\x1b[1m"}},
+		{"clock.labels", map[string]any{"A": 1.0}},
+		{"clock.labels", map[string]any{"": "x"}},
+		{"clock.labels", map[string]any{"A": ""}},
+	} {
+		if got, err := settingNamed(t, tt.key).Encode(tt.v); err == nil {
+			t.Errorf("%s: %#v = %s, want an error", tt.key, tt.v, got)
+		}
+	}
+}
+
+func TestSettingCheck(t *testing.T) {
+	for _, tt := range []struct{ key, value, want string }{
+		{"clock.active_hours", `"25:00-1"`, "25:00-1"},
+		{"clock.quiet_hours", `"11pm-6am"`, "11pm-6am"},
+		{"clock.timezone", `"Mars/Base"`, "unknown time zone Mars/Base"},
+		{"clock.poll_interval", `"5s"`, "must be at least 15s"},
+		{"per_row", "-1", "must not be negative"},
+		{"window", `"-5m"`, "must not be negative"},
+	} {
+		err := settingNamed(t, tt.key).Check(tt.value)
+		if err == nil || !strings.Contains(err.Error(), tt.want) || strings.Contains(err.Error(), "boards[") || strings.Contains(err.Error(), "config:") {
+			t.Errorf("%s = %s: %v; want %q alone", tt.key, tt.value, err, tt.want)
+		}
+	}
+	// These are only right or wrong beside other settings.
+	for key, value := range map[string]string{"clock.group": `"train"`, "clock.lifetime": `"20s"`, "clock.poll_interval": `"5m"`} {
+		if err := settingNamed(t, key).Check(value); err != nil {
+			t.Errorf("%s = %s: %v", key, value, err)
+		}
+	}
+}
+
+func TestPlain(t *testing.T) {
+	for in, want := range map[string]any{
+		`"a"`: "a", "3": int64(3), "true": true, `["1", "2"]`: []any{"1", "2"}, `{ "A b" = "c" }`: map[string]any{"A b": "c"}, "": nil,
+	} {
+		if got := config.Plain(in); !reflect.DeepEqual(got, want) {
+			t.Errorf("Plain(%s) = %#v, want %#v", in, got, want)
+		}
+	}
+}

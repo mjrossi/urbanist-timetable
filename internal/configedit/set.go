@@ -151,7 +151,7 @@ func (c Change) find(src string) (place, error) {
 		}
 	}
 	if len(p.parts) == 0 || len(p.parts[0].rel) > 0 {
-		return place{}, errors.New("the file has its boards or stops on one line: write them as [[boards]] and [[boards.stops]] first")
+		return place{}, fmt.Errorf("%w: write them as [[boards]] and [[boards.stops]] first", ErrOneLine)
 	}
 	return p, nil
 }
