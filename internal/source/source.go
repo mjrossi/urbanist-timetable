@@ -137,6 +137,8 @@ func (p withoutKeys) Departures(context.Context, transit.Query) ([]transit.Depar
 	return nil, p.err
 }
 
+func (p withoutKeys) SearchStops(context.Context, string) ([]transit.Stop, error) { return nil, p.err }
+
 // OpenBlocks builds every provider block once, so boards that share a
 // provider share its caches and connections.
 func (o Opener) OpenBlocks(blocks map[string]map[string]any) (map[string]transit.Provider, error) {

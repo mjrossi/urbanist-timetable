@@ -58,6 +58,7 @@ export function badge(line) {
 }
 
 const minute = 60_000;
+const refreshEvery = 30_000;
 
 // A time such as 2027-01-04T11:49:10-05:00 reads as the stop's own clock.
 const clockOf = (at) => at.slice(11, 16);
@@ -105,8 +106,9 @@ function row(r, twoWay, columns, now, longWaits) {
 
 const list = (words) => words.join(' and ');
 
-// board draws b as it is at now, the server's time in milliseconds.
-export function board(b, now, longWaits) {
+// board draws b as it is at now, the server's time in milliseconds, from an
+// answer that is age old.
+export function board(b, now, longWaits, age) {
   const heading = el('h2', '', b.title);
   const where = [b.name, b.clock?.includes(' ') ? b.clock : ''].filter(Boolean).join(', ');
   const out = el('section', 'board', el('header', '', heading, el('div', 'where', where)));
@@ -123,6 +125,8 @@ export function board(b, now, longWaits) {
     const columns = Math.max(...rows.map((r) => r.departures.length));
     for (const r of rows) ul.append(row(r, rows.filter((o) => key(o) === key(r)).length > 1, columns, now, longWaits));
     out.append(ul);
+  } else if (b.rows.length || age > refreshEvery * 3) {
+    say('These times have passed. Waiting for new ones.');
   } else {
     say(`No departures in the next ${b.window_minutes} minutes.${b.next ? ` Next at ${b.next}.` : ''}`);
     if (b.hidden) say(`This board's lines, directions or destinations leave out ${b.hidden} others.`);
@@ -157,7 +161,6 @@ export function credits(list, notice) {
   return out;
 }
 
-const refreshEvery = 30_000;
 const loadingEvery = 5_000;
 
 // follow keeps the boards at path up to date while the page is visible, and
@@ -174,7 +177,7 @@ export function follow(path, { after, empty }) {
     const age = Date.now() - got;
     if (data) {
       const now = Date.parse(data.at) + age;
-      const boards = data.boards.map((b) => board(b, now, data.long_waits));
+      const boards = data.boards.map((b) => board(b, now, data.long_waits, age));
       if (data.error) boards.push(el('p', 'notice', data.error));
       show($('boards'), boards.length ? boards : empty(data));
       show($('after'), [...(boards.length && !data.error ? [legend()] : []), ...after(data), credits(data.credits, data.notice)]);

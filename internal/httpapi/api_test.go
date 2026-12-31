@@ -318,3 +318,36 @@ func TestSlowBoardDoesNotHoldBackTheOthers(t *testing.T) {
 		}
 	})
 }
+
+func TestStopSearchSaysWhyASavedSystemIsClosed(t *testing.T) {
+	file, err := config.Decode([]byte(`
+[providers.keyed]
+type = "transitland"
+feed = "f-x"
+api_key = "${TT_UNSET_KEY}"
+[providers.broken]
+static_url = "ftp://example.org/header-secret.zip"
+[[boards]]
+name = "a"
+system = "keyed"
+stop = "1"
+[[boards]]
+name = "b"
+system = "broken"
+stop = "1"
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &app.App{Now: func() time.Time { return now }}
+	saved, err := a.OpenSaved(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := httpapi.New(httpapi.Config{App: a, File: file, Saved: saved, Log: slog.New(slog.DiscardHandler)})
+	for id, want := range map[string]string{"keyed": "TT_UNSET_KEY is not set", "broken": "The log says why"} {
+		if code, _, body := get(t, h, "/api/v1/systems/"+id+"/stops?q=central"); code == http.StatusOK || !strings.Contains(body, want) || strings.Contains(body, "secret") {
+			t.Errorf("%s: %d %s, want %q", id, code, body, want)
+		}
+	}
+}

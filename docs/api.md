@@ -65,7 +65,7 @@ section. Searches take 2 to 100 characters.
 - Show `credits` and `notice` beside the departures. See [data.md](./data.md).
 
 Departures are kept for 15 seconds and searches for 10 minutes, so more readers
-do not mean more requests to the agencies.
+mean few more requests to the agencies.
 
 ## Errors
 

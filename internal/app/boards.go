@@ -188,6 +188,8 @@ func (b broken) Departures(context.Context, transit.Query) ([]transit.Departure,
 	return nil, b.err
 }
 
+func (b broken) SearchStops(context.Context, string) ([]transit.Stop, error) { return nil, b.err }
+
 // blocksFor is the provider blocks that boards read, so a query does not
 // build the others.
 func blocksFor(cfg *config.Config, boards []config.Board) map[string]map[string]any {

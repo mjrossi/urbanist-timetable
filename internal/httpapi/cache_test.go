@@ -119,3 +119,38 @@ func TestPool(t *testing.T) {
 		}
 	})
 }
+
+// Cutting a schedule download short fails it for the clock too, and the
+// provider waits before it tries again. It allows itself 10 minutes.
+func TestMemoWaitsForTheLongestDownload(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m := newMemo[int](time.Second, 1)
+		v, err := m.get(t.Context(), "a", func(ctx context.Context) (int, error) {
+			select {
+			case <-ctx.Done():
+				return 0, ctx.Err()
+			case <-time.After(10 * time.Minute):
+				return 7, nil
+			}
+		})
+		if v != 7 || err != nil {
+			t.Errorf("got %d, %v", v, err)
+		}
+	})
+}
+
+// The monotonic clock stops while a laptop sleeps, so an answer's age must be
+// told by the wall clock.
+func TestMemoTellsAgeByTheWallClock(t *testing.T) {
+	m := newMemo[int](time.Hour, 1)
+	calls := 0
+	load := func(context.Context) (int, error) { calls++; return calls, nil }
+	_, _ = m.get(t.Context(), "a", load)
+	if when := m.entries["a"].when; when != when.Round(0) {
+		t.Errorf("%v holds a monotonic reading", when)
+	}
+	m.entries["a"].when = time.Now().Round(0).Add(time.Minute)
+	if v, _ := m.get(t.Context(), "a", load); v != 2 {
+		t.Error("an answer from the future, after the clock was set back, was kept")
+	}
+}

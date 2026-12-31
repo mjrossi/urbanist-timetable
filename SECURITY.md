@@ -73,7 +73,8 @@ meant for one household, not the public internet.
 - **Other websites** cannot read it by pointing a name of their own at it (DNS
   rebinding): only IP addresses, `localhost` and the hosts in
   `TIMETABLE_PUBLIC_URL` are answered. Requests from other sites that would change
-  something are refused (`http.CrossOriginProtection`), ready for when some do.
+  something are refused (`http.CrossOriginProtection`), ready for when some do, and
+  so are their requests to the API, which could spend a quota.
 - **Feed text** reaches the page only as text, and the content security policy
   allows no inline script or style and nothing from another site.
 - **Answers hold no secrets.** They name variables, never values. An error that is

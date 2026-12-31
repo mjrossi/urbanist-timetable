@@ -62,6 +62,12 @@ func Secure(h http.Handler, a Access) (http.Handler, error) {
 			http.Error(w, wrongHost, http.StatusMisdirectedRequest)
 			return
 		}
+		// A site cannot read the answer to such a request, but it could spend a
+		// quota or start a download with it.
+		if strings.HasPrefix(r.URL.Path, "/api/") && r.Header.Get("Sec-Fetch-Site") == "cross-site" {
+			http.Error(w, "Other websites cannot use this.", http.StatusForbidden)
+			return
+		}
 		if a.Password != "" && r.URL.Path != "/healthz" {
 			_, given, _ := r.BasicAuth()
 			got := sha256.Sum256([]byte(given))

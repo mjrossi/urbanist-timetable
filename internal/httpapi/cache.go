@@ -6,16 +6,18 @@ import (
 	"time"
 )
 
-// loadTimeout bounds work that goes on after its reader left. The largest
-// schedules take minutes on a home connection.
-const loadTimeout = 5 * time.Minute
+// loadTimeout bounds work that goes on after its reader left. It is longer than
+// the 10 minutes a provider allows a schedule download, since cutting one short
+// would fail it for the clock too.
+const loadTimeout = 12 * time.Minute
 
 // call is work that several requests wait for.
 type call[T any] struct {
 	done chan struct{}
 	// The fields below are set once done is closed.
-	v    T
-	err  error
+	v   T
+	err error
+	// when is wall time: the monotonic clock stops while a computer sleeps.
 	when time.Time
 }
 
@@ -26,7 +28,7 @@ func start[T any](ctx context.Context, load func(context.Context) (T, error), fi
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), loadTimeout)
 		defer cancel()
 		c.v, c.err = load(ctx)
-		c.when = time.Now()
+		c.when = time.Now().Round(0)
 		finished(c)
 		close(c.done)
 	}()
@@ -52,8 +54,8 @@ func (c *call[T]) finished() bool {
 	}
 }
 
-// memo keeps answers for ttl, so that open pages cost upstream servers no more
-// than one reader does. Errors are not kept.
+// memo keeps answers for ttl, so that more open pages cost upstream servers
+// little more than one does. Errors are not kept.
 type memo[T any] struct {
 	ttl time.Duration
 	// limit caps the answers kept.
@@ -70,7 +72,7 @@ func newMemo[T any](ttl time.Duration, limit int) *memo[T] {
 func (m *memo[T]) get(ctx context.Context, key string, load func(context.Context) (T, error)) (T, error) {
 	m.mu.Lock()
 	c, ok := m.entries[key]
-	if !ok || c.finished() && time.Since(c.when) >= m.ttl {
+	if !ok || c.finished() && m.old(c) {
 		delete(m.entries, key)
 		m.makeRoom()
 		c = start(ctx, load, func(c *call[T]) {
@@ -82,6 +84,12 @@ func (m *memo[T]) get(ctx context.Context, key string, load func(context.Context
 	}
 	m.mu.Unlock()
 	return c.wait(ctx)
+}
+
+// old reports whether c, which has finished, is too old to use.
+func (m *memo[T]) old(c *call[T]) bool {
+	age := time.Since(c.when)
+	return age < 0 || age >= m.ttl
 }
 
 // forget drops the answer for key.
@@ -108,7 +116,7 @@ func (m *memo[T]) makeRoom() {
 	for k, c := range m.entries {
 		switch {
 		case !c.finished():
-		case time.Since(c.when) >= m.ttl:
+		case m.old(c):
 			delete(m.entries, k)
 		case when.IsZero() || c.when.Before(when):
 			oldest, when = k, c.when

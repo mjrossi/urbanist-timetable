@@ -79,8 +79,9 @@ runs.
 
 ## Good to know
 
-- The pages refresh every 30 seconds while they are visible. Several open pages
-  cost the agencies no more requests than one.
+- The pages refresh every 30 seconds while they are visible. Answers are
+  shared for 15 seconds, so several open pages cost the agencies little more than
+  one.
 - `*` marks a time from the schedule, without a live prediction. A canceled trip
   is struck through.
 - The credits under the departures are there because many agencies ask for them.
