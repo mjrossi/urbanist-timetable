@@ -84,7 +84,8 @@ mean few more requests to the agencies.
 - `loaded_at` is when the configuration in use was read. `error` says why a later
   one is not used, and `unset` lists variables that the environment lacks.
 - The clock's `state` is `off` without a clock or boards, `running`, `not started`,
-  or `kept` when it goes on with an earlier configuration. `error` says why.
+  or `kept` when it goes on with an earlier configuration. Its `error`, or the
+  configuration's, says why.
 - `quota` estimates the requests that the clock makes to services that limit them.
 
 ## Errors

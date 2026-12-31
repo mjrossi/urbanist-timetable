@@ -217,3 +217,42 @@ func TestOpenSavedKeepsUnchangedProviders(t *testing.T) {
 		}
 	})
 }
+
+// Undoing a mistake brings back what the section had loaded.
+func TestOpenSavedRemembersAWorkingProvider(t *testing.T) {
+	section := func(settings string) string {
+		return "[providers.a]\n" + settings + "\n[[boards]]\nname = \"x\"\nsystem = \"a\"\nstop = \"1\"\n"
+	}
+	good := section(`static_url = "https://example.org/a.zip"`)
+	for name, mistake := range map[string]string{
+		"a bad address":  section(`static_url = "ftp://example.org/a.zip"`),
+		"an unset key":   section("type = \"gtfsrt\"\nstatic_url = \"https://example.org/${TT_UNSET}\""),
+		"schedule alone": section("static_url = \"https://example.org/a.zip\"\nrealtime_urls = [\"https://example.org/${TT_UNSET}\"]"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			before, err := (&App{}).OpenSaved(decode(t, good), Saved{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			saved := before
+			for range 2 {
+				if saved, err = (&App{}).OpenSaved(decode(t, mistake), saved); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, broken := saved.Broken["a"]; broken != (name == "a bad address") {
+				t.Errorf("broken = %v", saved.Broken)
+			}
+			after, err := (&App{}).OpenSaved(decode(t, good), saved)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if after.Providers["a"] != before.Providers["a"] {
+				t.Error("the provider was opened again")
+			}
+			if len(after.Notes) != 0 || len(after.Broken) != 0 {
+				t.Errorf("notes %v and broken %v remain", after.Notes, after.Broken)
+			}
+		})
+	}
+}

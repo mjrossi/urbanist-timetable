@@ -379,3 +379,42 @@ func TestServeStopsDuringAReload(t *testing.T) {
 		t.Errorf("err = %v after %v", err, time.Since(began))
 	}
 }
+
+// Saving the file again must not start a long download again, nor must undoing
+// a mistake.
+func TestServeDownloadsAScheduleOnce(t *testing.T) {
+	save, until := follow(t)
+	clock, _ := fakeClock(t)
+	var downloads, aborted atomic.Int32
+	agency := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		downloads.Add(1)
+		<-r.Context().Done()
+		aborted.Add(1)
+	}))
+	defer agency.Close()
+	src := func(address, more string) string {
+		return "[clock]\nurl = \"" + clock + "\"\n[providers.town]\nstatic_url = \"" + address + "\"\n[[boards]]\nname = \"town\"\nsystem = \"town\"\nstop = \"1\"\n" + more
+	}
+	at, _, stop := startServe(t, src(agency.URL, ""))
+	until("the download", func() bool { return downloads.Load() == 1 })
+	for _, more := range []string{"per_row = 1\n", "per_row = 2\n"} {
+		save(src(agency.URL, more))
+		time.Sleep(10 * reloadEvery)
+	}
+	save(src("htp://example.org/g.zip", "per_row = 2\n"))
+	until("the clock to be kept", func() bool {
+		_, body := fetchPage(t, at+"/api/v1/status", nil)
+		return strings.Contains(body, `"state":"kept"`)
+	})
+	save(src(agency.URL, "per_row = 2\n"))
+	until("the clock to go on", func() bool {
+		_, body := fetchPage(t, at+"/api/v1/status", nil)
+		return strings.Contains(body, `"state":"running"`)
+	})
+	if downloads.Load() != 1 || aborted.Load() != 0 {
+		t.Errorf("%d downloads and %d aborted, want 1 and 0", downloads.Load(), aborted.Load())
+	}
+	if err := stop(); !errors.Is(err, context.Canceled) {
+		t.Errorf("err = %v, want canceled", err)
+	}
+}

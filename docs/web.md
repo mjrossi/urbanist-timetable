@@ -72,7 +72,8 @@ it at their next refresh.
 
 - **On the clock,** only the boards that changed start again. A board that you
   removed or renamed leaves at once, or within its `lifetime` when the clock does
-  not answer. Changing the `[clock]` table restarts every board, and changing or
+  not answer. One that you pointed at another stop leaves until that stop's times
+  have loaded. Changing the `[clock]` table restarts every board, and changing or
   removing its address takes them off the old clock.
 - **A mistake** does no harm: the pages and the clock keep the boards from before
   it, the page says so, and the log says what is wrong. The same goes for deleting
@@ -130,4 +131,5 @@ runs.
 | "The configuration file has a mistake" | Run `urbanist-timetable config validate` and fix it |
 | "… is not set where Urbanist Timetable runs" | Set that variable for `serve`, and restart |
 | "Loading" for minutes | A schedule is downloading for the first time. Large ones, such as Helsinki's, take a while |
+| "The configuration file is gone", but it is there | In Docker, [mount the folder](#changing-the-configuration), not the file: the container lost sight of it when it was replaced |
 | A change does not show within a minute | Look in the log for a mistake. In Docker, [mount the folder](#changing-the-configuration), not the file |

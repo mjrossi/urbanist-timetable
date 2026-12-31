@@ -46,6 +46,9 @@ func (a *api) status(*http.Request) (any, error) {
 		c = a.Clock()
 	}
 	body.Clock = clockFor(c)
+	if a.newer != "" && c.Running {
+		body.Clock.State = "kept"
+	}
 	for _, q := range c.Quota {
 		body.Quota = append(body.Quota, quotaBody{Systems: q.Providers, Requests: q.Requests, Quota: q.Quota, Over: q.Over()})
 	}

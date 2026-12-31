@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -174,7 +175,7 @@ func TestLiveBoards(t *testing.T) {
 		"order changed":         {after: head + o + a, want: []string{"a", "b"}, a: 1, b: 1},
 		"board added":           {after: head + a + o + boardOf("c", "demo", ""), want: []string{"a", "b", "c"}, a: 1, b: 1},
 		"board changed":         {after: head + a + boardOf("b", "other", "per_row = 1\n"), want: []string{"a", "b"}, a: 1, b: 2},
-		"its provider changed":  {after: head + a + o, newProvider: true, want: []string{"a", "b"}, a: 1, b: 2},
+		"its provider changed":  {after: head + a + o, newProvider: true, want: []string{"a", "b"}, expired: []string{"b"}, a: 1, b: 2},
 		"board removed":         {after: head + a, want: []string{"a"}, expired: []string{"b"}, a: 1, b: 1},
 		"board renamed":         {after: head + a + boardOf("c", "other", ""), want: []string{"a", "c"}, expired: []string{"b"}, a: 1, b: 1},
 		"every board removed":   {after: head, want: nil, expired: []string{"a", "b"}, a: 1, b: 1},
@@ -372,6 +373,107 @@ func TestLiveStopsDuringAChange(t *testing.T) {
 		}
 		if err := b.apply(clockAt("one") + demoSystems + boardOf("a", "demo", "")); !errors.Is(err, context.Canceled) {
 			t.Errorf("err = %v after the end, want canceled", err)
+		}
+	})
+}
+
+// gated answers once it is let go, as a long schedule download does.
+type gated struct {
+	open     chan struct{}
+	calls    atomic.Int32
+	canceled atomic.Int32
+}
+
+func (g *gated) Departures(ctx context.Context, _ transit.Query) ([]transit.Departure, error) {
+	g.calls.Add(1)
+	select {
+	case <-g.open:
+		return nil, nil
+	case <-ctx.Done():
+		g.canceled.Add(1)
+		return nil, ctx.Err()
+	}
+}
+
+func TestLiveChangesDoNotCancelALoad(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b := newBench(t)
+		g := &gated{open: make(chan struct{})}
+		b.provs["demo"] = g
+		b.must(clockAt("one") + demoSystems + boardOf("a", "demo", ""))
+		b.must(clockAt("one") + demoSystems + boardOf("a", "demo", "per_row = 1\n"))
+		if g.calls.Load() != 2 || g.canceled.Load() != 0 {
+			t.Errorf("%d calls and %d canceled, want 2 and 0", g.calls.Load(), g.canceled.Load())
+		}
+		// The end of serve does cancel them, and waits until they are gone.
+		b.cancel()
+		b.live.Wait()
+		if g.canceled.Load() != 2 {
+			t.Errorf("%d canceled at the end, want 2", g.canceled.Load())
+		}
+	})
+}
+
+// One stop's times must not stand in for another's.
+func TestLiveHidesABoardWhoseStopChanged(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b := newBench(t)
+		head := clockAt("one") + demoSystems
+		b.provs["other"] = &gated{open: make(chan struct{})}
+		b.must(head + boardOf("a", "demo", ""))
+		b.shows("one", "a")
+		b.must(head + boardOf("a", "other", ""))
+		b.shows("one")
+	})
+}
+
+func TestLiveKeepsBoardsWhenASectionBreaks(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b := newBench(t)
+		src := clockAt("one") + demoSystems + boardOf("a", "demo", "") + boardOf("b", "other", "")
+		file, err := config.Decode([]byte(src))
+		if err != nil {
+			t.Fatal(err)
+		}
+		good := b.provs
+		apply := func(provs map[string]transit.Provider, broken map[string]error) error {
+			err := b.live.Apply(file, app.Saved{Providers: provs, Broken: broken})
+			synctest.Wait()
+			return err
+		}
+		if err := apply(good, nil); err != nil {
+			t.Fatal(err)
+		}
+		bad, mistake := &counting{}, map[string]error{"other": errors.New("providers.other: bad address")}
+		if err := apply(map[string]transit.Provider{"demo": good["demo"], "other": bad}, mistake); err == nil || !b.live.State().Failed {
+			t.Errorf("err = %v, state %+v", err, b.live.State())
+		}
+		if err := apply(good, nil); err != nil {
+			t.Fatal(err)
+		}
+		if n := b.clock("one").pushed("b"); n != 1 || bad.calls.Load() != 0 {
+			t.Errorf("%d pushes, want 1: the board went on", n)
+		}
+	})
+}
+
+// A section that was broken from the start does not stop later changes.
+func TestLiveStartsBesideABrokenSection(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b := newBench(t)
+		broken := map[string]error{"other": errors.New("bad address")}
+		for i, more := range []string{"", boardOf("c", "demo", "")} {
+			file, err := config.Decode([]byte(clockAt("one") + demoSystems + boardOf("a", "demo", "") + boardOf("b", "other", "") + more))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := b.live.Apply(file, app.Saved{Providers: b.provs, Broken: broken}); err != nil {
+				t.Errorf("change %d: %v", i, err)
+			}
+		}
+		synctest.Wait()
+		if b.clock("one").pushed("c") != 1 {
+			t.Error("the new board is not on the clock")
 		}
 	})
 }

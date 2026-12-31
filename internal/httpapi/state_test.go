@@ -194,6 +194,12 @@ func TestStatus(t *testing.T) {
 			}
 		})
 	}
+	running := httpapi.Config{App: &app.App{Now: func() time.Time { return now }}, Log: slog.New(slog.DiscardHandler), Clock: func() app.ClockState { return app.ClockState{Running: true} }}
+	r := httpapi.New(running, state(t, src, map[string]transit.Provider{"town": town{}, "down": town{}}))
+	r.Set(httpapi.State{File: &config.File{}, OpenErr: errors.New("bad")})
+	if _, _, body := get(t, r, "/api/v1/status"); !strings.Contains(body, `"state":"kept"`) {
+		t.Errorf("a running clock after a mistake: %s", body)
+	}
 	s, _ := handler(t, src, map[string]transit.Provider{"town": town{}, "down": town{}}, nil)
 	s.Set(httpapi.State{File: &config.File{}, OpenErr: errors.New("header-secret")})
 	if _, _, body := get(t, s, "/api/v1/status"); !strings.Contains(body, "The configuration file has a mistake") || strings.Contains(body, "secret") || !strings.Contains(body, `"state":"off"`) {

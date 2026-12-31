@@ -37,6 +37,9 @@ type Live struct {
 	connect func(*config.Config) (clock, error)
 	state   atomic.Pointer[app.ClockState]
 
+	// loads are the requests of boards, which can outlast a change.
+	loads sync.WaitGroup
+
 	mu sync.Mutex
 	// cfg is what runs, or nil when nothing does.
 	cfg     *config.Config
@@ -94,6 +97,7 @@ func (l *Live) Wait() {
 	if l.cleanup != nil {
 		<-l.cleanup.done
 	}
+	l.loads.Wait()
 	if l.cfg != nil {
 		l.opts.Log.InfoContext(l.ctx, "stopped")
 	}
@@ -108,7 +112,7 @@ func (l *Live) Apply(file *config.File, saved app.Saved) error {
 	if err := l.ctx.Err(); err != nil {
 		return err
 	}
-	err := l.apply(file, saved.Providers)
+	err := l.apply(file, saved)
 	s := app.ClockState{Running: l.cfg != nil, Unset: app.MissingVars(err)}
 	s.Failed = err != nil && len(s.Unset) == 0
 	if s.Running {
@@ -118,7 +122,8 @@ func (l *Live) Apply(file *config.File, saved app.Saved) error {
 	return err
 }
 
-func (l *Live) apply(file *config.File, provs map[string]transit.Provider) error {
+func (l *Live) apply(file *config.File, saved app.Saved) error {
+	provs := saved.Providers
 	if !file.HasClock() || len(file.BoardNames()) == 0 {
 		l.stop()
 		return nil
@@ -137,6 +142,19 @@ func (l *Live) apply(file *config.File, provs map[string]transit.Provider) error
 	first := l.cfg == nil
 	sameClock := !first && l.clock.ID() == next.ID()
 	sameSettings := !first && l.cfg.Clock == cfg.Clock
+	if !first {
+		// A section that broke with this change is a mistake in it. One that
+		// already was fails only its own boards.
+		for name, err := range saved.Broken {
+			if l.provs[name] != provs[name] {
+				return err
+			}
+		}
+	}
+	lasting := make(map[string]transit.Provider, len(provs))
+	for name, p := range provs {
+		lasting[name] = &lastingLoads{p, l}
+	}
 
 	var changed []config.Board
 	var toRun []scheduler.Board
@@ -146,7 +164,7 @@ func (l *Live) apply(file *config.File, provs map[string]transit.Provider) error
 			kept[b.Name] = true
 			continue
 		}
-		sb, err := app.SchedulerBoard(cfg, b, provs)
+		sb, err := app.SchedulerBoard(cfg, b, lasting)
 		if err != nil {
 			return err
 		}
@@ -158,10 +176,12 @@ func (l *Live) apply(file *config.File, provs map[string]transit.Provider) error
 	}
 
 	old := l.end(kept)
-	names := file.BoardNames()
 	gone := map[string]*liveBoard{}
 	for name, b := range old {
-		if !sameClock || !slices.Contains(names, name) {
+		i := slices.IndexFunc(cfg.Boards, func(n config.Board) bool { return n.Name == name })
+		// Until the first times of another stop are there, the old ones would
+		// stand in for them.
+		if !sameClock || i < 0 || !sameStops(b.cfg, cfg.Boards[i]) || !l.sameProviders(cfg.Boards[i], provs) {
 			gone[name] = b
 		}
 	}
@@ -210,6 +230,40 @@ func (l *Live) sameProviders(b config.Board, provs map[string]transit.Provider) 
 	return true
 }
 
+func sameStops(a, b config.Board) bool {
+	return slices.EqualFunc(a.Stops, b.Stops, func(x, y config.Stop) bool {
+		fx, fy := x.Fallback, y.Fallback
+		return x.System == y.System && x.ID == y.ID && (fx == nil) == (fy == nil) &&
+			(fx == nil || fx.System == fy.System && fx.ID == fy.ID)
+	})
+}
+
+// lastingLoads is a provider whose requests go on when a board stops waiting,
+// so that a change does not start a long download again. The end of l does
+// cancel them.
+type lastingLoads struct {
+	transit.Provider
+	l *Live
+}
+
+func (p *lastingLoads) Departures(ctx context.Context, q transit.Query) ([]transit.Departure, error) {
+	type answer struct {
+		deps []transit.Departure
+		err  error
+	}
+	got := make(chan answer, 1)
+	p.l.loads.Go(func() {
+		deps, err := p.Provider.Departures(p.l.ctx, q)
+		got <- answer{deps, err}
+	})
+	select {
+	case a := <-got:
+		return a.deps, a.err
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
 // stop takes every board off the clock.
 func (l *Live) stop() {
 	if l.cfg == nil {
@@ -253,7 +307,7 @@ func (l *Live) withdraw(boards map[string]*liveBoard) {
 		}
 		wg.Go(func() {
 			if err := l.out.Withdraw(ctx, name); err != nil && l.ctx.Err() == nil {
-				l.opts.Log.InfoContext(l.ctx, "a removed board stays on the clock until its lifetime ends", slog.String("board", name), slog.Any("err", err))
+				l.opts.Log.InfoContext(l.ctx, "could not take a board off the clock; it leaves when its lifetime ends", slog.String("board", name), slog.Any("err", err))
 			}
 		})
 	}
