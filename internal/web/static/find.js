@@ -1,4 +1,4 @@
-import { $, aftermath, badge, credits, el, follow, leave, link, load, outside, Refusal, send, show } from './parts.js';
+import { $, aftermath, badge, credits, el, follow, leave, link, load, notice, outside, Refusal, send, show } from './parts.js';
 import { field as settingField, place, unreachable } from './forms.js';
 
 const params = new URLSearchParams(location.search);
@@ -176,9 +176,9 @@ async function keepForm(title) {
   try {
     config = await load('/config', AbortSignal.timeout(20_000));
   } catch (e) {
-    return { node: el('div', 'notice', el('b', '', 'This stop cannot be saved now.'), el('p', '', e instanceof Refusal ? e.message : 'Can\u2019t reach Urbanist Timetable.')) };
+    return { node: notice('This stop cannot be saved now.', e instanceof Refusal ? e.message : 'Can\u2019t reach Urbanist Timetable.') };
   }
-  if (!config.writable) return { node: el('div', 'notice', el('b', '', 'This stop cannot be saved here.'), el('p', '', config.read_only)) };
+  if (!config.writable) return { node: notice('This stop cannot be saved here.', config.read_only) };
   const setting = (scope, key) => config.settings.find((s) => s.scope === scope && s.key === key);
   const make = (scope, key) => settingField(setting(scope, key));
   const called = settingField({ key: 'name', scope: 'board', kind: 'text', default: nameFrom(title) });

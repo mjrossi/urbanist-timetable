@@ -39,8 +39,6 @@ type Board struct {
 	Lines   []string
 	// Layout is empty for the default.
 	Layout render.Layout
-	// OffClock keeps the board off the clock.
-	OffClock bool
 }
 
 // Header starts a new file.
@@ -154,13 +152,7 @@ func RemoveBoard(src, name string, sections bool) (out string, unused []string, 
 		return "", nil, fmt.Errorf("%d boards are named %q: rename one in the file first", n, name)
 	}
 	want := file.Without(board)
-	_, before := file.Unused()
-	_, after := want.Unused()
-	for _, s := range after {
-		if !slices.Contains(before, s) {
-			unused = append(unused, s)
-		}
-	}
+	unused = file.OnlyUsedBy(board)
 	if sections {
 		want = file.Without(board, unused...)
 	}
@@ -242,16 +234,9 @@ func systemSection(sys directory.System, block directory.Block, name string) (st
 func BoardTOML(a Board, system string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "[[boards]]\nname = %s\nsystem = %s\n", tomlout.String(a.Name), tomlout.String(system))
-	var settings []string
-	if a.OffClock {
-		settings = append(settings, "show = false")
-	}
-	if a.Layout != "" {
-		settings = append(settings, "layout = "+tomlout.String(string(a.Layout)))
-	}
 	clock := ""
-	if len(settings) > 0 {
-		clock = "clock = { " + strings.Join(settings, ", ") + " }\n"
+	if a.Layout != "" {
+		clock = fmt.Sprintf("clock = { layout = %s }\n", tomlout.String(string(a.Layout)))
 	}
 	if len(a.Stops) == 1 {
 		writeStop(&b, a.Stops[0], a.Lines)

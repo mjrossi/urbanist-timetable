@@ -94,7 +94,7 @@ docker-serve config="config.toml":
         -e CTA_API_KEY -e TFL_APP_KEY \
         {{image}} serve
 
-# start compose.yaml with the local image at http://127.0.0.1:8080; run docker-build first
+# start compose.yaml with the local image on port 8080, open to your network; run docker-build first
 [group('docker')]
 compose-up:
     TIMETABLE_IMAGE={{image}} docker compose up -d

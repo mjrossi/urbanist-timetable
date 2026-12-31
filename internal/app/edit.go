@@ -11,8 +11,6 @@ import (
 	"github.com/mjrossi/urbanist-timetable/internal/config"
 	"github.com/mjrossi/urbanist-timetable/internal/configedit"
 	"github.com/mjrossi/urbanist-timetable/internal/directory"
-	"github.com/mjrossi/urbanist-timetable/internal/render"
-	"github.com/mjrossi/urbanist-timetable/internal/tomlout"
 	"github.com/mjrossi/urbanist-timetable/pkg/awtrix"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit"
 )
@@ -44,10 +42,8 @@ type NewBoard struct {
 	Section string
 	Stop    transit.Stop
 	Name    string
-	Lines   []string
-	Layout  string
-	// OffClock keeps the board off the clock.
-	OffClock bool
+	// Values are its other settings, as in a BoardChange.
+	Values Values
 }
 
 // Edited is a changed file, which is not saved yet.
@@ -58,6 +54,8 @@ type Edited struct {
 	// Unused are the [providers] sections that the change leaves without a
 	// board.
 	Unused []string
+	// Settings are the keys of the settings that were given.
+	Settings []string
 }
 
 // SettingError is a value that cannot be used. Key is the setting, such as
@@ -124,6 +122,7 @@ func ChangeBoard(f File, c BoardChange) (Edited, error) {
 	if out.Text, err = set(out.Text, changes); err != nil {
 		return Edited{}, err
 	}
+	out.Settings = keysOf(changes)
 	if c.NewName != "" && c.NewName != c.Name {
 		if err := checkName(c.NewName, f.BoardNames()); err != nil {
 			return Edited{}, err
@@ -144,7 +143,15 @@ func ChangeSettings(f File, v Values) (Edited, error) {
 		return Edited{}, err
 	}
 	text, err := set(f.Text, changes)
-	return Edited{Text: text}, err
+	return Edited{Text: text, Settings: keysOf(changes)}, err
+}
+
+func keysOf(changes []configedit.Change) []string {
+	keys := make([]string, len(changes))
+	for i, c := range changes {
+		keys[i] = at(c.Stop, &SettingError{Key: c.Key}).Key
+	}
+	return keys
 }
 
 // AddBoard returns f with b at its end. It does not look for the stop.
@@ -160,28 +167,15 @@ func AddBoard(f File, b NewBoard) (Edited, error) {
 	if err := checkName(name, taken); err != nil {
 		return Edited{}, err
 	}
-	lines := make([]any, len(b.Lines))
-	for i, l := range b.Lines {
-		lines[i] = l
-	}
-	if _, err := encode("lines", config.ScopeStop, lines); err != nil {
-		return Edited{}, err
-	}
-	layout, err := encode("clock.layout", config.ScopeBoard, b.Layout)
+	text, _, err := configedit.Append(f.Text, configedit.Board{System: b.System, Block: b.Block, Section: b.Section, Name: name, Stops: []transit.Stop{b.Stop}})
 	if err != nil {
 		return Edited{}, err
 	}
-	board := configedit.Board{
-		System: b.System, Block: b.Block, Section: b.Section, Name: name, Stops: []transit.Stop{b.Stop}, Lines: b.Lines, OffClock: b.OffClock,
-	}
-	if layout != "" && layout != tomlout.String(string(render.LayoutDeparture)) {
-		board.Layout = render.Layout(b.Layout)
-	}
-	text, _, err := configedit.Append(f.Text, board)
-	if err != nil {
+	if f.File, err = config.Decode([]byte(text)); err != nil {
 		return Edited{}, err
 	}
-	return Edited{Text: text, Board: name}, nil
+	f.Text = text
+	return ChangeBoard(f, BoardChange{Name: name, Values: b.Values})
 }
 
 // RemoveBoard returns f without the board called name and, with sections,
@@ -196,28 +190,12 @@ func RemoveBoard(f File, name string, sections bool) (Edited, error) {
 
 func checkName(name string, taken []string) error {
 	switch {
-	case !awtrix.ValidAppName(name) || strings.ContainsAny(name, "\r\n"):
+	case !awtrix.ValidAppName(name):
 		return &SettingError{"name", "give 1 to 32 letters, digits, - or _"}
 	case slices.Contains(taken, name):
 		return &SettingError{"name", "another board has this name"}
 	}
 	return nil
-}
-
-func encode(key string, scope config.Scope, v any) (string, error) {
-	all := config.Settings()
-	i := slices.IndexFunc(all, func(s config.Setting) bool { return s.Key == key && s.Scope == scope })
-	if i < 0 {
-		return "", &SettingError{key, "there is no such setting here"}
-	}
-	value, err := all[i].Encode(v)
-	if err == nil && value != "" {
-		err = all[i].Check(value)
-	}
-	if err != nil {
-		return "", &SettingError{key, err.Error()}
-	}
-	return value, nil
 }
 
 // changesFor checks v, the new settings of a place as config.File.Value takes

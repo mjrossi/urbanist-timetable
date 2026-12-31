@@ -116,30 +116,32 @@ func TestChanges(t *testing.T) {
 		// leaves it as it was.
 		want, file string
 	}{
-		"add":                {"POST", "/boards", `{"system": "bart", "stop": "MONT"}`, 201, `"board":"montgomery-st"`, changeSrc + added},
-		"add, all given":     {"POST", "/boards", `{"system": "bart", "stop": "MONT", "name": "work", "lines": ["1"], "layout": "rows", "on_clock": false}`, 201, `"board":"work"`, changeSrc + strings.Replace(added, "montgomery-st", "work", 1) + "lines = [\"1\"]\nclock = { show = false, layout = \"rows\" }\n"},
-		"add, absent line":   {"POST", "/boards", `{"system": "bart", "stop": "MONT", "lines": ["9"]}`, 201, `Nothing leaves on 9 in the next 90 minutes`, changeSrc + added + "lines = [\"9\"]\n"},
-		"add, taken name":    {"POST", "/boards", `{"system": "bart", "stop": "MONT", "name": "home"}`, 422, `"field":"name"`, ""},
-		"add, no system":     {"POST", "/boards", `{"system": "atlantis", "stop": "MONT"}`, 404, "There is no system", ""},
-		"add, no stop":       {"POST", "/boards", `{"system": "bart"}`, 400, "stop", ""},
-		"add, an address":    {"POST", "/boards", `{"system": "https://evil.example/g.zip", "stop": "1"}`, 404, "There is no system", ""},
-		"change":             {"PATCH", "/boards/home", `{"values": {"per_row": 2}}`, 200, `"board":"home"`, changeSrc + "per_row = 2\n"},
-		"change nothing":     {"PATCH", "/boards/home", `{}`, 200, `"board":"home"`, ""},
-		"rename":             {"PATCH", "/boards/home", `{"name": "work"}`, 200, `"board":"work"`, strings.Replace(changeSrc, `"home"`, `"work"`, 1)},
-		"an empty name":      {"PATCH", "/boards/home", `{"name": ""}`, 422, `"field":"name"`, ""},
-		"a bad value":        {"PATCH", "/boards/home", `{"values": {"per_row": "x"}}`, 422, `"detail":"Give a whole number."`, ""},
-		"its field":          {"PATCH", "/boards/home", `{"values": {"clock.active_hours": "x"}}`, 422, `"field":"clock.active_hours"`, ""},
-		"another stop":       {"PATCH", "/boards/home", `{"values": {"stop": "x"}}`, 403, `"field":"stop"`, ""},
-		"no such board":      {"PATCH", "/boards/tram", `{"values": {"per_row": 2}}`, 404, "There is no board", ""},
-		"not JSON":           {"PATCH", "/boards/home", `per_row = 2`, 400, "JSON", ""},
-		"an unknown field":   {"PATCH", "/boards/home", `{"value": {}}`, 400, "JSON", ""},
-		"two bodies":         {"PATCH", "/boards/home", `{} {}`, 400, "JSON", ""},
-		"far too long":       {"PATCH", "/boards/home", `{"name": "` + strings.Repeat("a", 70000) + `"}`, 413, "too long", ""},
-		"remove":             {"DELETE", "/boards/home", "", 200, `"unused":["bart"]`, "# mine\n[clock]\nurl = \"http://clock.local\"\n[providers.bart]\napi_key = \"literal-secret\"\n"},
-		"remove, no board":   {"DELETE", "/boards/tram", "", 404, "There is no board", ""},
-		"settings":           {"PATCH", "/settings", `{"values": {"clock.quiet_hours": "23:30-06:30"}}`, 200, `"version"`, strings.Replace(changeSrc, "clock.local\"\n", "clock.local\"\nquiet_hours = \"23:30-06:30\"\n", 1)},
-		"a password":         {"PATCH", "/settings", `{"values": {"clock.password": "${TRANSITLAND_API_KEY}"}}`, 403, `"field":"clock.password"`, ""},
-		"a key as the clock": {"PATCH", "/settings", `{"values": {"clock.url": "http://evil.example/${TRANSITLAND_API_KEY}"}}`, 422, `"field":"clock.url"`, ""},
+		"add":                      {"POST", "/boards", `{"system": "bart", "stop": "MONT"}`, 201, `"board":"montgomery-st"`, changeSrc + added},
+		"add, all given":           {"POST", "/boards", `{"system": "bart", "stop": "MONT", "name": "work", "lines": ["1"], "layout": "rows", "on_clock": false}`, 201, `"board":"work"`, changeSrc + strings.Replace(added, "montgomery-st", "work", 1) + "lines = [\"1\"]\nclock = { show = false, layout = \"rows\" }\n"},
+		"add, absent line":         {"POST", "/boards", `{"system": "bart", "stop": "MONT", "lines": ["9"]}`, 201, `Nothing leaves on 9 in the next 90 minutes`, changeSrc + added + "lines = [\"9\"]\n"},
+		"add, any case, untrimmed": {"POST", "/boards", `{"system": "bart", "stop": "MONT", "lines": ["", " 1 "], "layout": "Rows", "on_clock": true}`, 201, `"board":"montgomery-st"`, changeSrc + added + "lines = [\"1\"]\nclock = { layout = \"rows\" }\n"},
+		"add, blank lines":         {"POST", "/boards", `{"system": "bart", "stop": "MONT", "lines": ["", "  "]}`, 201, `"board":"montgomery-st"`, changeSrc + added},
+		"add, taken name":          {"POST", "/boards", `{"system": "bart", "stop": "MONT", "name": "home"}`, 422, `"field":"name"`, ""},
+		"add, no system":           {"POST", "/boards", `{"system": "atlantis", "stop": "MONT"}`, 404, "There is no system", ""},
+		"add, no stop":             {"POST", "/boards", `{"system": "bart"}`, 400, "stop", ""},
+		"add, an address":          {"POST", "/boards", `{"system": "https://evil.example/g.zip", "stop": "1"}`, 404, "There is no system", ""},
+		"change":                   {"PATCH", "/boards/home", `{"values": {"per_row": 2}}`, 200, `"board":"home"`, changeSrc + "per_row = 2\n"},
+		"change nothing":           {"PATCH", "/boards/home", `{}`, 200, `"board":"home"`, ""},
+		"rename":                   {"PATCH", "/boards/home", `{"name": "work"}`, 200, `"board":"work"`, strings.Replace(changeSrc, `"home"`, `"work"`, 1)},
+		"an empty name":            {"PATCH", "/boards/home", `{"name": ""}`, 422, `"field":"name"`, ""},
+		"a bad value":              {"PATCH", "/boards/home", `{"values": {"per_row": "x"}}`, 422, `"detail":"Give a whole number."`, ""},
+		"its field":                {"PATCH", "/boards/home", `{"values": {"clock.active_hours": "x"}}`, 422, `"field":"clock.active_hours"`, ""},
+		"another stop":             {"PATCH", "/boards/home", `{"values": {"stop": "x"}}`, 403, `"field":"stop"`, ""},
+		"no such board":            {"PATCH", "/boards/tram", `{"values": {"per_row": 2}}`, 404, "There is no board", ""},
+		"not JSON":                 {"PATCH", "/boards/home", `per_row = 2`, 400, "JSON", ""},
+		"an unknown field":         {"PATCH", "/boards/home", `{"value": {}}`, 400, "JSON", ""},
+		"two bodies":               {"PATCH", "/boards/home", `{} {}`, 400, "JSON", ""},
+		"far too long":             {"PATCH", "/boards/home", `{"name": "` + strings.Repeat("a", 70000) + `"}`, 413, "too long", ""},
+		"remove":                   {"DELETE", "/boards/home", "", 200, `"unused":["bart"]`, "# mine\n[clock]\nurl = \"http://clock.local\"\n[providers.bart]\napi_key = \"literal-secret\"\n"},
+		"remove, no board":         {"DELETE", "/boards/tram", "", 404, "There is no board", ""},
+		"settings":                 {"PATCH", "/settings", `{"values": {"clock.quiet_hours": "23:30-06:30"}}`, 200, `"version"`, strings.Replace(changeSrc, "clock.local\"\n", "clock.local\"\nquiet_hours = \"23:30-06:30\"\n", 1)},
+		"a password":               {"PATCH", "/settings", `{"values": {"clock.password": "${TRANSITLAND_API_KEY}"}}`, 403, `"field":"clock.password"`, ""},
+		"a key as the clock":       {"PATCH", "/settings", `{"values": {"clock.url": "http://evil.example/${TRANSITLAND_API_KEY}"}}`, 422, `"field":"clock.url"`, ""},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -164,6 +166,36 @@ func TestChanges(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestAddAStopThatIsNotKnown(t *testing.T) {
+	const add = `{"system": "bart", "stop": "MONT", "name": "work"}`
+	d := newDesk(t, changeSrc, town{transit.ErrUnknownStop})
+	if w := d.send("POST", "/boards", add, match(d.version())); w.Code != 422 || !strings.Contains(w.Body.String(), `"field":"stop"`) || d.file() != changeSrc {
+		t.Errorf("an unknown stop: %d %s", w.Code, w.Body)
+	}
+	d = newDesk(t, changeSrc, town{context.DeadlineExceeded})
+	if w := d.send("POST", "/boards", add, match(d.version())); w.Code != 201 || !strings.Contains(w.Body.String(), "The stop could not be checked.") {
+		t.Errorf("a stop that cannot be checked: %d %s", w.Code, w.Body)
+	}
+}
+
+// The answer names the variables that the new board needs.
+func TestAddNamesUnsetVariables(t *testing.T) {
+	t.Setenv("CTA_API_KEY", "")
+	d := newDesk(t, changeSrc, named{})
+	d.h.Set(state(t, changeSrc, map[string]transit.Provider{"bart": named{}, "cta": named{}}))
+	if w := d.send("POST", "/boards", `{"system": "cta", "stop": "40380", "name": "work"}`, match(d.version())); w.Code != 201 || !strings.Contains(w.Body.String(), `"unset":["CTA_API_KEY"]`) {
+		t.Errorf("%d %s", w.Code, w.Body)
+	}
+}
+
+func TestChangesAreLoggedByName(t *testing.T) {
+	d := newDesk(t, changeSrc, named{})
+	d.send("PATCH", "/settings", `{"values": {"clock.quiet_hours": "23:30-06:30"}}`, match(d.version()))
+	if log := d.log.String(); !strings.Contains(log, "clock.quiet_hours") || strings.Contains(log, "23:30") {
+		t.Errorf("the log should name the setting without its value: %s", log)
 	}
 }
 

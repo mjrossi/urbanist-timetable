@@ -185,7 +185,8 @@ computer, leave out `--listen`, or write `"127.0.0.1:8080:8080"` under `ports` i
 - **Find a stop** searches by agency or city, then by stop. Save a stop as a board,
   with the lines you want.
 - **Settings** has each board's settings, the clock's, and a button to remove a
-  board. A change is saved whole or not at all, and comments in the file stay. If the
+  board. A change is saved whole or not at all, and comments in the file stay, but
+  for those inside a list or a table of short names that you change. If the
   file changed since you opened the page, it says so before anything is replaced.
 
 A few things are changed only in the file or with `config edit`: the addresses of
@@ -250,6 +251,7 @@ API keys are read from the environment of `serve`, so set them where it runs.
 | What you see | What to do |
 |---|---|
 | "Urbanist Timetable does not answer to this name" | Open it by IP address, or allow the name with `--public-url` |
+| "Changes from another address are refused" | A proxy does not pass on the name in your browser: set `TIMETABLE_PUBLIC_URL` to that address |
 | "address already in use", or "port is already allocated" | Another program has the port: choose one with `--listen 127.0.0.1:8090`, or `TIMETABLE_PORT=8090 docker compose up -d` |
 | "These settings can only be read" | The program cannot replace the file. In Docker, it can be mounted without its folder, or the folder can belong to another user: see [With the file in a folder](#with-the-file-in-a-folder) |
 | "The configuration file has a mistake" | Run `urbanist-timetable config validate` and fix it. In Docker: `docker compose exec timetable urbanist-timetable config validate` |

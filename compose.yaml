@@ -30,9 +30,9 @@ services:
       - data:/data
     healthcheck:
       test: [CMD, wget, -q, -O, /dev/null, "http://127.0.0.1:8080/healthz"]
-      interval: 1m
+      # Short, because start_interval needs Docker Engine 25, newer than on many a NAS.
+      interval: 10s
       start_period: 1m
-      start_interval: 2s
 
 volumes:
   config:

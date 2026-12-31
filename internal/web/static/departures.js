@@ -1,11 +1,11 @@
-import { $, arrive, el, follow, link } from './parts.js';
+import { $, arrive, el, follow, link, notice } from './parts.js';
 
 const said = arrive();
 let scroll = said?.board;
 
 if (said) {
   const more = said.board ? [' ', link(`/settings?${new URLSearchParams({ board: said.board })}`, 'Change its settings')] : [];
-  $('flash').append(el('div', 'notice', el('b', '', said.text), ...more, ...said.notes.map((n) => el('p', '', n))));
+  $('flash').append(notice(said.text, '', ...more, ...said.notes.map((n) => el('p', '', n))));
 }
 
 follow('/departures', {

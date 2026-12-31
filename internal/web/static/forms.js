@@ -1,9 +1,13 @@
 // The settings as form fields.
-import { badge, el, load } from './parts.js';
+import { badge, el, load, notice } from './parts.js';
 
 const text = (v) => (Array.isArray(v) ? v.join('\n') : v && typeof v === 'object' ? labelLines(v) : v == null ? '' : String(v));
 const labelLines = (v) => Object.entries(v).map(([long, short]) => `${long} = ${short}`).join('\n');
+const yesNo = (v) => (v ? 'Yes' : 'No');
 const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+
+// worded is a value in a sentence.
+export const worded = (v) => (typeof v === 'boolean' ? yesNo(v) : text(v).replaceAll('\n', ', '));
 
 // words are a setting's name and explanation here. Without a help of its own a
 // setting has the one that the command line shows. short is a narrow field, and
@@ -132,8 +136,8 @@ export function field(s, value, { at = s.key, locked } = {}) {
   const help = locked && locked !== true ? locked : w.help ?? s.help;
   const about = help ? [Object.assign(el('p', 'help', help), { id: `${id}-help` })] : [];
   if (locked) {
-    const shown = typeof value === 'boolean' ? (value ? 'Yes' : 'No') : text(value);
-    const out = el('output', '', shown || (s.kind === 'yes/no' ? (s.default ? 'Yes' : 'No') : w.empty ?? (text(s.default) || 'Not set')));
+    const shown = typeof value === 'boolean' ? yesNo(value) : text(value);
+    const out = el('output', '', shown || (s.kind === 'yes/no' ? yesNo(s.default) : w.empty ?? (text(s.default) || 'Not set')));
     return { at, key: s.key, node: el('div', 'field locked', el('div', '', el('span', 'label', w.label), ...about), out), changed: () => false };
   }
   const f = s.key === 'lines' ? linesField() : s.kind === 'yes/no' ? yesNoField(s) : s.choices ? choiceField(s, w, id) : textField(s, w);
@@ -172,10 +176,10 @@ export function field(s, value, { at = s.key, locked } = {}) {
   // meanwhile says what someone else saved for a field that was edited too.
   const meanwhile = (was) => {
     other.hidden = same(was, first);
-    const shown = typeof first === 'boolean' ? (first ? 'Yes' : 'No') : text(first).replaceAll('\n', ', ') || (text(s.default) || 'empty');
+    const shown = worded(first) || text(s.default) || 'empty';
     other.textContent = `Now ${shown} in the file. Saving puts yours in its place.`;
   };
-  return { at, key: s.key, node, first, meanwhile, get: f.get, set: f.set, offer: f.offer, fail, changed: () => !same(f.get(), first) };
+  return { at, key: s.key, label: w.label, node, first, meanwhile, get: f.get, set: f.set, offer: f.offer, fail, changed: () => !same(f.get(), first) };
 }
 
 // more is fields that are seldom needed.
@@ -248,7 +252,7 @@ export function place(e, fields, box) {
   const f = fields.find((f) => f.at === e.field && f.fail);
   if (f) f.fail(e.message);
   else {
-    box.replaceChildren(el('div', 'notice', el('b', '', e.message)));
+    box.replaceChildren(notice(e.message));
     box.scrollIntoView({ block: 'nearest' });
   }
 }

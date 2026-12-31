@@ -10,11 +10,12 @@ rather than in a public issue.
 
 Urbanist Timetable runs in three ways: as a command in a user's terminal, as a
 service for the clock on a home network, usually in Docker on a NAS, and as a web
-app for one household (`serve`), on a laptop or beside the clock. Each way it reads at most one configuration file, which only `config add`,
-`edit`, `remove` and `tidy`, and the web app, write, calls transit APIs, the Mobility Database and
-Transitland (for `agencies` and directory system IDs) and, for the
-clock, the clock itself, caches GTFS schedules, the Mobility Database's
-public feed list and Transitland lookups on disk. Only `serve` listens on a port.
+app for one household (`serve`), on a laptop or beside the clock. Each way it reads at most one configuration file, calls transit APIs, the
+Mobility Database and Transitland (for `agencies` and directory system IDs) and,
+for the clock, the clock itself, and caches GTFS schedules, the Mobility
+Database's public feed list and Transitland lookups on disk. Only `config add`,
+`edit`, `remove`, `tidy` and the web app write the configuration file, and only
+`serve` listens on a port.
 
 ### What it trusts
 

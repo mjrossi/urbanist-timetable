@@ -424,6 +424,13 @@ func (f *File) Unused() (clockOnly, sections []string) {
 	return clockOnly, sections
 }
 
+// OnlyUsedBy lists the [providers] sections that no board but this one reads.
+func (f *File) OnlyUsedBy(board int) []string {
+	_, before := f.Unused()
+	_, after := f.Without(board).Unused()
+	return slices.DeleteFunc(after, func(s string) bool { return slices.Contains(before, s) })
+}
+
 // Without returns a copy of the file without a board, by its index, and
 // without the named [providers] sections.
 func (f *File) Without(board int, sections ...string) *File {

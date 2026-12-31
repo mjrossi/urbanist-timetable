@@ -108,10 +108,7 @@ func (s *Server) showConfig(w http.ResponseWriter, r *http.Request) {
 }
 
 func boardConfig(f app.File, i int, b config.Board) boardConfigBody {
-	out := boardConfigBody{Name: b.Name, Editable: configedit.CanSet(f.Text, i, -1) == nil}
-	if e, err := app.RemoveBoard(f, b.Name, false); err == nil {
-		out.Sections = e.Unused
-	}
+	out := boardConfigBody{Name: b.Name, Editable: configedit.CanSet(f.Text, i, -1) == nil, Sections: f.OnlyUsedBy(i)}
 	values := func(stop int, scopes ...config.Scope) map[string]any {
 		v := map[string]any{}
 		for _, s := range config.Settings() {

@@ -213,7 +213,9 @@ func TestAddBoard(t *testing.T) {
 		"its name":    {editSrc, with(func(b *NewBoard) { b.Name = "home" }), "\n[[boards]]\nname = \"home\"\nsystem = \"bart\"\nstop = \"EMBR\"  # Embarcadero\n", "home"},
 		"no name yet": {editSrc, with(func(b *NewBoard) { b.Stop.Name = "Both" }), "\n[[boards]]\nname = \"both-2\"\nsystem = \"bart\"\nstop = \"EMBR\"  # Both\n", "both-2"},
 		"everything": {
-			editSrc, with(func(b *NewBoard) { b.Lines, b.Layout, b.OffClock = []string{"Yellow", `"x"`}, "rows", true }),
+			editSrc, with(func(b *NewBoard) {
+				b.Values = Values{"lines": []any{"Yellow", `"x"`}, "clock.layout": "rows", "clock.show": false}
+			}),
 			"\n[[boards]]\nname = \"embarcadero\"\nsystem = \"bart\"\nstop = \"EMBR\"  # Embarcadero\nlines = [\"Yellow\", \"\\\"x\\\"\"]\nclock = { show = false, layout = \"rows\" }\n", "embarcadero",
 		},
 	}
@@ -230,8 +232,8 @@ func TestAddBoard(t *testing.T) {
 	}
 	for key, b := range map[string]NewBoard{
 		"name":         with(func(b *NewBoard) { b.Name = "both" }),
-		"clock.layout": with(func(b *NewBoard) { b.Layout = "columns" }),
-		"lines":        with(func(b *NewBoard) { b.Lines = []string{"a\nb"} }),
+		"clock.layout": with(func(b *NewBoard) { b.Values = Values{"clock.layout": "columns"} }),
+		"lines":        with(func(b *NewBoard) { b.Values = Values{"lines": []any{"a\nb"}} }),
 	} {
 		var bad *SettingError
 		if _, err := AddBoard(editable(t, editSrc), b); !errors.As(err, &bad) || bad.Key != key {

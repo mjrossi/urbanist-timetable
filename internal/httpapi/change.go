@@ -13,7 +13,6 @@ import (
 	"log/slog"
 	"mime"
 	"net/http"
-	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -95,12 +94,10 @@ func (s *Server) save(r *http.Request, do change) (changedBody, error) {
 	if err := s.config.Save(f, e.Text); err != nil {
 		return changedBody{}, err
 	}
-	s.config.Log.InfoContext(r.Context(), "the configuration was changed in the browser", slog.String("request", r.Method+" "+r.URL.Path), slog.String("board", e.Board))
-	now := app.File{File: f.File, Text: e.Text}
+	s.config.Log.InfoContext(r.Context(), "the configuration was changed in the browser", slog.String("request", r.Method+" "+r.URL.Path), slog.String("board", e.Board), slog.Any("settings", e.Settings))
+	now := app.File{Text: e.Text}
 	if file, err := config.Decode([]byte(e.Text)); err == nil {
-		now.File = file
-		before := app.UnsetIn(f.File)
-		body.Unset = slices.DeleteFunc(app.UnsetIn(file), func(v string) bool { return slices.Contains(before, v) })
+		body.Unset = app.NewlyUnset(f.File, file)
 	}
 	body.Version = s.versionOf(now)
 	return body, nil
@@ -231,7 +228,24 @@ func addBoard(a *api, r *http.Request) (change, []string, error) {
 	if err := checkID(in.Stop, "stop"); err != nil {
 		return nil, nil, err
 	}
-	b := app.NewBoard{Name: in.Name, Lines: in.Lines, Layout: in.Layout, OffClock: in.OnClock != nil && !*in.OnClock}
+	var lines []string
+	var list []any
+	for _, l := range in.Lines {
+		if l = strings.TrimSpace(l); l != "" {
+			lines, list = append(lines, l), append(list, l)
+		}
+	}
+	values := app.Values{}
+	if len(list) > 0 {
+		values["lines"] = list
+	}
+	if in.Layout != "" {
+		values["clock.layout"] = in.Layout
+	}
+	if in.OnClock != nil && !*in.OnClock {
+		values["clock.show"] = false
+	}
+	b := app.NewBoard{Name: in.Name, Values: values}
 	if _, ok := a.File.Blocks()[in.System]; ok {
 		b.Section, b.System.ID = in.System, in.System
 	} else {
@@ -240,7 +254,7 @@ func addBoard(a *api, r *http.Request) (change, []string, error) {
 			return nil, nil, systemProblem(in.System, err)
 		}
 	}
-	stop, notes, err := a.checkStop(r.Context(), b.System, b.Block, in.Stop, in.Lines)
+	stop, notes, err := a.checkStop(r.Context(), b.System, b.Block, in.Stop, lines)
 	if err != nil {
 		return nil, nil, err
 	}

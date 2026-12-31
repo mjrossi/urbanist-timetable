@@ -1,5 +1,5 @@
-import { $, aftermath, arrive, el, leave, link, load, Refusal, send, show } from './parts.js';
-import { field, more, offerLines, place, unreachable } from './forms.js';
+import { $, aftermath, arrive, el, leave, link, load, notice, Refusal, send, show } from './parts.js';
+import { field, more, offerLines, place, unreachable, worded } from './forms.js';
 
 const root = $('settings');
 let name = new URLSearchParams(location.search).get('board');
@@ -8,7 +8,6 @@ let fields = [];
 let saving = false;
 
 const boardAt = (n) => `/settings?${new URLSearchParams({ board: n })}`;
-const setting = (scope, key) => config.settings.find((s) => s.scope === scope && s.key === key);
 const changed = () => fields.filter((f) => f.changed());
 const problem = el('div', 'part');
 
@@ -21,7 +20,6 @@ function count(text) {
 }
 
 const nodes = (list) => list.map((f) => f.node);
-const notice = (title, body, ...actions) => el('div', 'notice', el('b', '', title), ...(body ? [el('p', '', body)] : []), ...actions);
 
 function say(r, text) {
   const notes = aftermath(r);
@@ -91,14 +89,20 @@ function general() {
   ];
 }
 
+// stopID tells a board's stops apart, also when one is listed twice.
+function stopID(stops, i) {
+  const same = (s) => s.system === stops[i].system && s.stop === stops[i].stop;
+  return JSON.stringify([stops[i].system, stops[i].stop, stops.slice(0, i).filter(same).length]);
+}
+
 const first = ['lines', 'min_lead', 'per_row', 'clock.show', 'clock.active_hours', 'clock.layout'];
 
 function boardForm(b) {
   const locked = !config.writable || !b.editable;
-  const make = (scope, values, at) =>
+  const make = (scope, values, at, stop = '') =>
     config.settings
       .filter((s) => s.scope === scope && (config.clock || !s.clock_only))
-      .map((s) => field(s, values[s.key], { at: at + s.key, locked }));
+      .map((s) => Object.assign(field(s, values[s.key], { at: at + s.key, locked }), { stop }));
   const usual = (list) => first.map((key) => list.find((f) => f.key === key)).filter(Boolean);
   const rest = (list, clock) => list.filter((f) => !first.includes(f.key) && f.key.startsWith('clock.') === clock);
   const called = field({ key: 'name', scope: 'board', kind: 'text' }, b.name, { locked });
@@ -110,13 +114,13 @@ function boardForm(b) {
     fields = [called, ...of];
     parts.push(el('section', 'part', called.node, ...nodes(usual(of)), ...more('More for this board', rest(of, false)), ...more('More for the clock', rest(of, true))));
     b.stops.forEach((s, i) => {
-      const its = make('stop', s.values, `stops.${i}.`);
+      const its = make('stop', s.values, `stops.${i}.`, stopID(b.stops, i));
       fields.push(...its);
       offers.push([its, s]);
       parts.push(el('section', 'part', el('h2', '', `Stop ${s.stop}, ${s.system_title}`), ...nodes(usual(its)), ...more('More for this stop', rest(its, false))));
     });
   } else {
-    const all = [...make('stop', b.values, ''), ...of];
+    const all = [...make('stop', b.values, '', stopID(b.stops, 0)), ...of];
     fields = [called, ...all];
     offers.push([all, b.stops[0]]);
     parts.push(el('section', 'part', called.node, ...nodes(usual(all)), ...more('More for this stop', rest(all, false)), ...more('More for the clock', rest(all, true))));
@@ -172,7 +176,7 @@ function draw() {
     page.push(el('div', 'find wide', el('h1', '', 'Settings')));
     form.append(...general());
   } else {
-    const sub = b ? el('p', 'sub', Object.assign(el('span', '', whereOf(b)), {}), '. For another stop, ', link('/find', 'add a new board'), ' and remove this one.') : '';
+    const sub = b ? el('p', 'sub', el('span', '', whereOf(b)), '. For another stop, ', link('/find', 'add a new board'), ' and remove this one.') : '';
     if (b) sub.firstChild.dataset.board = b.name;
     page.push(el('div', 'find wide', el('p', 'back', link('/settings', 'All settings')), el('h1', '', name), sub));
     if (b) form.append(...boardForm(b));
@@ -200,14 +204,19 @@ async function again(saved) {
     problem.replaceChildren(notice(`There is no board called ${name} any more.`, 'It was renamed or removed. What you typed is still here to look at, but cannot be saved.', el('div', 'actions', link('/settings', 'See all boards'))));
     return false;
   }
-  const typed = saved ? [] : changed().map((f) => [f.at, f.first, f.get()]);
+  const typed = saved ? [] : changed().map((f) => [f, f.get()]);
   config = next;
   draw();
-  for (const [at, was, value] of typed) {
-    const f = fields.find((f) => f.at === at);
-    f?.set?.(value);
-    f?.meanwhile?.(was);
+  const lost = [];
+  for (const [old, value] of typed) {
+    // By the stop itself, since its place in the list can be another's now.
+    const f = fields.find((f) => f.key === old.key && f.stop === old.stop && f.set);
+    if (f) {
+      f.set(value);
+      f.meanwhile(old.first);
+    } else lost.push(`${old.label}: ${worded(value) || 'empty'}`);
   }
+  if (lost.length) problem.append(notice('Some of what you typed has no place any more.', 'Its stop or setting was removed, or can no longer be changed here.', ...lost.map((l) => el('p', '', l))));
   count();
   return true;
 }

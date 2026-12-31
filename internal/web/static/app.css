@@ -100,8 +100,6 @@ nav a:focus-visible { outline-offset: -4px; }
 
 /* Text */
 .welcome { max-width: 620px; display: grid; gap: 12px; }
-.add { margin-top: 28px; max-width: 780px; display: grid; gap: 10px; }
-pre { background: var(--paper-2); padding: 12px 14px; font: 14px/1.5 ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap; }
 .none { padding: 18px 0; color: var(--ink-2); }
 
 /* Search */
@@ -136,14 +134,13 @@ pre { background: var(--paper-2); padding: 12px 14px; font: 14px/1.5 ui-monospac
 }
 
 /* Settings and forms */
-textarea, select { font: inherit; color: inherit; }
+textarea { font: inherit; color: inherit; }
 .wide { max-width: none; }
 .wide h1 { margin-bottom: 0; }
 .sub { margin-top: 8px; color: var(--ink-2); max-width: 62ch; }
 .back { font: 500 14px/1 var(--sans); margin-bottom: 14px; }
 .part { margin-top: 36px; max-width: 860px; }
 .part > h2, .keep h2 { font: 600 25px/1.15 var(--serif); font-variation-settings: "opsz" 72; letter-spacing: -.015em; border-top: 2px solid var(--ink); padding: 12px 0 10px; }
-.part > h2.next { margin-top: 40px; }
 .keep { margin-top: 44px; max-width: 860px; }
 .lead, .state { padding-bottom: 14px; color: var(--ink-2); }
 .after { border-top: 1px solid var(--rule); padding-top: 14px; }
@@ -192,7 +189,6 @@ fieldset > div { clear: both; }
 details { border-top: 1px solid var(--rule); }
 summary { cursor: pointer; padding: 15px 0; font: 600 15px/1.4 var(--sans); color: var(--amber); }
 details .field:first-of-type { border-top-style: dashed; }
-.more { padding: 14px 0; color: var(--muted); }
 
 .actions { display: flex; flex-wrap: wrap; gap: 12px; padding-top: 16px; }
 .actions button, .savebar button, .danger button { min-height: 44px; padding: 0 18px; font: 600 15px/1 var(--sans); background: none; border: 1px solid var(--ink); }

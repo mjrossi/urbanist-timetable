@@ -100,9 +100,7 @@ func (e *editor) save(ctx context.Context, w io.Writer, board string, stdout boo
 		return err
 	}
 	fmt.Fprintf(w, "Saved %s.\n", e.read.Path)
-	before := app.UnsetIn(e.read.File)
-	unset := slices.DeleteFunc(app.UnsetIn(e.file()), func(v string) bool { return slices.Contains(before, v) })
-	if len(unset) > 0 {
+	if unset := app.NewlyUnset(e.read.File, e.file()); len(unset) > 0 {
 		fmt.Fprintf(w, "Set %s in the environment: without it, commands that use the file fail.\n", strings.Join(unset, " and "))
 	}
 	if e.file().HasClock() {

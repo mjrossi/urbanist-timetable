@@ -49,10 +49,11 @@ predictions of a failing source, which are as old as its last good fetch.
 
 Only `serve` listens on a port, on this computer unless `--listen` says
 otherwise. Everything else makes outgoing requests only: to transit APIs and to
-the clock. Besides the state file and the configuration
-file, which only `config add`, `edit`, `remove` and `tidy`, and the web app, write, it writes only to the cache directory (`--cache-dir`): GTFS
-schedules, the stop times read from them for configured stops, the
-Mobility Database's feed list, and Transitland lookups of directory IDs.
+the clock. Only `config add`, `edit`, `remove`, `tidy` and the web app write the
+configuration file. Besides it and the state file, writes go only to the cache
+directory (`--cache-dir`): GTFS schedules, the stop times read from them for
+configured stops, the Mobility Database's feed list, and Transitland lookups of
+directory IDs.
 
 ## Packages and what they may import
 
@@ -74,9 +75,9 @@ Mobility Database's feed list, and Transitland lookups of directory IDs.
 | `internal/recent` | the systems and stops searches found, kept in the cache directory for shell completion | `atomicfile` |
 | `internal/directory` | systems from every directory: searching the catalog, the Mobility Database's feed list (cached a week) and Transitland's operators, and turning an ID into a system and its provider block (Transitland lookups cached a week) | `atomicfile`, `fold`, `suggest`, `tomlout`, `catalog` |
 | `internal/source` | opening providers by name: a configuration block, a system, or a type (`Opener`) | `transit`, `config`, `directory`, `catalog`, `providers` |
-| `internal/app` | what a user interface does, without showing it: opening systems (`App.OpenSource`, `OpenNew`), what to fetch for boards (`App.Boards`), helping stop searches (`RankStops`, `SuggestStops`), checking a new board's stops (`App.CheckStops`), and changing the configuration file: a change as data (`BoardChange`, `NewBoard`), what a page may not change (`Locked`), and reading and saving (`App.ReadForChange`, `File.Save`) | `transit`, `catalog`, `providers`, `awtrix`, `config`, `configedit`, `directory`, `fetch`, `fold`, `scheduler`, `source`, `suggest`, `tomlout` |
+| `internal/app` | what a user interface does, without showing it: opening systems (`App.OpenSource`, `OpenNew`), what to fetch for boards (`App.Boards`), helping stop searches (`RankStops`, `SuggestStops`), checking a new board's stops (`App.CheckStops`), and changing the configuration file: a change as data (`BoardChange`, `NewBoard`), what a page may not change (`Locked`), and reading and saving (`App.ReadForChange`, `File.Save`) | `transit`, `catalog`, `providers`, `atomicfile`, `awtrix`, `config`, `configedit`, `directory`, `fetch`, `fold`, `scheduler`, `source`, `suggest`, `tomlout` |
 | `internal/service` | running the boards of a configuration on its clock (`Clock`), also as it changes (`Live`) | `transit`, `awtrix`, `app`, `clockout`, `config`, `scheduler`, `source` |
-| `internal/httpapi` | the API that `serve` answers, its caches (`memo`, `pool`), the changes it saves (`Server.write`), and who may use it (`Secure`) | `transit`, `catalog`, `app`, `config`, `configedit`, `directory`, `fetch`, `termout` (`Clean`, `NextText`) |
+| `internal/httpapi` | the API that `serve` answers, its caches (`memo`, `pool`), the changes it saves (`Server.write`), and who may use it (`Secure`) | `transit`, `catalog`, `app`, `atomicfile`, `config`, `configedit`, `directory`, `fetch`, `termout` (`Clean`, `NextText`) |
 | `internal/reload` | noticing that a file changed, once two reads agree, or at once after a save (`Watcher`) | none |
 | `internal/web` | the embedded pages, which use the API | none |
 | `internal/configedit` | changing the configuration file as text, so comments stay: adding or removing a board (`Append`, `RemoveBoard`), changing settings (`Set`), converting and ordering the file (`Tidy`), comparing what two files mean (`SameMeaning`), and hiding secrets in one for showing (`Mask`) | `transit`, `catalog`, `atomicfile`, `config`, `directory`, `fold`, `render`, `termout`, `tomlout` |

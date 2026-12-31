@@ -11,6 +11,8 @@ export function el(tag, cls, ...kids) {
   return e;
 }
 
+export const notice = (title, body, ...more) => el('div', 'notice', el('b', '', title), ...(body ? [el('p', '', body)] : []), ...more);
+
 // show puts kids in root only where they differ, so that a refresh does not
 // undo a selection or move focus.
 export function show(root, kids) {
@@ -170,7 +172,7 @@ const list = (words) => words.join(' and ');
 
 // board draws b as it is at now, the server's time in milliseconds, from an
 // answer that is age old.
-export function board(b, now, longWaits, age) {
+function board(b, now, longWaits, age) {
   const heading = el('h2', '', b.title);
   const where = [b.name, b.clock?.includes(' ') ? b.clock : ''].filter(Boolean).join(', ');
   if (b.name) heading.id = `board-${b.name}`;
@@ -204,7 +206,7 @@ export function board(b, now, longWaits, age) {
   return out;
 }
 
-export function legend() {
+function legend() {
   return el('div', 'key', el('span', '', 'Minutes until departure'), el('span', '', '* from the schedule, not live'), el('span', '', 'Struck through: canceled'));
 }
 

@@ -113,7 +113,8 @@ curl -X PATCH "$api/boards/times-square" -H "If-Match: $version" \
 ```
 
 - A request is saved whole or not at all, and is in use when it is answered. The
-  clock follows a moment later. Comments and the rest of the file stay.
+  clock follows a moment later. Comments and the rest of the file stay, but
+  for comments inside a list or a table of short names that changes.
 - `values` go by the setting's `key` in `/api/v1/config`, whose `kind` says what to
   give: text, a duration such as `"90s"`, a number, `true` or `false`, a list, or
   an object of short names for `labels`. `null` takes a setting out.

@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/mjrossi/urbanist-timetable/internal/app"
+	"github.com/mjrossi/urbanist-timetable/internal/config"
 	"github.com/mjrossi/urbanist-timetable/internal/web"
 )
 
@@ -119,5 +121,32 @@ func TestFilesAreCheckedForChanges(t *testing.T) {
 	}
 	if w := get(t, "/static/app.css", "If-None-Match", `"other"`); w.Code != http.StatusOK {
 		t.Errorf("changed: %d, want 200", w.Code)
+	}
+}
+
+// Without words here, a setting would show its key and a layout nothing else.
+func TestEverySettingHasWords(t *testing.T) {
+	b, err := fs.ReadFile(web.Files(), "forms.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	has := func(key, open string) bool {
+		return regexp.MustCompile(`(?m)^  '?` + regexp.QuoteMeta(key) + `'?: ` + regexp.QuoteMeta(open)).Match(b)
+	}
+	for _, s := range config.Settings() {
+		if app.Locked(&config.File{}, s) != "" {
+			continue
+		}
+		if !has(s.Key, "{ label: ") {
+			t.Errorf("forms.js has no words for %s", s.Key)
+		}
+		if s.Key != "clock.layout" {
+			continue
+		}
+		for _, c := range s.Choices {
+			if !has(c, "[") {
+				t.Errorf("forms.js does not describe the layout %s", c)
+			}
+		}
 	}
 }
