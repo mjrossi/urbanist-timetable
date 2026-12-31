@@ -1,0 +1,236 @@
+// What both pages show: boards, credits and the state of the connection.
+
+export const $ = (id) => document.getElementById(id);
+
+// el makes an element. Text goes in as text nodes, never as HTML, because it
+// comes from feeds.
+export function el(tag, cls, ...kids) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  e.append(...kids);
+  return e;
+}
+
+// show puts kids in root only where they differ, so that a refresh does not
+// undo a selection or move focus.
+export function show(root, kids) {
+  const old = [...root.childNodes];
+  kids.forEach((kid, i) => {
+    if (!old[i]) root.append(kid);
+    else if (!old[i].isEqualNode(kid)) old[i].replaceWith(kid);
+  });
+  old.slice(kids.length).forEach((e) => e.remove());
+}
+
+export class Refusal extends Error {
+  constructor(message, status) {
+    super(message);
+    this.status = status;
+  }
+}
+
+// load reads the API. A Refusal has the server's own explanation; any other
+// error is a server that did not answer.
+export async function load(path, signal) {
+  const r = await fetch(`/api/v1${path}`, { signal, headers: { Accept: 'application/json' } });
+  const type = r.headers.get('Content-Type') ?? '';
+  if (!r.ok) throw new Refusal(type.includes('json') ? (await r.json()).detail : `The server answered ${r.status}.`, r.status);
+  if (!type.includes('json')) throw new Error('not the API');
+  return r.json();
+}
+
+// Dark or white text, whichever contrasts more with the line's color.
+function inkOn(color) {
+  const [r, g, b] = [1, 3, 5]
+    .map((i) => parseInt(color.slice(i, i + 2), 16) / 255)
+    .map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+  const y = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  return 1.05 / (y + 0.05) >= (y + 0.05) / 0.058 ? '#ffffff' : '#1b1712';
+}
+
+export function badge(line) {
+  const b = el('span', line.color ? 'badge' : 'badge blank', line.name);
+  if (line.color) {
+    b.style.backgroundColor = line.color;
+    b.style.color = inkOn(line.color);
+  }
+  return b;
+}
+
+const minute = 60_000;
+
+// A time such as 2027-01-04T11:49:10-05:00 reads as the stop's own clock.
+const clockOf = (at) => at.slice(11, 16);
+
+// dayAt is the date at the stop, whose offset at has, at the time ms.
+function dayAt(ms, at) {
+  const [, sign, h, m] = /([+-])(\d\d):(\d\d)$/.exec(at) ?? ['', '+', '00', '00'];
+  return new Date(ms + (sign === '-' ? -1 : 1) * (h * 60 + +m) * minute);
+}
+
+function wait(d, now, longWaits) {
+  const minutes = Math.max(0, Math.floor((Date.parse(d.at) - now) / minute));
+  if (minutes < 60 || longWaits === 'minutes') {
+    return { big: minutes ? String(minutes) : 'now', unit: minutes ? 'min' : '', said: minutes ? `${minutes} ${minutes === 1 ? 'minute' : 'minutes'}` : 'now' };
+  }
+  const day = dayAt(Date.parse(d.at), d.at);
+  const today = dayAt(now, d.at).toISOString().slice(0, 10) === day.toISOString().slice(0, 10);
+  const text = (today ? '' : day.toLocaleDateString('en', { weekday: 'short', timeZone: 'UTC' }) + ' ') + clockOf(d.at);
+  return { big: text, unit: '', said: `at ${text}`, clock: true };
+}
+
+function time(d, i, now, longWaits) {
+  const w = wait(d, now, longWaits);
+  const cls = [i ? 'later' : 'first', w.clock ? 'word clock' : w.big === 'now' ? 'word' : '', d.live ? '' : 'sched', d.canceled ? 'cut' : ''];
+  const shown = el('span', '', w.big);
+  shown.setAttribute('aria-hidden', 'true');
+  const said = w.said + (d.canceled ? ', canceled' : d.live ? '' : ', from the schedule');
+  const out = [el('span', cls.filter(Boolean).join(' '), shown, el('span', 'sr', `${said}. `))];
+  if (!i) {
+    const unit = el('small', '', w.unit);
+    unit.setAttribute('aria-hidden', 'true');
+    out.push(unit);
+  }
+  return out;
+}
+
+// columns keeps the times of rows with fewer departures in line.
+function row(r, twoWay, columns, now, longWaits) {
+  const times = el('div', 'times');
+  r.departures.forEach((d, i) => times.append(...time(d, i, now, longWaits)));
+  for (let i = r.departures.length; i < columns; i++) times.append(el('span', 'later'));
+  const dest = r.headsign + (twoWay && r.direction ? ` (${r.direction})` : '');
+  return el('li', 'row', badge(r.line), el('div', 'dest', dest || '\u2014'), times);
+}
+
+const list = (words) => words.join(' and ');
+
+// board draws b as it is at now, the server's time in milliseconds.
+export function board(b, now, longWaits) {
+  const heading = el('h2', '', b.title);
+  const where = [b.name, b.clock?.includes(' ') ? b.clock : ''].filter(Boolean).join(', ');
+  const out = el('section', 'board', el('header', '', heading, el('div', 'where', where)));
+  const say = (text) => out.append(el('p', 'msg', text));
+  const rows = b.rows
+    .map((r) => ({ ...r, departures: r.departures.filter((d) => Date.parse(d.at) - now > -minute / 4) }))
+    .filter((r) => r.departures.length);
+  if (b.loading) say('Loading. The first time can take a few minutes, while the schedule downloads.');
+  else if (b.error) say(b.error);
+  else if (rows.length) {
+    const key = (r) => `${r.line.name}\n${r.headsign}`;
+    const ul = el('ul', 'rows');
+    ul.setAttribute('role', 'list');
+    const columns = Math.max(...rows.map((r) => r.departures.length));
+    for (const r of rows) ul.append(row(r, rows.filter((o) => key(o) === key(r)).length > 1, columns, now, longWaits));
+    out.append(ul);
+  } else {
+    say(`No departures in the next ${b.window_minutes} minutes.${b.next ? ` Next at ${b.next}.` : ''}`);
+    if (b.hidden) say(`This board's lines, directions or destinations leave out ${b.hidden} others.`);
+  }
+  for (const s of b.schedule_only ?? []) {
+    const unset = `${s.vars.length > 1 ? 'are' : 'is'} not set where Urbanist Timetable runs`;
+    if (b.error) say(`${list(s.vars)} ${unset}, so only the schedule was tried.`);
+    else say(`From the schedule only: live times need ${list(s.vars)}, which ${unset}.`);
+  }
+  for (const p of b.problems ?? []) say(p);
+  return out;
+}
+
+export function legend() {
+  return el('div', 'key', el('span', '', 'Minutes until departure'), el('span', '', '* from the schedule, not live'), el('span', '', 'Struck through: canceled'));
+}
+
+export function credits(list, notice) {
+  const out = el('footer', 'credits');
+  for (const c of list ?? []) {
+    const p = el('p', '', c.text);
+    if (c.url && /^https?:/.test(c.url)) {
+      const a = el('a', '', c.label || 'Terms');
+      a.href = c.url;
+      a.target = '_blank';
+      a.rel = 'noreferrer';
+      p.append(' ', a);
+    }
+    out.append(p);
+  }
+  if (notice) out.append(el('p', '', notice));
+  return out;
+}
+
+const refreshEvery = 30_000;
+const loadingEvery = 5_000;
+
+// follow keeps the boards at path up to date while the page is visible, and
+// counts down in between. A failed refresh keeps what is shown.
+export function follow(path, { after, empty }) {
+  let data;
+  let got = 0;
+  let asked = 0;
+  let timer;
+  let trouble = '';
+  let done = false;
+
+  const draw = () => {
+    const age = Date.now() - got;
+    if (data) {
+      const now = Date.parse(data.at) + age;
+      const boards = data.boards.map((b) => board(b, now, data.long_waits));
+      if (data.error) boards.push(el('p', 'notice', data.error));
+      show($('boards'), boards.length ? boards : empty(data));
+      show($('after'), [...(boards.length && !data.error ? [legend()] : []), ...after(data), credits(data.credits, data.notice)]);
+      $('updated').textContent = new Date(got).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+      $('updated').title = 'Last updated';
+    }
+    $('connection').hidden = !trouble;
+    if ($('connection-what').textContent !== trouble) $('connection-what').textContent = trouble;
+    const minutes = Math.floor(age / minute);
+    const old = minutes < 1 ? 'less than a minute' : minutes === 1 ? '1 minute' : `${minutes} minutes`;
+    $('connection-age').textContent = `${data ? `These times are ${old} old. ` : ''}Trying again every 30 seconds.`;
+  };
+
+  // keep puts back what a board had while its next answer is loading.
+  const keep = (next) => {
+    next.boards = next.boards.map((b, i) => {
+      const old = data?.boards[i];
+      return b.loading && old?.rows.length && old.name === b.name ? old : b;
+    });
+    return next;
+  };
+
+  const refresh = async () => {
+    clearTimeout(timer);
+    if (document.hidden || done) return;
+    asked = Date.now();
+    const mine = asked;
+    let pause = refreshEvery;
+    try {
+      const next = await load(path, AbortSignal.timeout(refreshEvery * 4));
+      if (next.boards.some((b) => b.loading)) pause = loadingEvery;
+      data = keep(next);
+      got = Date.now();
+      trouble = '';
+    } catch (e) {
+      if (!data && e instanceof Refusal && e.status < 500) {
+        // Asking again gets the same answer.
+        clearInterval(ticking);
+        done = true;
+        show($('boards'), [el('p', 'none', e.message)]);
+        return;
+      }
+      trouble = e instanceof Refusal ? e.message : 'Can\u2019t reach Urbanist Timetable.';
+    }
+    if (mine !== asked) return;
+    draw();
+    timer = setTimeout(refresh, pause);
+  };
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden || done) return;
+    draw();
+    clearTimeout(timer);
+    timer = setTimeout(refresh, Math.max(0, asked + refreshEvery / 2 - Date.now()));
+  });
+  const ticking = setInterval(() => document.hidden || (!data && !trouble) || draw(), 1000);
+  show($('boards'), [el('p', 'none', 'Loading departures\u2026')]);
+  refresh();
+}

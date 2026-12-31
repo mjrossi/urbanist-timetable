@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Departures – Urbanist Timetable</title>
+<meta name="theme-color" data-scheme="light" media="(prefers-color-scheme: light)" content="#f8e4cf">
+<meta name="theme-color" data-scheme="dark" media="(prefers-color-scheme: dark)" content="#2b1f15">
+<script src="/static/theme.js"></script>
+<link rel="icon" href="/static/icon.svg">
+<link rel="stylesheet" href="/static/app.css">
+<script type="module" src="/static/departures.js"></script>
+</head>
+<body>
+<div class="sheet">
+  <header class="mast">
+    <div class="name">Urbanist <span>Timetable</span></div>
+    <div class="mast-side"><span id="updated"></span><button class="theme" id="theme" type="button" aria-label="Theme" hidden><svg width="18" height="18" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.75"></circle><path d="M8 2.25a5.75 5.75 0 0 1 0 11.5Z"></path></svg></button></div>
+  </header>
+  <nav aria-label="Main"><a href="/" aria-current="page">Departures</a><a href="/find">Find a stop</a></nav>
+  <main>
+    <h1 class="sr">Departures</h1>
+    <div class="notice" id="connection" hidden><b id="connection-what" role="status"></b> <span id="connection-age"></span></div>
+    <div class="boards" id="boards"></div>
+    <div id="after"></div>
+    <noscript><p class="notice">This page needs JavaScript to show departures.</p></noscript>
+  </main>
+</div>
+</body>
+</html>
