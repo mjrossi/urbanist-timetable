@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/mjrossi/urbanist-timetable/internal/app"
-	"github.com/mjrossi/urbanist-timetable/internal/config"
 	"github.com/mjrossi/urbanist-timetable/internal/directory"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit/catalog"
@@ -49,8 +48,14 @@ func writeBody(w http.ResponseWriter, status int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-// missingKeys is the error for variables that are not set.
-func missingKeys(vars []string) error { return &config.MissingEnvError{Names: vars} }
+// notSet says that vars are not in the environment.
+func notSet(vars []string) string {
+	verb := " is"
+	if len(vars) > 1 {
+		verb = " are"
+	}
+	return strings.Join(vars, " and ") + verb + " not set where Urbanist Timetable runs."
+}
 
 // seeLog ends a sentence about an error whose text could hold a secret.
 const seeLog = " The log says why."
@@ -64,11 +69,7 @@ func explain(err error, otherwise string) string {
 	var timeout net.Error
 	var dial *net.OpError
 	if vars := app.MissingVars(err); len(vars) > 0 {
-		verb := " is"
-		if len(vars) > 1 {
-			verb = " are"
-		}
-		return strings.Join(vars, " and ") + verb + " not set where Urbanist Timetable runs."
+		return notSet(vars)
 	}
 	if s := sentences(err); len(s) > 0 {
 		return strings.Join(s, " ")

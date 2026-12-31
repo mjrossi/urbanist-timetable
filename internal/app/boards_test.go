@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/go-cmp/cmp"
 
@@ -100,7 +101,7 @@ func TestBoardsSaysWhatToFetch(t *testing.T) {
 		t.Fatal(err)
 	}
 	metro, bus := boards[0], boards[1]
-	if metro.PerRow != 2 || metro.Fetch.Window != config.DefaultWindow || metro.Fetch.Stops[0].StopID != "s1" {
+	if metro.Config.PerRow != 2 || metro.Fetch.Window != config.DefaultWindow || metro.Fetch.Stops[0].StopID != "s1" {
 		t.Errorf("metro = %+v", metro.Fetch)
 	}
 	if diff := cmp.Diff(map[string]string{"demo:s3": "demo"}, bus.Fetch.FallbackBlocks); diff != "" {
@@ -254,5 +255,58 @@ func TestOpenSavedRemembersAWorkingProvider(t *testing.T) {
 				t.Errorf("notes %v and broken %v remain", after.Notes, after.Broken)
 			}
 		})
+	}
+}
+
+func TestSchedulerBoardUsesBoardTimezone(t *testing.T) {
+	src := `[clock]
+url = "http://clock.local"
+timezone = "Europe/Lisbon"
+quiet_hours = "23:00-06:00"
+[providers.demo]
+[[providers.demo.lines]]
+id = "azul"
+headway = "6m"
+[[boards]]
+name = "lisbon"
+system = "demo"
+stop = "s1"
+clock = { active_hours = "07:00-09:00" }
+[[boards]]
+name = "tokyo"
+system = "demo"
+stop = "s1"
+clock = { timezone = "Asia/Tokyo", active_hours = "07:00-09:00" }
+`
+	cfg, err := config.Parse([]byte(src), func(string) (string, bool) { return "", false })
+	if err != nil {
+		t.Fatal(err)
+	}
+	provs := map[string]transit.Provider{"demo": nil}
+	// 08:00 in Lisbon is 17:00 in Tokyo, so only the Lisbon board is active.
+	instant := time.Date(2026, 11, 24, 8, 0, 0, 0, time.UTC)
+	tests := []struct {
+		board, zone string
+		active      bool
+	}{
+		{"lisbon", "Europe/Lisbon", true},
+		{"tokyo", "Asia/Tokyo", false},
+	}
+	for i, tt := range tests {
+		sb, err := SchedulerBoard(cfg, cfg.Boards[i], provs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if sb.Name != tt.board || sb.Location.String() != tt.zone {
+			t.Errorf("board %s: location = %s, want %s", sb.Name, sb.Location, tt.zone)
+		}
+		if got := sb.Active(instant.In(sb.Location)); got != tt.active {
+			t.Errorf("board %s: active = %v, want %v", sb.Name, got, tt.active)
+		}
+		// 00:30 in Lisbon is 09:30 in Tokyo.
+		night := time.Date(2026, 11, 24, 0, 30, 0, 0, time.UTC)
+		if sb.Quiet(instant.In(sb.Location)) || !sb.Quiet(night.In(sb.Location)) {
+			t.Errorf("board %s: quiet hours do not follow the top-level time zone", sb.Name)
+		}
 	}
 }

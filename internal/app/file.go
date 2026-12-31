@@ -51,7 +51,7 @@ func (a *App) ReadForChange() (File, error) {
 		return File{}, fmt.Errorf("fix %s first: %w", f.Path, err)
 	}
 	f.File = file
-	return f, err
+	return f, nil
 }
 
 // Save writes text to the file, or creates it. If the file is no longer as f

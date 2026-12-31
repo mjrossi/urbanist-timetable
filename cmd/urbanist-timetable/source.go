@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"io/fs"
-	"time"
 
 	"github.com/urfave/cli/v3"
 
@@ -18,7 +17,7 @@ import (
 
 // newApp is the shared core with the options the global flags give.
 func newApp(c *cli.Command) *app.App {
-	return &app.App{ConfigPath: c.String("config"), Dir: newDirectory(c), Options: providerOptions(c), Now: func() time.Time { return clock() }}
+	return &app.App{ConfigPath: c.String("config"), Dir: newDirectory(c), Options: providerOptions(c), Now: clock}
 }
 
 // openSource opens the block, system or provider type a command names.

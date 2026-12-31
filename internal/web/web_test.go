@@ -112,7 +112,12 @@ func TestFilesAreCheckedForChanges(t *testing.T) {
 	if tag == "" || w.Header().Get("Cache-Control") != "no-cache" {
 		t.Fatalf("ETag %q, Cache-Control %q", tag, w.Header().Get("Cache-Control"))
 	}
-	if w := get(t, "/static/app.css", "If-None-Match", tag); w.Code != http.StatusNotModified {
-		t.Errorf("unchanged: %d, want 304", w.Code)
+	for _, have := range []string{tag, "W/" + tag, `"other", ` + tag} {
+		if w := get(t, "/static/app.css", "If-None-Match", have); w.Code != http.StatusNotModified {
+			t.Errorf("If-None-Match %s: %d, want 304", have, w.Code)
+		}
+	}
+	if w := get(t, "/static/app.css", "If-None-Match", `"other"`); w.Code != http.StatusOK {
+		t.Errorf("changed: %d, want 200", w.Code)
 	}
 }

@@ -274,11 +274,13 @@ export function follow(path, { after, empty, patience = 20_000 }) {
     let pause = refreshEvery;
     try {
       const next = await load(path, AbortSignal.timeout(patience));
+      if (mine !== asked) return;
       if (next.boards.some((b) => b.loading)) pause = loadingEvery;
       data = keep(next);
       got = Date.now();
       trouble = '';
     } catch (e) {
+      if (mine !== asked) return;
       if (!data && e instanceof Refusal && e.status < 500) {
         // Asking again gets the same answer.
         clearInterval(ticking);
@@ -288,7 +290,6 @@ export function follow(path, { after, empty, patience = 20_000 }) {
       }
       trouble = e instanceof Refusal ? e.message : 'Can\u2019t reach Urbanist Timetable.';
     }
-    if (mine !== asked) return;
     draw();
     timer = setTimeout(refresh, pause);
   };

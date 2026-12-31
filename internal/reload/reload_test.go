@@ -73,7 +73,8 @@ func TestWatcher(t *testing.T) {
 				ctx, cancel := context.WithCancel(t.Context())
 				var mu sync.Mutex
 				var got []string
-				w := &reload.Watcher{Path: path, Changed: func(b []byte, err error) {
+				w, first, firstErr := reload.New(path, 0)
+				w.Changed = func(b []byte, err error) {
 					mu.Lock()
 					defer mu.Unlock()
 					switch {
@@ -84,7 +85,8 @@ func TestWatcher(t *testing.T) {
 					default:
 						got = append(got, string(b))
 					}
-				}}
+				}
+				w.Changed(first, firstErr)
 				done := make(chan struct{})
 				go func() { defer close(done); w.Run(ctx) }()
 				synctest.Wait()
@@ -123,7 +125,9 @@ func TestLook(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		var got []string
-		w := &reload.Watcher{Path: path, Changed: func(b []byte, _ error) { got = append(got, string(b)) }}
+		w, first, _ := reload.New(path, 0)
+		got = append(got, string(first))
+		w.Changed = func(b []byte, _ error) { got = append(got, string(b)) }
 		done := make(chan struct{})
 		go func() { defer close(done); w.Run(ctx) }()
 		synctest.Wait()

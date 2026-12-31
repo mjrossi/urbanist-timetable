@@ -3,12 +3,14 @@
 package web
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"embed"
 	"encoding/hex"
 	"io/fs"
 	"net/http"
 	"path"
+	"time"
 )
 
 //go:embed static
@@ -82,10 +84,6 @@ func Handler() http.Handler {
 		h.Set("Content-Type", f.typ)
 		h.Set("Cache-Control", "no-cache")
 		h.Set("ETag", f.etag)
-		if r.Header.Get("If-None-Match") == f.etag {
-			w.WriteHeader(http.StatusNotModified)
-			return
-		}
-		_, _ = w.Write(f.body)
+		http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(f.body))
 	})
 }

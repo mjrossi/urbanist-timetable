@@ -1,7 +1,7 @@
 package main
 
 import (
-	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -10,7 +10,6 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
-	"os"
 	"sync"
 	"time"
 
@@ -72,9 +71,8 @@ func serve(ctx context.Context, c *cli.Command) error {
 	defer cancel()
 	clock := service.NewLive(ctx, service.Options{State: c.String("state"), Version: version, Log: log})
 	f := &follower{app: a, path: path, clock: clock, log: log}
-	b, readErr := os.ReadFile(path)
+	watcher, b, readErr := reload.New(path, reloadEvery)
 	first := f.open(ctx, b, readErr)
-	watcher := &reload.Watcher{Path: path, Every: reloadEvery}
 	api := httpapi.New(httpapi.Config{App: a, Log: log, Clock: clock.State, Save: func(file app.File, text string) error {
 		if err := file.Save(text); err != nil {
 			return err
@@ -85,14 +83,10 @@ func serve(ctx context.Context, c *cli.Command) error {
 	// Only the newest state waits for the clock, which can take seconds to
 	// answer when it is off.
 	forClock := make(chan httpapi.State, 1)
-	last, lastErr := b, readErr
-	watcher.Changed = func(now []byte, err error) {
-		st := first
-		if !bytes.Equal(now, last) || (err == nil) != (lastErr == nil) || errors.Is(err, fs.ErrNotExist) != errors.Is(lastErr, fs.ErrNotExist) {
-			st = f.open(ctx, now, err)
-			api.Set(st)
-		}
-		first, last, lastErr = st, now, err
+	forClock <- first
+	watcher.Changed = func(b []byte, err error) {
+		st := f.open(ctx, b, err)
+		api.Set(st)
 		select {
 		case <-forClock:
 		default:
@@ -109,7 +103,7 @@ func serve(ctx context.Context, c *cli.Command) error {
 	if err != nil {
 		return err
 	}
-	listener, err := new(net.ListenConfig).Listen(ctx, "tcp", c.String("listen"))
+	listener, err := new(net.ListenConfig).Listen(ctx, "tcp", listenAddress(c))
 	if err != nil {
 		return fmt.Errorf("%w; choose another address with --listen", err)
 	}
@@ -138,6 +132,10 @@ func serve(ctx context.Context, c *cli.Command) error {
 	})
 	return serveUntilDone(ctx, listener, handler, log)
 }
+
+// listenAddress is where to listen. A variable that is set but empty means
+// the default: Go would listen on every interface for it.
+func listenAddress(c *cli.Command) string { return cmp.Or(c.String("listen"), defaultListen) }
 
 // follower opens the configuration each time that it changes.
 type follower struct {

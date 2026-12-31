@@ -5,12 +5,12 @@ import (
 	"io/fs"
 	"log/slog"
 	"reflect"
+	"slices"
 	"time"
 
 	"github.com/mjrossi/urbanist-timetable/internal/app"
 	"github.com/mjrossi/urbanist-timetable/internal/config"
 	"github.com/mjrossi/urbanist-timetable/internal/directory"
-	"github.com/mjrossi/urbanist-timetable/internal/scheduler"
 )
 
 // State is a configuration as it was opened.
@@ -78,10 +78,9 @@ func (s *Server) Set(st State) {
 	}
 	if prev != nil {
 		for _, b := range st.Saved.Boards {
-			for _, old := range prev.Saved.Boards {
-				if sameBoard(old, b) {
-					a.boards.adopt(prev.boards, b.Config.Name)
-				}
+			i := slices.IndexFunc(prev.Saved.Boards, func(old app.SavedBoard) bool { return reflect.DeepEqual(old.Config, b.Config) })
+			if i >= 0 && app.SameProviders(b.Config, prev.Saved.Providers, st.Saved.Providers) {
+				a.boards.adopt(prev.boards, b.Config.Name)
 			}
 		}
 	}
@@ -96,23 +95,6 @@ func sameSources(a, b *config.File) bool {
 	}
 	for name := range a.Blocks() {
 		if a.Credit(name) != b.Credit(name) {
-			return false
-		}
-	}
-	return true
-}
-
-// sameBoard reports whether a and b are one board, reading the same providers.
-func sameBoard(a, b app.SavedBoard) bool {
-	if !reflect.DeepEqual(a.Config, b.Config) || len(a.Fetch.Stops) != len(b.Fetch.Stops) {
-		return false
-	}
-	same := func(x, y *scheduler.Source) bool {
-		return x == nil && y == nil || x != nil && y != nil && x.Provider == y.Provider
-	}
-	for i := range a.Fetch.Stops {
-		x, y := &a.Fetch.Stops[i], &b.Fetch.Stops[i]
-		if !same(x, y) || !same(x.Fallback, y.Fallback) {
 			return false
 		}
 	}

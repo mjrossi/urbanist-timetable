@@ -20,12 +20,21 @@ const Notice = "Urbanist Timetable is not affiliated with or endorsed by these a
 // covers the feeds behind its API too.
 const transitlandTerms = "https://www.transit.land/terms"
 
+// Credit says whose data a display shows.
+type Credit struct {
+	Text string `json:"text"`
+	// URL is where the data's terms are, or empty, and Label the text of a
+	// link to it.
+	URL   string `json:"url,omitempty"`
+	Label string `json:"label,omitempty"`
+}
+
 // SearchCredit is the credit for search results from Transitland.
-var SearchCredit = transit.Credit{Text: "Some results are from Transitland.", URL: transitlandTerms, Label: "Transitland terms"}
+var SearchCredit = Credit{Text: "Some results are from Transitland.", URL: transitlandTerms, Label: "Transitland terms"}
 
 // CatalogCredit is the credit for a verified system's data, shown at now.
-func CatalogCredit(s catalog.System, now time.Time) transit.Credit {
-	return transit.Credit{
+func CatalogCredit(s catalog.System, now time.Time) Credit {
+	return Credit{
 		Text:  strings.ReplaceAll(s.Credit, "{year}", strconv.Itoa(now.Year())),
 		URL:   s.CreditURL,
 		Label: "Terms",
@@ -36,31 +45,27 @@ func CatalogCredit(s catalog.System, now time.Time) transit.Credit {
 // verified systems, called names. provs are the providers opened for them, by
 // the same names; one that has not loaded its data yet cannot name its
 // publisher. It makes no request.
-func (a *App) Credits(file *config.File, provs map[string]transit.Provider, names []string) []transit.Credit {
-	var out []transit.Credit
+func (a *App) Credits(file *config.File, provs map[string]transit.Provider, names []string) []Credit {
+	var out []Credit
 	for _, name := range names {
-		settings, written := file.Blocks()[name]
-		if !written {
-			settings = map[string]any{"system": name}
-		}
 		who := name
 		if p, ok := provs[name].(transit.Publisher); ok && p.Publisher() != "" {
 			who = p.Publisher()
 		}
-		out = a.addCredit(out, name, settings, file.Credit(name), who)
+		out = a.addCredit(out, name, file.Blocks()[name], file.Credit(name), who)
 	}
 	return out
 }
 
 // SystemCredits is Credits for a system that was looked up.
-func (a *App) SystemCredits(sys directory.System, b directory.Block) []transit.Credit {
+func (a *App) SystemCredits(sys directory.System, b directory.Block) []Credit {
 	return a.addCredit(nil, "", b.Settings(), config.SourceCredit{Credit: b.Credit, License: b.License}, sys.Title())
 }
 
-func (a *App) addCredit(to []transit.Credit, name string, settings map[string]any, given config.SourceCredit, who string) []transit.Credit {
+func (a *App) addCredit(to []Credit, name string, settings map[string]any, given config.SourceCredit, who string) []Credit {
 	id, typ := catalog.Identify(name, settings)
 	sys, verified := catalog.Get(id)
-	c := transit.Credit{Text: given.Credit}
+	c := Credit{Text: given.Credit}
 	who = strings.TrimSuffix(who, ".")
 	switch {
 	case typ == "demo":
