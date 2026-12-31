@@ -248,6 +248,15 @@ func TestResolve(t *testing.T) {
 		},
 	}
 	d := newServer(t).directory("", "key")
+	for id, want := range map[string][2]string{
+		"mdb-53":     {"", "http://www.bart.gov/schedules/developers/developer-license-agreement"},
+		"mdb-54":     {"", ""},
+		"f-9q9-bart": {"Data from Bay Area Rapid Transit (BART), through Transitland.", ""},
+	} {
+		if _, b, err := d.Resolve(t.Context(), id); err != nil || b.Credit != want[0] || b.License != want[1] {
+			t.Errorf("%s: credit %q, license %q, error %v; want %q", id, b.Credit, b.License, err, want)
+		}
+	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
 			sys, b, err := d.Resolve(t.Context(), tt.id)
@@ -464,6 +473,25 @@ func TestBlockTOMLKeepsEveryKey(t *testing.T) {
 		"timetable = false\n"
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("TOML (-want +got):\n%s", diff)
+	}
+}
+
+func TestBlockTOMLCredits(t *testing.T) {
+	b := directory.Block{Type: "transitland", Options: map[string]any{"feed": "f-x"}, Credit: "Data from X.", License: "https://example.org/terms"}
+	got, err := b.TOML("x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "[providers.x]\n" +
+		"type = \"transitland\"\n" +
+		"feed = \"f-x\"\n" +
+		"credit = \"Data from X.\"\n" +
+		"license = \"https://example.org/terms\"\n"
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("TOML (-want +got):\n%s", diff)
+	}
+	if _, ok := b.Settings()["credit"]; ok {
+		t.Error("the credit is no setting of the provider's")
 	}
 }
 

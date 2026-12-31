@@ -14,6 +14,9 @@ version may break configuration.
 - When `agencies`, `stops` or the questions of `config add` and `config edit`
   find nothing, they suggest the search you probably meant, such as
   `did you mean "embarcadero"?`.
+- A `[providers]` section can say whose data it reads, with `credit` and
+  `license`. `config add` writes the license that a directory states, and
+  `systems` shows the credit that a verified system asks for.
 
 ### Changed
 

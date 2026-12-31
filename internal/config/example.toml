@@ -51,6 +51,12 @@ timezone = "Europe/Lisbon"
 # api_key_param = "key"    # added to each realtime URL as ?key=...
 # timetable = false   # realtime trips only, for feeds whose trips do not match the schedule's
 #
+# Any section can say whose data it is, for the web app to show under the
+# departures. Without these it names the publisher in the schedule, and says
+# that the license is not stated.
+# credit = "Data from Example Bus."
+# license = "CC-BY-4.0"   # an SPDX identifier, or the address of the terms
+#
 # A verified system with a setting of your own, here a key in a variable with
 # another name:
 # [providers.metro]

@@ -73,7 +73,7 @@ func TestSystemsCommands(t *testing.T) {
 		"list":               {[]string{"systems"}, []string{"Verified systems", "bart", "optional TFL_APP_KEY", "Show how to configure one"}},
 		"show":               {[]string{"systems", "bart"}, []string{"\n[[boards]]\nname = \"bart-embr\"\nsystem = \"bart\"\nstop = \"EMBR\"\n"}},
 		"show, with a key":   {[]string{"systems", "cta"}, []string{"# Set CTA_API_KEY in the environment.\n", "system = \"cta\"\n"}},
-		"show, key optional": {[]string{"systems", "tfl"}, []string{"# Optional: TFL_APP_KEY in the environment.\n", "system = \"tfl\"\n"}},
+		"show, key optional": {[]string{"systems", "tfl"}, []string{"# Optional: TFL_APP_KEY in the environment.\n", "# Credit: Powered by TfL Open Data. Contains OS data ", "system = \"tfl\"\n"}},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {

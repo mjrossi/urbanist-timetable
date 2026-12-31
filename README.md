@@ -392,5 +392,6 @@ together, [`CLAUDE.md`](./CLAUDE.md) for conventions,
 ## License
 
 Code is licensed under the [Apache License 2.0](./LICENSE). Transit data
-belongs to its publishers and keeps their licenses; see
+belongs to its publishers and keeps their licenses: see
+[`docs/data.md`](./docs/data.md) for what that asks of you, and
 [`NOTICE`](./NOTICE) for data included in this repository.

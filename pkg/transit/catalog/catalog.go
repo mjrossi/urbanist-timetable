@@ -58,7 +58,12 @@ type System struct {
 	SampleStop  string `toml:"sample_stop"`
 	InfoURL     string `toml:"info_url"`
 	DataLicense string `toml:"data_license"`
-	Notes       string `toml:"notes"`
+	// Credit is the sentence that credits the agency's data beside it, in the
+	// agency's words where it asks for some. {year} stands for this year.
+	Credit string `toml:"credit"`
+	// CreditURL is the page with the data's terms.
+	CreditURL string `toml:"credit_url"`
+	Notes     string `toml:"notes"`
 	// RequiredOptions are settings users must add, such as API keys.
 	RequiredOptions []string `toml:"required_options"`
 	// OptionalOptions are settings the system works without, such as an

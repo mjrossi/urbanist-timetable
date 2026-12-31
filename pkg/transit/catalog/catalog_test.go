@@ -34,6 +34,12 @@ func TestSystemsBuild(t *testing.T) {
 			if !strings.HasPrefix(s.InfoURL, "https://") {
 				t.Errorf("info_url %q should be an https URL", s.InfoURL)
 			}
+			if !strings.HasSuffix(s.Credit, ".") {
+				t.Errorf("credit %q should be a sentence", s.Credit)
+			}
+			if !strings.HasPrefix(s.CreditURL, "https://") {
+				t.Errorf("credit_url %q should be an https URL", s.CreditURL)
+			}
 			user := map[string]any{}
 			for _, k := range s.RequiredOptions {
 				user[k] = "dummy"

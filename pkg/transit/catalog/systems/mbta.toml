@@ -8,6 +8,8 @@ verified = "2026-12-25"
 sample_stop = "place-pktrm"
 info_url = "https://github.com/mbta/gtfs-documentation"
 data_license = "MBTA Developers License Agreement"
+credit = "Data from the MBTA."
+credit_url = "https://www.mbta.com/developers"
 notes = """
 Subway, bus, commuter rail and ferry in one feed. Rapid transit stations
 have IDs such as "place-pktrm" (Park Street). The timetable is a 20 MB

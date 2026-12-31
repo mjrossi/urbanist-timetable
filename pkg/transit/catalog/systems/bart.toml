@@ -8,6 +8,8 @@ verified = "2026-12-04"
 sample_stop = "EMBR"
 info_url = "https://www.bart.gov/schedules/developers"
 data_license = "BART Developer License Agreement"
+credit = "Data from BART."
+credit_url = "https://www.bart.gov/schedules/developers/developer-license-agreement"
 notes = """
 Station IDs are four letters, such as "EMBR". Destinations are long
 ("SFO / SF / Antioch"); shorten them with [boards.clock.labels]."""

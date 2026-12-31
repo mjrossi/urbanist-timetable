@@ -104,6 +104,9 @@ type Block struct {
 	Optional []Optional
 	// Comment explains where the block came from.
 	Comment string
+	// Credit and License are written with the settings but are not the
+	// provider's: see config.SourceCredit.
+	Credit, License string
 }
 
 // Optional is a setting that can be read from an environment variable.
@@ -130,6 +133,12 @@ func (b Block) TOML(name string) (string, error) {
 			return "", err
 		}
 		fmt.Fprintf(&sb, "%s = %s\n", k, s)
+	}
+	if b.Credit != "" {
+		fmt.Fprintf(&sb, "credit = %s\n", tomlout.String(b.Credit))
+	}
+	if b.License != "" {
+		fmt.Fprintf(&sb, "license = %s\n", tomlout.String(b.License))
 	}
 	for _, o := range b.Optional {
 		fmt.Fprintf(&sb, "# Optional, once %s is set:\n# %s = %s\n", o.Var, o.Key, tomlout.String("${"+o.Var+"}"))

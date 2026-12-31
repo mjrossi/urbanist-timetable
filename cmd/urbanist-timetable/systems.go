@@ -9,6 +9,7 @@ import (
 
 	"github.com/urfave/cli/v3"
 
+	"github.com/mjrossi/urbanist-timetable/internal/app"
 	"github.com/mjrossi/urbanist-timetable/internal/configedit"
 	"github.com/mjrossi/urbanist-timetable/internal/directory"
 	"github.com/mjrossi/urbanist-timetable/internal/termout"
@@ -103,6 +104,7 @@ func describeVerified(w io.Writer, s catalog.System) {
 	fmt.Fprintf(w, "# %s, %s (%s)\n", s.Title(), s.City, s.Country)
 	fmt.Fprintf(w, "# Status: %s, last verified %s. Data: %s.\n", s.Status, s.Verified, s.DataLicense)
 	fmt.Fprintf(w, "# More: %s\n", s.InfoURL)
+	fmt.Fprintf(w, "# Credit: %s Terms: %s\n", app.CatalogCredit(s, clock()).Text, s.CreditURL)
 	for line := range strings.SplitSeq(strings.TrimSpace(s.Notes), "\n") {
 		fmt.Fprintf(w, "# %s\n", line)
 	}

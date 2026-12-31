@@ -14,6 +14,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/mjrossi/urbanist-timetable/pkg/transit/catalog"
 )
 
 // DefaultTransitlandURL is Transitland's REST API.
@@ -268,13 +270,19 @@ func (d *Directory) lookupTransitland(ctx context.Context, id string) (System, B
 			opts["realtime_urls"] = realtime
 			sys.Data = DataRealtime
 		}
-		return sys, Block{Type: "gtfsrt", Options: opts, Comment: fmt.Sprintf("Feed URLs from Transitland (%s).", id)}, nil
+		b := Block{Type: "gtfsrt", Options: opts, Comment: fmt.Sprintf("Feed URLs from Transitland (%s).", id)}
+		if catalog.ValidLicense(sys.License) {
+			b.License = sys.License
+		}
+		return sys, b, nil
 	}
 	sys.Needs = []string{TransitlandKeyVar}
 	return sys, Block{
 		Type:    "transitland",
 		Options: map[string]any{"feed": id, "api_key": "${" + TransitlandKeyVar + "}"},
 		Comment: transitlandComment(id, len(ops.Operators) > 1),
+		// The API's departures do not name the agency.
+		Credit: fmt.Sprintf("Data from %s, through Transitland.", sys.Title()),
 	}, nil
 }
 

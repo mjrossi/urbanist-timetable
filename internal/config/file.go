@@ -21,6 +21,8 @@ import (
 type File struct {
 	cfg Config
 	old bool
+	// credits holds what the [providers] sections say about their data.
+	credits map[string]SourceCredit
 }
 
 // Old reports whether the file is in the format of v0.11 and earlier. The
@@ -41,6 +43,14 @@ func Read(path string) (*File, error) {
 
 // Decode decodes a file's contents, as Read does.
 func Decode(b []byte) (*File, error) {
+	f, err := decode(b)
+	if cerr := f.takeCredits(); err == nil {
+		err = cerr
+	}
+	return f, err
+}
+
+func decode(b []byte) (*File, error) {
 	var f File
 	dec := toml.NewDecoder(bytes.NewReader(b))
 	dec.DisallowUnknownFields()

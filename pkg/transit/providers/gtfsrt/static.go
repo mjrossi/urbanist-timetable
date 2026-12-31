@@ -9,6 +9,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -36,6 +37,10 @@ type static struct {
 	services  map[string]*service
 	freqs     map[string][]frequency
 	coverage  coverage
+	// publisher is feed_info.txt's, and agencies the distinct names in
+	// agency.txt.
+	publisher string
+	agencies  []string
 	// zr is the schedule zip, or nil once it cannot be read again.
 	zr *zip.Reader
 	// tt is nil when the schedule's stop times cannot be read.
@@ -152,7 +157,12 @@ func parseStatic(r io.ReaderAt, size int64) (*static, error) {
 	// and one of the calendar files, but a schedule without them still names
 	// lines and stops, so they are optional here.
 	var zones []string
-	err = readOptionalTable(zr, "agency.txt", func(r row) { zones = append(zones, r.get("agency_timezone")) })
+	err = readOptionalTable(zr, "agency.txt", func(r row) {
+		zones = append(zones, r.get("agency_timezone"))
+		if name := r.get("agency_name"); name != "" && !slices.Contains(s.agencies, name) {
+			s.agencies = append(s.agencies, strings.Clone(name))
+		}
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -179,6 +189,12 @@ func parseStatic(r io.ReaderAt, size int64) (*static, error) {
 		return nil, err
 	}
 	if s.coverage, err = readCoverage(zr, s.services); err != nil {
+		return nil, err
+	}
+	err = readOptionalTable(zr, "feed_info.txt", func(r row) {
+		s.publisher = cmp.Or(s.publisher, strings.Clone(r.get("feed_publisher_name")))
+	})
+	if err != nil {
 		return nil, err
 	}
 	return s, nil

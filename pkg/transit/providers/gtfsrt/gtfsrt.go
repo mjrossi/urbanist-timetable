@@ -108,6 +108,7 @@ var (
 	_ transit.StopNamer     = (*Provider)(nil)
 	_ transit.StopTimezoner = (*Provider)(nil)
 	_ transit.StopLiner     = (*Provider)(nil)
+	_ transit.Publisher     = (*Provider)(nil)
 )
 
 // Register adds the provider to r, built with opts.
@@ -455,6 +456,21 @@ func (p *Provider) StopTimezone(ctx context.Context, id string, now time.Time) (
 		return loc, true
 	}
 	return st.loc, st.zoned
+}
+
+// Publisher implements transit.Publisher from the schedule: its publisher, or
+// its agency when it has only one.
+func (p *Provider) Publisher() string {
+	st := p.currentStatic()
+	switch {
+	case st == nil:
+		return ""
+	case st.publisher != "":
+		return st.publisher
+	case len(st.agencies) == 1:
+		return st.agencies[0]
+	}
+	return ""
 }
 
 // StopLines implements transit.StopLiner from the timetable. It fails
