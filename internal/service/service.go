@@ -27,7 +27,7 @@ type Options struct {
 }
 
 // Clock polls the providers and pushes every board to the clock. Create it
-// with New.
+// with New or NewWith.
 type Clock struct {
 	cfg     *config.Config
 	opts    Options
@@ -38,11 +38,21 @@ type Clock struct {
 
 // New builds the clock's client and the providers, which o opens.
 func New(cfg *config.Config, o source.Opener, opts Options) (*Clock, error) {
-	client, err := NewClient(cfg)
-	if err != nil {
+	// A mistake in the clock's address is reported before one in a provider.
+	if _, err := NewClient(cfg); err != nil {
 		return nil, err
 	}
 	provs, err := o.OpenBlocks(cfg.Providers)
+	if err != nil {
+		return nil, err
+	}
+	return NewWith(cfg, provs, opts)
+}
+
+// NewWith is New with the providers already open, by section name, so that
+// others can share them.
+func NewWith(cfg *config.Config, provs map[string]transit.Provider, opts Options) (*Clock, error) {
+	client, err := NewClient(cfg)
 	if err != nil {
 		return nil, err
 	}

@@ -4,6 +4,7 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"maps"
@@ -81,13 +82,33 @@ type UnknownBoardError struct {
 
 func (e *UnknownBoardError) Error() string { return fmt.Sprintf("no board named %q", e.Name) }
 
+// Saved is a configuration's boards with their providers open, for a program
+// that keeps running.
+type Saved struct {
+	Boards []SavedBoard
+	// Providers are by section name, shared by the boards that read them.
+	Providers map[string]transit.Provider
+	Notes     []ScheduleOnly
+}
+
+// OpenSaved opens every board of file. A source that cannot be opened fails
+// only the boards that read it.
+func (a *App) OpenSaved(file *config.File) (Saved, error) { return a.open(file, nil, true) }
+
 // Boards returns the boards of file called names, or every board when names is
 // nil. It builds only the providers they use, and systems whose keys are not
 // set stop no other. notes are set with an error too.
 func (a *App) Boards(file *config.File, names []string) (boards []SavedBoard, notes []ScheduleOnly, err error) {
+	s, err := a.open(file, names, false)
+	return s.Boards, s.Notes, err
+}
+
+// open opens the boards called names, or all of them when names is nil. With
+// tolerant, a source that cannot be opened becomes one that always fails.
+func (a *App) open(file *config.File, names []string, tolerant bool) (Saved, error) {
 	cfg, missing, err := file.ConfigWithoutKeys(os.LookupEnv)
 	if err != nil {
-		return nil, nil, err
+		return Saved{}, err
 	}
 	saved := cfg.Boards
 	if names != nil {
@@ -96,30 +117,31 @@ func (a *App) Boards(file *config.File, names []string) (boards []SavedBoard, no
 	for _, name := range names {
 		i := slices.IndexFunc(cfg.Boards, func(b config.Board) bool { return b.Name == name })
 		if i < 0 {
-			return nil, nil, &UnknownBoardError{Name: name, Names: file.BoardNames()}
+			return Saved{}, &UnknownBoardError{Name: name, Names: file.BoardNames()}
 		}
 		saved = append(saved, cfg.Boards[i])
 	}
 	if len(saved) == 0 {
-		return nil, nil, ErrNoBoards
+		return Saved{}, ErrNoBoards
 	}
-	provs, notes, err := a.openWithoutKeys(blocksFor(cfg, saved), missing)
+	provs, notes, err := a.openWithoutKeys(blocksFor(cfg, saved), missing, tolerant)
+	out := Saved{Providers: provs, Notes: notes}
 	if err != nil {
-		return nil, notes, err
+		return out, err
 	}
 	for _, b := range saved {
 		sb, err := SchedulerBoard(cfg, b, provs)
 		if err != nil {
-			return nil, notes, err
+			return out, err
 		}
-		boards = append(boards, savedBoard(b, sb))
+		out.Boards = append(out.Boards, savedBoard(b, sb))
 	}
-	return boards, notes, nil
+	return out, nil
 }
 
 // openWithoutKeys opens blocks. One whose keys are missing gives its schedule,
 // or fails only the boards that read it.
-func (a *App) openWithoutKeys(blocks map[string]map[string]any, missing map[string][]string) (map[string]transit.Provider, []ScheduleOnly, error) {
+func (a *App) openWithoutKeys(blocks map[string]map[string]any, missing map[string][]string, tolerant bool) (map[string]transit.Provider, []ScheduleOnly, error) {
 	o := a.Opener()
 	var notes []ScheduleOnly
 	keyless := map[string]transit.Provider{}
@@ -129,6 +151,9 @@ func (a *App) openWithoutKeys(blocks map[string]map[string]any, missing map[stri
 			continue
 		}
 		p, hasSchedule, err := o.OpenWithoutKeys(name, blocks[name], vars)
+		if err != nil && tolerant {
+			p, err = broken{err}, nil
+		}
 		if err != nil {
 			return nil, notes, err
 		}
@@ -138,12 +163,29 @@ func (a *App) openWithoutKeys(blocks map[string]map[string]any, missing map[stri
 		keyless[name] = p
 		delete(blocks, name)
 	}
+	if tolerant {
+		for name, settings := range blocks {
+			one, err := o.OpenBlocks(map[string]map[string]any{name: settings})
+			if err != nil {
+				one = map[string]transit.Provider{name: broken{err}}
+			}
+			maps.Copy(keyless, one)
+		}
+		return keyless, notes, nil
+	}
 	provs, err := o.OpenBlocks(blocks)
 	if err != nil {
 		return nil, notes, err
 	}
 	maps.Copy(provs, keyless)
 	return provs, notes, nil
+}
+
+// broken is a source that could not be opened.
+type broken struct{ err error }
+
+func (b broken) Departures(context.Context, transit.Query) ([]transit.Departure, error) {
+	return nil, b.err
 }
 
 // blocksFor is the provider blocks that boards read, so a query does not
