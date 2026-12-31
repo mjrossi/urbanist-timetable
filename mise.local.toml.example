@@ -28,3 +28,9 @@
 
 # AWTRIX NG clock credentials, if authEnabled is on.
 # AWTRIX_PASSWORD = ""
+
+# The web app (`just serve`): the address to answer at, addresses a proxy
+# serves it at, and a password. See docs/web.md.
+# TIMETABLE_LISTEN = "127.0.0.1:8080"
+# TIMETABLE_PUBLIC_URL = "https://timetable.example.org"
+# TIMETABLE_WEB_PASSWORD = ""

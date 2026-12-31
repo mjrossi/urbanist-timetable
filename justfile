@@ -83,3 +83,13 @@ docker-run config="config.toml":
     docker run --rm -v "$(realpath {{config}}):/config/config.toml:ro" \
         -e AWTRIX_PASSWORD -e TRANSITLAND_API_KEY -e METRO_LISBOA_CLIENT_ID -e METRO_LISBOA_CLIENT_SECRET \
         {{image}}
+
+# run the web app in the Docker image at http://127.0.0.1:8080, against ./config.toml
+[group('docker')]
+docker-serve config="config.toml":
+    @test -f {{config}} || { echo "{{config}} not found: cp config.example.toml {{config}}" >&2; exit 1; }
+    docker run --rm -p 127.0.0.1:8080:8080 -v "$(realpath {{config}}):/config/config.toml:ro" \
+        -e TIMETABLE_LISTEN=0.0.0.0:8080 -e TIMETABLE_WEB_PASSWORD -e TIMETABLE_PUBLIC_URL \
+        -e AWTRIX_PASSWORD -e TRANSITLAND_API_KEY -e METRO_LISBOA_CLIENT_ID -e METRO_LISBOA_CLIENT_SECRET \
+        -e CTA_API_KEY -e TFL_APP_KEY \
+        {{image}} serve

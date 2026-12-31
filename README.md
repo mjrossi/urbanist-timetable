@@ -385,13 +385,14 @@ just ci          # lint, test, validate the example config
 | Command | Does |
 |---|---|
 | `just run [config]` / `just preview [config]` | `clock run` or `clock preview` against `config.toml` with text logs |
+| `just serve [config]` | The web app at <http://127.0.0.1:8080>, and the clock if the file has one. `just serve config.example.toml` tries it with generated departures |
 | `just build` | Builds `bin/urbanist-timetable` |
 | `just test` / `just lint` / `just fmt` | Tests with the race detector; lint; format |
 | `just golden` | Rewrites the renderer's golden files after an intended layout change |
 | `just catalog-check` | Checks every verified system against its live feeds |
 | `just example` | Builds the example importer, a module of its own |
 | `just release-check` | Validates the GoReleaser config and builds a snapshot |
-| `just docker-build` / `just docker-run [config]` | Builds the image; runs it against `config.toml` |
+| `just docker-build` / `just docker-run [config]` / `just docker-serve [config]` | Builds the image; runs the clock, or the web app, in it against `config.toml` |
 
 Secrets for local runs go in `mise.local.toml` (gitignored); copy
 [`mise.local.toml.example`](./mise.local.toml.example). `just

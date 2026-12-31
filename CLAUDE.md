@@ -110,7 +110,10 @@ Part of the Urbanist family with *The Urbanist Lexicon* (mjrossi.com) and
 mise pins Go, just, golangci-lint and GoReleaser: `mise install`, then
 `just` lists the commands. The `go` line in `go.mod` is the oldest Go that
 importers may use, and CI's `oldest-go` job builds with it; mise pins the
-newer version used for development. `just ci` runs CI's checks except
+newer version used for development. A change that adds a command, a tool or a
+setting updates the `justfile`, `mise.toml`, `mise.local.toml.example` and the
+README's table of recipes with it, and docs and messages to the maintainer give
+the recipe where there is one. `just ci` runs CI's checks except
 `just release-check` (the GoReleaser config), the `oldest-go` job and the
 Docker build (`just docker-build`). After an intended layout change, `just golden` rewrites the renderer's golden files; review the
 diff.
