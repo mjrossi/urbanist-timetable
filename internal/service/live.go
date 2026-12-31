@@ -36,6 +36,8 @@ type Live struct {
 	opts    Options
 	connect func(*config.Config) (clock, error)
 	state   atomic.Pointer[app.ClockState]
+	// pushes is out, for State.
+	pushes atomic.Pointer[clockout.Output]
 
 	// loads are the requests of boards, which can outlast a change.
 	loads sync.WaitGroup
@@ -84,7 +86,13 @@ func NewLive(ctx context.Context, opts Options) *Live {
 }
 
 // State returns how the clock is doing. It does not wait for Apply.
-func (l *Live) State() app.ClockState { return *l.state.Load() }
+func (l *Live) State() app.ClockState {
+	s := *l.state.Load()
+	if out := l.pushes.Load(); out != nil && s.Running {
+		s.Sent, s.Failing = out.Delivery()
+	}
+	return s
+}
 
 // Wait returns once everything has stopped, after the end of NewLive's context.
 func (l *Live) Wait() {
@@ -118,6 +126,7 @@ func (l *Live) Apply(file *config.File, saved app.Saved) error {
 	if s.Running {
 		s.Quota = l.cfg.QuotaUses(l.provs)
 	}
+	l.pushes.Store(l.out)
 	l.state.Store(&s)
 	return err
 }

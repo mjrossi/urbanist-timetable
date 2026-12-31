@@ -207,6 +207,7 @@ details .field:first-of-type { border-top-style: dashed; }
 
 button, .picked a, .list span { white-space: nowrap; overflow-wrap: normal; }
 .picked a { flex: none; }
+.other-value { color: var(--amber); font-weight: 600; }
 .also { display: flex; align-items: center; gap: 9px; padding-bottom: 14px; font-size: 16px; }
 .also input { accent-color: var(--amber); width: 20px; height: 20px; flex: none; }
 .locked output { white-space: pre-line; }

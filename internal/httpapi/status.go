@@ -21,7 +21,9 @@ type configurationBody struct {
 }
 
 type clockBody struct {
-	State string   `json:"state"`
+	State string `json:"state"`
+	// Sent is whether the clock has taken anything yet.
+	Sent  bool     `json:"sent"`
 	Unset []string `json:"unset,omitempty"`
 	Error string   `json:"error,omitempty"`
 }
@@ -56,7 +58,7 @@ func (a *api) status(*http.Request) (any, error) {
 }
 
 func clockFor(c app.ClockState) clockBody {
-	body := clockBody{Unset: c.Unset}
+	body := clockBody{Unset: c.Unset, Sent: c.Sent}
 	if len(c.Unset) > 0 {
 		body.Error = explain(missingKeys(c.Unset), "")
 	} else if c.Failed {
@@ -66,6 +68,9 @@ func clockFor(c app.ClockState) clockBody {
 	case c.Running && body.Error != "":
 		// It still shows the boards of an earlier configuration.
 		body.State = "kept"
+	case c.Running && c.Failing:
+		body.State = "failing"
+		body.Error = "The clock does not take what it is sent. Check its address, and that it is on." + seeLog
 	case c.Running:
 		body.State = "running"
 	case body.Error != "":

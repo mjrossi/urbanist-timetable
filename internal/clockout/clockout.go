@@ -40,6 +40,9 @@ type Output struct {
 	// itself, or zero for never. A failed push counts, since the clock may
 	// have applied it.
 	ends map[string]time.Time
+	// sent is whether the clock has taken a push, and failing whether it did
+	// not take the last one.
+	sent, failing bool
 }
 
 var _ scheduler.Output = (*Output)(nil)
@@ -106,8 +109,19 @@ func (o *Output) Publish(ctx context.Context, snap scheduler.Snapshot) error {
 	}
 	o.mu.Lock()
 	o.ends[snap.Board] = end
+	if err == nil || ctx.Err() == nil {
+		o.sent, o.failing = o.sent || err == nil, err != nil
+	}
 	o.mu.Unlock()
 	return err
+}
+
+// Delivery reports whether the clock has taken a push, and whether it did not
+// take the last one.
+func (o *Output) Delivery() (sent, failing bool) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.sent, o.failing
 }
 
 // Withdraw implements scheduler.Output. Once the app's lifetime has passed it

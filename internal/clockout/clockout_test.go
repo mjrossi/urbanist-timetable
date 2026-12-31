@@ -203,3 +203,26 @@ func TestSetKeepsTheLifetimeOfWhatIsShown(t *testing.T) {
 		}
 	})
 }
+
+func TestDelivery(t *testing.T) {
+	p := &fakePusher{pushed: map[string]awtrix.App{}}
+	o := clockout.New(p, map[string]clockout.Board{"metro": {}})
+	want := func(when string, sent, failing bool) {
+		t.Helper()
+		if s, f := o.Delivery(); s != sent || f != failing {
+			t.Errorf("%s: sent %v, failing %v", when, s, f)
+		}
+	}
+	want("at first", false, false)
+	p.err = errors.New("connection refused")
+	_ = o.Publish(t.Context(), snapshot())
+	want("after a failure", false, true)
+	ended, cancel := context.WithCancel(t.Context())
+	p.err = nil
+	_ = o.Publish(t.Context(), snapshot())
+	want("after a push", true, false)
+	cancel()
+	p.err = context.Canceled
+	_ = o.Publish(ended, snapshot())
+	want("after an end", true, false)
+}

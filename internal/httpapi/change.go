@@ -119,7 +119,7 @@ func (s *Server) refuse(w http.ResponseWriter, r *http.Request, err error) {
 	var locked *app.LockedError
 	var bad *app.SettingError
 	var unknown *app.UnknownBoardError
-	var notSaved *app.NotSavedError
+	var failed *app.NotSavedError
 	switch {
 	case errors.As(err, &p):
 	case errors.Is(err, configedit.ErrChanged):
@@ -135,8 +135,8 @@ func (s *Server) refuse(w http.ResponseWriter, r *http.Request, err error) {
 	default:
 		s.config.Log.WarnContext(r.Context(), "the configuration was not changed", slog.String("path", r.URL.Path), slog.Any("err", err))
 		p = fileProblem(err)
-		if errors.As(err, &notSaved) {
-			p = newProblem(http.StatusForbidden, notWritable)
+		if errors.As(err, &failed) {
+			p = newProblem(http.StatusForbidden, notSaved(failed))
 		}
 	}
 	writeProblem(w, p)
@@ -186,14 +186,19 @@ func changeSettings(_ *api, r *http.Request) (change, []string, error) {
 
 func changeBoard(_ *api, r *http.Request) (change, []string, error) {
 	var in struct {
-		Name   string             `json:"name"`
+		Name   *string            `json:"name"`
 		Values app.Values         `json:"values"`
 		Stops  map[int]app.Values `json:"stops"`
 	}
 	if err := read(r, &in); err != nil {
 		return nil, nil, err
 	}
-	c := app.BoardChange{Name: r.PathValue("name"), NewName: in.Name, Values: in.Values, Stops: in.Stops}
+	c := app.BoardChange{Name: r.PathValue("name"), Values: in.Values, Stops: in.Stops}
+	if in.Name != nil {
+		if c.NewName = *in.Name; c.NewName == "" {
+			return nil, nil, &app.SettingError{Key: "name", Reason: "give the board a name"}
+		}
+	}
 	return func(f app.File) (app.Edited, error) { return app.ChangeBoard(f, c) }, nil, nil
 }
 

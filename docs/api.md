@@ -76,15 +76,16 @@ mean few more requests to the agencies.
 ```json
 {
   "configuration": { "loaded_at": "2027-01-04T11:40:02-05:00", "unset": ["TRANSITLAND_API_KEY"] },
-  "clock": { "state": "kept", "unset": ["TRANSITLAND_API_KEY"], "error": "TRANSITLAND_API_KEY is not set where Urbanist Timetable runs." },
+  "clock": { "state": "kept", "sent": true, "unset": ["TRANSITLAND_API_KEY"], "error": "TRANSITLAND_API_KEY is not set where Urbanist Timetable runs." },
   "quota": [{ "systems": ["ferry"], "requests_per_month": 21600, "quota": 50000, "over": false }]
 }
 ```
 
 - `loaded_at` is when the configuration in use was read. `error` says why a later
   one is not used, and `unset` lists variables that the environment lacks.
-- The clock's `state` is `off` without a clock or boards, `running`, `not started`,
-  or `kept` when it goes on with an earlier configuration. Its `error`, or the
+- The clock's `state` is `off` without a clock or boards, `running`, `failing` when
+  it did not take the last update, `not started`, or `kept` when it goes on with an
+  earlier configuration. `sent` is true once it has taken one. Its `error`, or the
   configuration's, says why.
 - `quota` estimates the requests that the clock makes to services that limit them.
 

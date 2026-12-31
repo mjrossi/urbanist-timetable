@@ -4,8 +4,13 @@
 stops, and changes boards and settings. It also runs the clock if you have one. It
 is part of the same program as the terminal commands.
 
-It is new since version 0.12. Until the next release, use the image tag `main`, or
-[build it yourself](#from-a-clone).
+It is new since version 0.12. Until the next release, `latest` does not have it: with
+Docker, [build it yourself](#from-a-clone), or use the image of the main branch by
+putting this in a file called `.env` beside `compose.yaml`:
+
+```bash
+TIMETABLE_IMAGE=ghcr.io/mjrossi/urbanist-timetable:main
+```
 
 - [On a laptop](#on-a-laptop)
 - [On a NAS or home server](#on-a-nas-or-home-server), with Docker
@@ -67,6 +72,8 @@ list at the end. The container's user, number 100, must be able to write there:
 mkdir -p config && sudo chown -R 100:101 config
 docker compose up -d
 ```
+
+The file is then the container's, so use `sudo` to read or edit it.
 
 Mount the folder, not only the file: saving puts a new file in place of the old
 one, which Docker does not allow for a file mounted alone. If the folder has to
@@ -179,7 +186,7 @@ computer, leave out `--listen`, or write `"127.0.0.1:8080:8080"` under `ports` i
   with the lines you want.
 - **Settings** has each board's settings, the clock's, and a button to remove a
   board. A change is saved whole or not at all, and comments in the file stay. If the
-  file changed since you opened the page, it says so, and nothing is lost.
+  file changed since you opened the page, it says so before anything is replaced.
 
 A few things are changed only in the file or with `config edit`: the addresses of
 feeds, `[providers]` sections, a board's stop and its fallback, and the clock's login.
@@ -244,7 +251,7 @@ API keys are read from the environment of `serve`, so set them where it runs.
 |---|---|
 | "Urbanist Timetable does not answer to this name" | Open it by IP address, or allow the name with `--public-url` |
 | "address already in use", or "port is already allocated" | Another program has the port: choose one with `--listen 127.0.0.1:8090`, or `TIMETABLE_PORT=8090 docker compose up -d` |
-| "These settings can only be read" | The program cannot write to the file's folder. In Docker, see [With the file in a folder](#with-the-file-in-a-folder) |
+| "These settings can only be read" | The program cannot replace the file. In Docker, it can be mounted without its folder, or the folder can belong to another user: see [With the file in a folder](#with-the-file-in-a-folder) |
 | "The configuration file has a mistake" | Run `urbanist-timetable config validate` and fix it. In Docker: `docker compose exec timetable urbanist-timetable config validate` |
 | "… is not set where Urbanist Timetable runs" | Set that variable for `serve`, and restart |
 | "Loading" for minutes | A schedule is downloading for the first time. Large ones, such as Helsinki's, take a while |

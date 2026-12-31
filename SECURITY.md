@@ -72,8 +72,10 @@ is meant for one household, not the public internet.
   clock's user name or password, takes only a plain address for the clock, and
   changes that only while the clock has no login and no variable in its address
   (`app.Locked`). A visitor can still point a clock without a login elsewhere on
-  your network, where the boards are then sent. `[providers]` sections, stops
-  and fallbacks stay as they are; a new board can only name a system by its ID.
+  your network, where the boards are then sent. No request changes a `[providers]`
+  section, a stop or a fallback. A new board names a system by its ID, which can add
+  the section that a directory gives for it, and removing a board can remove the
+  sections that only it used.
 - **Two changes at once** cannot undo each other: each names the version of the
   file it was made from, and is refused if the file has changed. The version is
   keyed per process, so it tells nothing about the file.

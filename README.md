@@ -166,8 +166,8 @@ docker compose up -d
 ```
 
 [docs/web.md](./docs/web.md) covers that, a password, a proxy and access from
-outside. The web app is new since version 0.12: until the next release, use the image
-tag `main`.
+outside. The web app is new since version 0.12, and until the next release the image
+needs [one more setting](./docs/web.md).
 
 ## On a pixel clock
 

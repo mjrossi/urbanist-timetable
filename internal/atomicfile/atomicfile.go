@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"syscall"
 )
 
 // Write puts b in the file at path through a flushed temporary file beside
@@ -47,5 +48,9 @@ func WriteIf(path string, b []byte, perm fs.FileMode, check func() error) error 
 	if err := check(); err != nil {
 		return err
 	}
-	return os.Rename(tmp.Name(), path)
+	err = os.Rename(tmp.Name(), path)
+	if errors.Is(err, syscall.EBUSY) {
+		return errors.Join(ErrMounted, err)
+	}
+	return err
 }

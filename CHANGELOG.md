@@ -15,7 +15,7 @@ version may break configuration.
   otherwise. See [docs/web.md](docs/web.md).
 - Add, change and remove boards in the browser, and change the clock's settings. A
   change reaches the clock in seconds. The clock's login, feed addresses and
-  `[providers]` sections stay in the file. The [API](docs/api.md) does the same.
+  `[providers]` sections are edited only in the file. The [API](docs/api.md) does the same.
 - `compose.yaml` runs the web app and the clock on a NAS or home server, without
   editing anything first.
 - `serve` follows changes to the configuration file, on the pages and on the

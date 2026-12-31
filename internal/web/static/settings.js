@@ -61,15 +61,18 @@ async function titles(boards) {
   }
 }
 
-const states = { running: 'Running.', off: 'Off.', 'not started': 'Not started.', kept: 'It goes on with the settings it had.' };
+const states = { running: 'Running.', failing: 'Not reached.', off: 'Off.', 'not started': 'Not started.', kept: 'It goes on with the settings it had.' };
 
 async function clockState(p) {
   try {
     const { clock } = await load('/status', AbortSignal.timeout(20_000));
-    show(p, [el('b', '', states[clock.state] ?? clock.state), ` ${clock.error ?? ''}`]);
+    const more = clock.error ?? (clock.state === 'running' && !clock.sent ? 'Nothing has been sent to it yet.' : '');
+    show(p, [el('b', '', states[clock.state] ?? clock.state), el('span', '', ` ${more}`)]);
   } catch {
-    p.remove();
+    show(p, []);
   }
+  // A clock that is off takes a while to show that.
+  setTimeout(() => p.isConnected && clockState(p), 5000);
 }
 
 function general() {
@@ -184,23 +187,35 @@ function draw() {
 }
 
 // again reads the configuration, and puts what was typed back into it.
-async function again() {
-  const typed = changed().map((f) => [f.at, f.get()]);
+async function again(saved) {
+  let next;
   try {
-    config = await load('/config', AbortSignal.timeout(20_000));
+    next = await load('/config', AbortSignal.timeout(20_000));
   } catch (e) {
-    refused(e);
-    return;
+    if (saved) problem.replaceChildren(notice('Saved, but the page could not be brought up to date.', 'Load it again before you change more.'));
+    else refused(e);
+    return false;
   }
+  if (!saved && name !== null && !next.boards.some((b) => b.name === name)) {
+    problem.replaceChildren(notice(`There is no board called ${name} any more.`, 'It was renamed or removed. What you typed is still here to look at, but cannot be saved.', el('div', 'actions', link('/settings', 'See all boards'))));
+    return false;
+  }
+  const typed = saved ? [] : changed().map((f) => [f.at, f.first, f.get()]);
+  config = next;
   draw();
-  for (const [at, value] of typed) fields.find((f) => f.at === at)?.set?.(value);
+  for (const [at, was, value] of typed) {
+    const f = fields.find((f) => f.at === at);
+    f?.set?.(value);
+    f?.meanwhile?.(was);
+  }
   count();
+  return true;
 }
 
 function refused(e) {
   if (e instanceof Refusal && e.status === 412) {
     const load = Object.assign(el('button', 'primary', 'Load the new values'), { type: 'button' });
-    load.addEventListener('click', again);
+    load.addEventListener('click', () => again(false));
     problem.replaceChildren(notice('The configuration changed while you were editing, so nothing was saved.', 'What you typed is still here. Load the new values around it, check them, then save again.', el('div', 'actions', load)));
     load.focus();
     return;
@@ -220,6 +235,8 @@ async function save(event) {
     else body.values[f.at] = f.get();
   }
   saving = true;
+  // What is typed now would be lost with the new values.
+  $('form').inert = true;
   count('Saving\u2026');
   problem.replaceChildren();
   let r;
@@ -227,6 +244,7 @@ async function save(event) {
     r = await send('PATCH', name === null ? '/settings' : `/boards/${encodeURIComponent(name)}`, config.version, body);
   } catch (e) {
     saving = false;
+    $('form').inert = false;
     count();
     refused(e);
     return;
@@ -237,12 +255,11 @@ async function save(event) {
     history.replaceState(null, '', boardAt(name));
   }
   for (const f of edits) f.changed = () => false;
-  await again();
+  const fresh = await again(true);
   say(r, 'Saved, with something left to do.');
-  if (!changed().length) {
-    count('Saved.');
-    setTimeout(() => $('count').textContent === 'Saved.' && count(), 3000);
-  }
+  if (!fresh) return;
+  count('Saved.');
+  setTimeout(() => $('count').textContent === 'Saved.' && count(), 3000);
 }
 
 $('discard').addEventListener('click', () => draw());

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/mjrossi/urbanist-timetable/internal/app"
+	"github.com/mjrossi/urbanist-timetable/internal/atomicfile"
 	"github.com/mjrossi/urbanist-timetable/internal/config"
 	"github.com/mjrossi/urbanist-timetable/internal/configedit"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit/catalog"
@@ -78,7 +79,7 @@ func (s *Server) showConfig(w http.ResponseWriter, r *http.Request) {
 		body.ReadOnly = onlyShows
 	} else if err := s.config.App.CanSave(); err != nil {
 		s.config.Log.InfoContext(r.Context(), "the configuration cannot be changed in the browser", slog.Any("err", err))
-		body.ReadOnly = notWritable
+		body.ReadOnly = notSaved(err)
 	}
 	body.Writable = body.ReadOnly == ""
 
@@ -171,6 +172,16 @@ const (
 	onlyShows   = "This server only shows the configuration."
 	notWritable = "Urbanist Timetable cannot write to the folder of its configuration file. If that is not on purpose, the web app guide says how to change it."
 )
+
+const mountedAlone = "In Docker, the configuration file is mounted by itself, so it cannot be changed here. Mount its folder instead: the web app guide says how."
+
+// notSaved is why the file could not be written.
+func notSaved(err error) string {
+	if errors.Is(err, atomicfile.ErrMounted) {
+		return mountedAlone
+	}
+	return notWritable
+}
 
 // fileProblem is why the configuration file cannot be read or changed.
 func fileProblem(err error) *problem {

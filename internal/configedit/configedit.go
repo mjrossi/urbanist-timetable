@@ -72,6 +72,11 @@ func Append(old string, b Board) (src, added string, err error) {
 	if file.Old() {
 		return "", "", ErrOldFormat
 	}
+	if len(file.Boards()) > 0 {
+		if err := CanSet(old, 0, -1); errors.Is(err, ErrOneLine) {
+			return "", "", err
+		}
+	}
 	name, found := file.BlockFor(b.Block.Settings(), b.System.Source == directory.SourceGiven)
 	if b.Section != "" {
 		name = b.Section

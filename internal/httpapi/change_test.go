@@ -17,6 +17,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/mjrossi/urbanist-timetable/internal/app"
+	"github.com/mjrossi/urbanist-timetable/internal/atomicfile"
 	"github.com/mjrossi/urbanist-timetable/internal/httpapi"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit"
 )
@@ -125,6 +126,7 @@ func TestChanges(t *testing.T) {
 		"change":             {"PATCH", "/boards/home", `{"values": {"per_row": 2}}`, 200, `"board":"home"`, changeSrc + "per_row = 2\n"},
 		"change nothing":     {"PATCH", "/boards/home", `{}`, 200, `"board":"home"`, ""},
 		"rename":             {"PATCH", "/boards/home", `{"name": "work"}`, 200, `"board":"work"`, strings.Replace(changeSrc, `"home"`, `"work"`, 1)},
+		"an empty name":      {"PATCH", "/boards/home", `{"name": ""}`, 422, `"field":"name"`, ""},
 		"a bad value":        {"PATCH", "/boards/home", `{"values": {"per_row": "x"}}`, 422, `"detail":"Give a whole number."`, ""},
 		"its field":          {"PATCH", "/boards/home", `{"values": {"clock.active_hours": "x"}}`, 422, `"field":"clock.active_hours"`, ""},
 		"another stop":       {"PATCH", "/boards/home", `{"values": {"stop": "x"}}`, 403, `"field":"stop"`, ""},
@@ -281,6 +283,25 @@ func TestChangesThatCannotBeSaved(t *testing.T) {
 			t.Errorf("config %s", w.Body)
 		}
 		if w = d.send("PATCH", "/boards/home", `{"values": {"per_row": 2}}`, match(w.Header().Get("ETag"))); w.Code != 403 || strings.Contains(w.Body.String(), dir) {
+			t.Errorf("%d %s", w.Code, w.Body)
+		}
+	})
+
+	t.Run("adding to boards on a line", func(t *testing.T) {
+		d := newDesk(t, changeSrc, named{})
+		d.write("boards = [{ name = \"home\", system = \"bart\", stop = \"1\" }]\n[providers.bart]\n")
+		w := d.send("POST", "/boards", `{"system": "bart", "stop": "MONT"}`, match(d.version()))
+		if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "[[boards]]") {
+			t.Errorf("%d %s", w.Code, w.Body)
+		}
+	})
+
+	t.Run("a file mounted alone", func(t *testing.T) {
+		c := httpapi.Config{App: &app.App{ConfigPath: filepath.Join(t.TempDir(), "config.toml"), Now: func() time.Time { return now }}, Log: slog.New(slog.DiscardHandler)}
+		c.Save = func(app.File, string) error { return &app.NotSavedError{Err: atomicfile.ErrMounted} }
+		d := &desk{t: t, h: httpapi.New(c, state(t, "", nil))}
+		w := d.send("PATCH", "/settings", `{"values": {"clock.url": "192.0.2.7"}}`, match(d.version()))
+		if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "Mount its folder") {
 			t.Errorf("%d %s", w.Code, w.Body)
 		}
 	})

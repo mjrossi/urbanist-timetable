@@ -71,11 +71,14 @@ func (f File) Save(text string) error {
 }
 
 // CanSave reports why the configuration file could not be written, as far as
-// its folder tells.
+// can be told without writing it.
 func (a *App) CanSave() error {
 	path := a.ConfigPath
 	if target, err := filepath.EvalSymlinks(path); err == nil {
 		path = target
+	}
+	if abs, err := filepath.Abs(path); err == nil && atomicfile.Mounted(abs) {
+		return atomicfile.ErrMounted
 	}
 	// Save makes the folders that are missing.
 	dir := filepath.Dir(path)

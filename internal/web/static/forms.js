@@ -150,6 +150,8 @@ export function field(s, value, { at = s.key, locked } = {}) {
   if (help) (f.single ? f.input : node).setAttribute('aria-describedby', `${id}-help`);
   f.set(value);
   const first = f.get();
+  const other = Object.assign(el('p', 'help other-value'), { hidden: true });
+  error.before(other);
   const fail = (message) => {
     node.classList.toggle('bad', !!message);
     error.hidden = !message;
@@ -167,7 +169,13 @@ export function field(s, value, { at = s.key, locked } = {}) {
     }
   };
   node.addEventListener('input', () => fail(''));
-  return { at, key: s.key, node, get: f.get, set: f.set, offer: f.offer, fail, changed: () => !same(f.get(), first) };
+  // meanwhile says what someone else saved for a field that was edited too.
+  const meanwhile = (was) => {
+    other.hidden = same(was, first);
+    const shown = typeof first === 'boolean' ? (first ? 'Yes' : 'No') : text(first).replaceAll('\n', ', ') || (text(s.default) || 'empty');
+    other.textContent = `Now ${shown} in the file. Saving puts yours in its place.`;
+  };
+  return { at, key: s.key, node, first, meanwhile, get: f.get, set: f.set, offer: f.offer, fail, changed: () => !same(f.get(), first) };
 }
 
 // more is fields that are seldom needed.
