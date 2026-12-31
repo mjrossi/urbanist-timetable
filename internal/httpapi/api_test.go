@@ -67,13 +67,21 @@ system = "down"
 stop = "W"
 `
 
-func handler(t *testing.T, src string, provs map[string]transit.Provider, openErr error) (http.Handler, *bytes.Buffer) {
+func handler(t *testing.T, src string, provs map[string]transit.Provider, openErr error) (*httpapi.Server, *bytes.Buffer) {
+	t.Helper()
+	a := &app.App{Now: func() time.Time { return now }}
+	var log bytes.Buffer
+	st := state(t, src, provs)
+	st.OpenErr = openErr
+	return httpapi.New(httpapi.Config{App: a, Log: slog.New(slog.NewTextHandler(&log, nil))}, st), &log
+}
+
+func state(t *testing.T, src string, provs map[string]transit.Provider) httpapi.State {
 	t.Helper()
 	file, err := config.Decode([]byte(src))
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := &app.App{Now: func() time.Time { return now }}
 	saved := app.Saved{Providers: provs}
 	for _, b := range file.Boards() {
 		b.Stops = []config.Stop{b.Stop}
@@ -81,8 +89,7 @@ func handler(t *testing.T, src string, provs map[string]transit.Provider, openEr
 		fb.Name = b.Name
 		saved.Boards = append(saved.Boards, app.SavedBoard{Config: b, Fetch: fb, PerRow: 3})
 	}
-	var log bytes.Buffer
-	return httpapi.New(httpapi.Config{App: a, File: file, Saved: saved, OpenErr: openErr, Log: slog.New(slog.NewTextHandler(&log, nil))}), &log
+	return httpapi.State{File: file, Saved: saved}
 }
 
 func get(t *testing.T, h http.Handler, path string) (int, string, string) {
@@ -110,10 +117,10 @@ func TestDepartures(t *testing.T) {
 	want := parsed(t, `{
 		"at": "2026-12-31T11:45:00Z", "configured": true, "long_waits": "time",
 		"boards": [
-			{"name": "home", "title": "S", "clock": "11:45 UTC", "window_minutes": 60, "rows": [
+			{"name": "home", "title": "S", "stops": ["town:S"], "clock": "11:45 UTC", "window_minutes": 60, "rows": [
 				{"line": {"name": "1", "color": "#D82233", "mode": "metro"}, "headsign": "<b>Harbor</b>", "departures": [
 					{"at": "2026-12-31T11:49:00Z", "live": true}, {"at": "2026-12-31T11:54:00Z", "live": false}]}]},
-			{"name": "work", "title": "W", "window_minutes": 60, "rows": [], "error": "These departures could not be loaded. The log says why."}],
+			{"name": "work", "title": "W", "stops": ["down:W"], "window_minutes": 60, "rows": [], "error": "These departures could not be loaded. The log says why."}],
 		"credits": [
 			{"text": "Data from town. License not stated: ask the agency before reusing it."},
 			{"text": "Data from down. License not stated: ask the agency before reusing it."}],
@@ -215,7 +222,7 @@ func TestNoSecrets(t *testing.T) {
 	leak := errors.New("get https://x/?key=header-secret with clock-secret and other-secret")
 	h, _ := handler(t, src, map[string]transit.Provider{"town": town{leak}, "down": town{&transit.PartialError{Err: leak}}}, nil)
 	for _, path := range []string{
-		"/api/v1/departures", "/api/v1/systems", "/api/v1/systems/town", "/api/v1/systems/town/stops?q=central", "/api/v1/systems/town/departures?stop=S",
+		"/api/v1/departures", "/api/v1/status", "/api/v1/systems", "/api/v1/systems/town", "/api/v1/systems/town/stops?q=central", "/api/v1/systems/town/departures?stop=S",
 		"/api/v1/systems/" + url.PathEscape("header-secret"), "/api/v1/departures?board=x",
 	} {
 		if _, _, body := get(t, h, path); strings.Contains(body, "-secret") && !strings.Contains(path, "-secret") {
@@ -242,7 +249,7 @@ func TestAgencySearchIsShared(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := &app.App{Now: func() time.Time { return now }, Dir: &directory.Directory{MobilityDBURL: srv.URL, HTTP: srv.Client()}}
-	h := httpapi.New(httpapi.Config{App: a, File: file, OpenErr: app.ErrNoBoards, Log: slog.New(slog.DiscardHandler)})
+	h := httpapi.New(httpapi.Config{App: a, Log: slog.New(slog.DiscardHandler)}, httpapi.State{File: file, OpenErr: app.ErrNoBoards})
 	for _, q := range []string{"example", "Example", "+example+"} {
 		if code, _, body := get(t, h, "/api/v1/agencies?q="+q); code != http.StatusOK || !strings.Contains(body, `"id":"mdb-1"`) || !strings.Contains(body, `"transitland":false`) {
 			t.Errorf("%s: %d %s", q, code, body)
@@ -274,7 +281,7 @@ func TestOpenedFromAFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := httpapi.New(httpapi.Config{App: a, File: file, Saved: saved, Log: slog.New(slog.DiscardHandler)})
+	h := httpapi.New(httpapi.Config{App: a, Log: slog.New(slog.DiscardHandler)}, httpapi.State{File: file, Saved: saved})
 	if _, _, body := get(t, h, "/api/v1/systems/demo/departures?stop=s1"); !strings.Contains(body, "azul") {
 		t.Errorf("body %s", body)
 	}
@@ -309,7 +316,7 @@ func TestSlowBoardDoesNotHoldBackTheOthers(t *testing.T) {
 		if waited := time.Since(start); waited > 10*time.Second {
 			t.Errorf("waited %v", waited)
 		}
-		if !strings.Contains(body, "Harbor") || !strings.Contains(body, `"name":"work","title":"W","window_minutes":60,"rows":[],"loading":true`) {
+		if !strings.Contains(body, "Harbor") || !strings.Contains(body, `"name":"work","title":"W","stops":["down:W"],"window_minutes":60,"rows":[],"loading":true`) {
 			t.Errorf("body %s", body)
 		}
 		time.Sleep(time.Minute)
@@ -344,7 +351,7 @@ stop = "1"
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := httpapi.New(httpapi.Config{App: a, File: file, Saved: saved, Log: slog.New(slog.DiscardHandler)})
+	h := httpapi.New(httpapi.Config{App: a, Log: slog.New(slog.DiscardHandler)}, httpapi.State{File: file, Saved: saved})
 	for id, want := range map[string]string{"keyed": "TT_UNSET_KEY is not set", "broken": "The log says why"} {
 		if code, _, body := get(t, h, "/api/v1/systems/"+id+"/stops?q=central"); code == http.StatusOK || !strings.Contains(body, want) || strings.Contains(body, "secret") {
 			t.Errorf("%s: %d %s, want %q", id, code, body, want)

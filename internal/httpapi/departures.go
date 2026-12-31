@@ -21,17 +21,21 @@ import (
 type departuresBody struct {
 	At time.Time `json:"at"`
 	// Configured is false when there are no boards to show yet.
-	Configured bool             `json:"configured"`
-	Error      string           `json:"error,omitempty"`
-	LongWaits  string           `json:"long_waits"`
-	Boards     []boardBody      `json:"boards"`
-	Credits    []transit.Credit `json:"credits"`
-	Notice     string           `json:"notice"`
+	Configured bool   `json:"configured"`
+	Error      string `json:"error,omitempty"`
+	// NoticeError says why Boards are those of an earlier configuration.
+	NoticeError string           `json:"notice_error,omitempty"`
+	LongWaits   string           `json:"long_waits"`
+	Boards      []boardBody      `json:"boards"`
+	Credits     []transit.Credit `json:"credits"`
+	Notice      string           `json:"notice"`
 }
 
 type boardBody struct {
-	Name          string             `json:"name,omitempty"`
-	Title         string             `json:"title"`
+	Name  string `json:"name,omitempty"`
+	Title string `json:"title"`
+	// Stops tell whether two boards of one name are the same.
+	Stops         []string           `json:"stops"`
 	Clock         string             `json:"clock,omitempty"`
 	WindowMinutes int                `json:"window_minutes"`
 	Rows          []rowBody          `json:"rows"`
@@ -80,7 +84,7 @@ func (a *api) savedDepartures(r *http.Request) (any, error) {
 	if a.mistaken() {
 		body := a.body(nil, nil)
 		body.Configured = true
-		body.Error = "The configuration file has a mistake." + seeLog
+		body.Error = mistake
 		return body, nil
 	}
 	saved := a.Saved.Boards
@@ -109,6 +113,7 @@ func (a *api) savedDepartures(r *http.Request) (any, error) {
 	}
 	body := a.body(boards, a.App.Credits(a.File, a.Saved.Providers, names))
 	body.Configured = len(saved) > 0
+	body.NoticeError = a.newer
 	return body, nil
 }
 
@@ -194,11 +199,11 @@ func (a *api) wait(ctx context.Context, m *memo[fetched], key string, b fetch.Bo
 
 // emptyBoard is b before anything is known, titled with its stops' IDs.
 func emptyBoard(b fetch.Board) boardBody {
-	ids := make([]string, len(b.Stops))
+	ids, names := make([]string, len(b.Stops)), make([]string, len(b.Stops))
 	for i, s := range b.Stops {
-		ids[i] = s.StopID
+		ids[i], names[i] = s.StopID, s.Name
 	}
-	return boardBody{Name: b.Name, Title: strings.Join(ids, " / "), WindowMinutes: int(b.Window / time.Minute), Rows: []rowBody{}}
+	return boardBody{Name: b.Name, Title: strings.Join(ids, " / "), Stops: names, WindowMinutes: int(b.Window / time.Minute), Rows: []rowBody{}}
 }
 
 func (a *api) fetch(ctx context.Context, b fetch.Board, perRow int, notes []app.ScheduleOnly) fetched {

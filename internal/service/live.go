@@ -29,26 +29,13 @@ type clock interface {
 	ID() string
 }
 
-// ClockState is how the clock is doing.
-type ClockState struct {
-	// Running reports that boards are being pushed. With Unset or Failed too,
-	// they are those of an earlier configuration.
-	Running bool
-	// Unset lists the variables that the latest configuration needs and the
-	// environment lacks.
-	Unset []string
-	// Failed reports another problem with the latest configuration.
-	Failed bool
-	Quota  []config.QuotaUse
-}
-
 // Live runs the clock of a configuration that can change. Create it with
 // NewLive.
 type Live struct {
 	ctx     context.Context
 	opts    Options
 	connect func(*config.Config) (clock, error)
-	state   atomic.Pointer[ClockState]
+	state   atomic.Pointer[app.ClockState]
 
 	mu sync.Mutex
 	// cfg is what runs, or nil when nothing does.
@@ -89,12 +76,12 @@ func start(ctx context.Context, run func(context.Context)) *task {
 func NewLive(ctx context.Context, opts Options) *Live {
 	l := &Live{ctx: ctx, opts: opts, boards: map[string]*liveBoard{}}
 	l.connect = func(cfg *config.Config) (clock, error) { return NewClient(cfg) }
-	l.state.Store(&ClockState{})
+	l.state.Store(&app.ClockState{})
 	return l
 }
 
 // State returns how the clock is doing. It does not wait for Apply.
-func (l *Live) State() ClockState { return *l.state.Load() }
+func (l *Live) State() app.ClockState { return *l.state.Load() }
 
 // Wait returns once everything has stopped, after the end of NewLive's context.
 func (l *Live) Wait() {
@@ -106,6 +93,9 @@ func (l *Live) Wait() {
 	}
 	if l.cleanup != nil {
 		<-l.cleanup.done
+	}
+	if l.cfg != nil {
+		l.opts.Log.InfoContext(l.ctx, "stopped")
 	}
 }
 
@@ -119,7 +109,7 @@ func (l *Live) Apply(file *config.File, saved app.Saved) error {
 		return err
 	}
 	err := l.apply(file, saved.Providers)
-	s := ClockState{Running: l.cfg != nil, Unset: app.MissingVars(err)}
+	s := app.ClockState{Running: l.cfg != nil, Unset: app.MissingVars(err)}
 	s.Failed = err != nil && len(s.Unset) == 0
 	if s.Running {
 		s.Quota = l.cfg.QuotaUses(l.provs)

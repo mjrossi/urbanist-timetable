@@ -46,7 +46,7 @@ func (a *api) system(ctx context.Context, id string) (*system, error) {
 		}
 		return &system{id: name, provider: p, notes: notes, credits: a.fileCredits(name, p)}, nil
 	}
-	return a.systems.get(ctx, id)
+	return a.systems.get(ctx, id, a.openSystem)
 }
 
 func (a *api) fileCredits(name string, p transit.Provider) func() []transit.Credit {

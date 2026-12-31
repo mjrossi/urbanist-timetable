@@ -171,7 +171,7 @@ async function departures() {
   root.append(picked(system, address({ system })), Object.assign(el('div', 'boards'), { id: 'boards' }));
   // An ID with other characters is not safe to paste into a shell.
   const plain = [system, stop].every((id) => /^[\w.:~-]+$/.test(id) && !id.startsWith('-'));
-  const add = el('div', 'add', el('p', '', 'To keep this stop on the Departures page, run this where Urbanist Timetable runs, then restart it:'), el('pre', '', el('code', '', `urbanist-timetable config add --system ${system} --stop ${stop}`)));
+  const add = el('div', 'add', el('p', '', 'To keep this stop on the Departures page, run this where Urbanist Timetable runs. It shows there within a minute.'), el('pre', '', el('code', '', `urbanist-timetable config add --system ${system} --stop ${stop}`)));
   follow(path(system, `/departures?${new URLSearchParams({ stop })}`), {
     after: (data) => (plain && !data.boards[0]?.error ? [add.cloneNode(true)] : []),
     empty: () => [],

@@ -16,6 +16,7 @@ curl http://127.0.0.1:8080/api/v1/departures
 | `/api/v1/systems/ID` | One system, the keys it needs and which are not set |
 | `/api/v1/systems/ID/stops?q=` | Stops by name or ID, at most 50; `more` counts the rest |
 | `/api/v1/systems/ID/departures?stop=` | Departures at any stop |
+| `/api/v1/status` | How the configuration and the clock are doing |
 | `/healthz` | `ok`, for a container's health check |
 
 `ID` is a verified system, a directory ID such as `mdb-2929`, or a `[providers]`
@@ -32,6 +33,7 @@ section. Searches take 2 to 100 characters.
     {
       "name": "times-square",
       "title": "Times Sq-42 St",
+      "stops": ["mta-subway:127N"],
       "clock": "11:45",
       "window_minutes": 90,
       "rows": [
@@ -61,11 +63,29 @@ section. Searches take 2 to 100 characters.
 - `next` is the first departure past the window, when there is none in it.
   `hidden` counts what the board's filters left out, when that was everything.
 - `schedule_only` lists systems read without live times, and the variables to set.
+- `error` says that the configuration file has a mistake. With `notice_error` the
+  boards are those from before a mistake, or before the file was deleted.
 - `configured` is false until there is a board.
 - Show `credits` and `notice` beside the departures. See [data.md](./data.md).
 
 Departures are kept for 15 seconds and searches for 10 minutes, so more readers
 mean few more requests to the agencies.
+
+## Status
+
+```json
+{
+  "configuration": { "loaded_at": "2027-01-04T11:40:02-05:00", "unset": ["TRANSITLAND_API_KEY"] },
+  "clock": { "state": "kept", "unset": ["TRANSITLAND_API_KEY"], "error": "TRANSITLAND_API_KEY is not set where Urbanist Timetable runs." },
+  "quota": [{ "systems": ["ferry"], "requests_per_month": 21600, "quota": 50000, "over": false }]
+}
+```
+
+- `loaded_at` is when the configuration in use was read. `error` says why a later
+  one is not used, and `unset` lists variables that the environment lacks.
+- The clock's `state` is `off` without a clock or boards, `running`, `not started`,
+  or `kept` when it goes on with an earlier configuration. `error` says why.
+- `quota` estimates the requests that the clock makes to services that limit them.
 
 ## Errors
 

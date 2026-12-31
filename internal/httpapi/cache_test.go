@@ -81,16 +81,17 @@ func TestMemoKeepsAFewAnswers(t *testing.T) {
 func TestPool(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		opened := map[string]int{}
-		p := newPool(func(_ context.Context, id string) (*system, error) {
+		p := newPool()
+		open := func(_ context.Context, id string) (*system, error) {
 			opened[id]++
 			if id == "bad" {
 				return nil, errors.New("no")
 			}
 			return &system{id: id}, nil
-		})
+		}
 		get := func(id string) {
 			t.Helper()
-			if s, err := p.get(t.Context(), id); err != nil || s.id != id {
+			if s, err := p.get(t.Context(), id, open); err != nil || s.id != id {
 				t.Fatalf("%s: %v, %v", id, s, err)
 			}
 			time.Sleep(time.Second)
@@ -110,7 +111,7 @@ func TestPool(t *testing.T) {
 			t.Errorf("after 16 idle minutes: a opened %d times, %d systems kept", opened["a"], len(p.systems))
 		}
 		for range 2 {
-			if _, err := p.get(t.Context(), "bad"); err == nil {
+			if _, err := p.get(t.Context(), "bad", open); err == nil {
 				t.Error("no error")
 			}
 		}

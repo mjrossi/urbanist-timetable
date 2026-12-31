@@ -257,10 +257,10 @@ func TestLiveKeepsGoingAfterAMistake(t *testing.T) {
 	good := clockAt("one") + demoSystems + boardOf("a", "demo", "")
 	tests := map[string]struct {
 		src  string
-		want ClockState
+		want app.ClockState
 	}{
-		"a variable is not set": {clockAt("one") + "password = \"${TT_UNSET}\"\n" + demoSystems + boardOf("c", "demo", ""), ClockState{Running: true, Unset: []string{"TT_UNSET"}}},
-		"a bad address":         {clockAt("ftp://one") + demoSystems + boardOf("c", "demo", ""), ClockState{Running: true, Failed: true}},
+		"a variable is not set": {clockAt("one") + "password = \"${TT_UNSET}\"\n" + demoSystems + boardOf("c", "demo", ""), app.ClockState{Running: true, Unset: []string{"TT_UNSET"}}},
+		"a bad address":         {clockAt("ftp://one") + demoSystems + boardOf("c", "demo", ""), app.ClockState{Running: true, Failed: true}},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -280,7 +280,7 @@ func TestLiveKeepsGoingAfterAMistake(t *testing.T) {
 					t.Errorf("%d pushes, want 2: the board goes on", n)
 				}
 				b.must(good)
-				if diff := cmp.Diff(ClockState{Running: true}, b.live.State()); diff != "" {
+				if diff := cmp.Diff(app.ClockState{Running: true}, b.live.State()); diff != "" {
 					t.Errorf("state once fixed (-want +got):\n%s", diff)
 				}
 			})

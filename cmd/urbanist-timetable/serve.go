@@ -66,7 +66,7 @@ func serve(ctx context.Context, c *cli.Command) error {
 	}
 
 	mux := http.NewServeMux()
-	api := httpapi.New(httpapi.Config{App: a, File: file, Saved: saved, OpenErr: openErr, Log: log})
+	api := httpapi.New(httpapi.Config{App: a, Log: log}, httpapi.State{File: file, Saved: saved, OpenErr: openErr})
 	mux.Handle("/api/", api)
 	mux.Handle("/healthz", api)
 	mux.Handle("/", web.Handler())
