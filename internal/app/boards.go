@@ -9,7 +9,9 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"reflect"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/mjrossi/urbanist-timetable/internal/config"
@@ -89,23 +91,28 @@ type Saved struct {
 	// Providers are by section name, shared by the boards that read them.
 	Providers map[string]transit.Provider
 	Notes     []ScheduleOnly
+	// settings are what each provider was opened with.
+	settings map[string]map[string]any
 }
 
 // OpenSaved opens every board of file. A source that cannot be opened fails
-// only the boards that read it.
-func (a *App) OpenSaved(file *config.File) (Saved, error) { return a.open(file, nil, true) }
+// only the boards that read it. Providers of prev whose settings are the same
+// are used again, with what they have loaded.
+func (a *App) OpenSaved(file *config.File, prev Saved) (Saved, error) {
+	return a.open(file, nil, true, prev)
+}
 
 // Boards returns the boards of file called names, or every board when names is
 // nil. It builds only the providers they use, and systems whose keys are not
 // set stop no other. notes are set with an error too.
 func (a *App) Boards(file *config.File, names []string) (boards []SavedBoard, notes []ScheduleOnly, err error) {
-	s, err := a.open(file, names, false)
+	s, err := a.open(file, names, false, Saved{})
 	return s.Boards, s.Notes, err
 }
 
 // open opens the boards called names, or all of them when names is nil. With
 // tolerant, a source that cannot be opened becomes one that always fails.
-func (a *App) open(file *config.File, names []string, tolerant bool) (Saved, error) {
+func (a *App) open(file *config.File, names []string, tolerant bool, prev Saved) (Saved, error) {
 	cfg, missing, err := file.ConfigWithoutKeys(os.LookupEnv)
 	if err != nil {
 		return Saved{}, err
@@ -124,11 +131,27 @@ func (a *App) open(file *config.File, names []string, tolerant bool) (Saved, err
 	if len(saved) == 0 {
 		return Saved{}, ErrNoBoards
 	}
-	provs, notes, err := a.openWithoutKeys(blocksFor(cfg, saved), missing, tolerant)
-	out := Saved{Providers: provs, Notes: notes}
+	blocks := blocksFor(cfg, saved)
+	out := Saved{settings: maps.Clone(blocks)}
+	kept := map[string]transit.Provider{}
+	for name, settings := range blocks {
+		if p, ok := prev.Providers[name]; ok && reflect.DeepEqual(prev.settings[name], settings) {
+			kept[name] = p
+			delete(blocks, name)
+		}
+	}
+	provs, notes, err := a.openWithoutKeys(blocks, missing, tolerant)
+	out.Providers, out.Notes = provs, notes
 	if err != nil {
 		return out, err
 	}
+	maps.Copy(provs, kept)
+	for _, n := range prev.Notes {
+		if _, ok := kept[n.System]; ok {
+			out.Notes = append(out.Notes, n)
+		}
+	}
+	slices.SortFunc(out.Notes, func(a, b ScheduleOnly) int { return strings.Compare(a.System, b.System) })
 	for _, b := range saved {
 		sb, err := SchedulerBoard(cfg, b, provs)
 		if err != nil {

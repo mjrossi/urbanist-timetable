@@ -123,7 +123,7 @@ func TestBoardsKeepsNotesWithAnError(t *testing.T) {
 func TestOpenSaved(t *testing.T) {
 	src := townBlock + demoBoards + "[providers.broken]\nstatic_url = \"ftp://127.0.0.1/gtfs.zip\"\n" + townBoard +
 		"[[boards]]\nname = \"broken\"\nsystem = \"broken\"\nstop = \"1\"\n"
-	saved, err := (&App{}).OpenSaved(decode(t, src))
+	saved, err := (&App{}).OpenSaved(decode(t, src), Saved{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +149,71 @@ func TestOpenSaved(t *testing.T) {
 }
 
 func TestOpenSavedWithoutBoards(t *testing.T) {
-	if _, err := (&App{}).OpenSaved(decode(t, "")); !errors.Is(err, ErrNoBoards) {
+	if _, err := (&App{}).OpenSaved(decode(t, ""), Saved{}); !errors.Is(err, ErrNoBoards) {
 		t.Errorf("err = %v, want ErrNoBoards", err)
 	}
+}
+
+func TestOpenSavedKeepsUnchangedProviders(t *testing.T) {
+	section := func(name, settings string) string { return "[providers." + name + "]\n" + settings + "\n" }
+	board := func(name, system string) string {
+		return "[[boards]]\nname = \"" + name + "\"\nsystem = \"" + system + "\"\nstop = \"1\"\n"
+	}
+	const (
+		url   = `static_url = "https://example.org/a.zip"`
+		other = `static_url = "https://example.org/b.zip"`
+		bad   = `static_url = "ftp://example.org/a.zip"`
+		keyed = "type = \"gtfsrt\"\nstatic_url = \"https://example.org/${TT_UNSET}\""
+	)
+	tests := map[string]struct {
+		before, after, name string
+		want                bool
+	}{
+		"a board is added":        {section("a", url) + board("x", "a"), section("a", url) + board("x", "a") + board("y", "a"), "a", true},
+		"another section changed": {section("a", url) + section("b", url) + board("x", "a") + board("y", "b"), section("a", url) + section("b", other) + board("x", "a") + board("y", "b"), "a", true},
+		"its address changed":     {section("a", url) + board("x", "a"), section("a", other) + board("x", "a"), "a", false},
+		"only its credit changed": {section("a", url) + board("x", "a"), section("a", url+"\ncredit = \"Data: Example\"\nlicense = \"CC-BY-4.0\"") + board("x", "a"), "a", true},
+		"it was fixed":            {section("a", bad) + board("x", "a"), section("a", url) + board("x", "a"), "a", false},
+		"its key is still unset":  {section("a", keyed) + board("x", "a"), section("a", keyed) + board("x", "a") + board("y", "a"), "a", true},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			before, err := (&App{}).OpenSaved(decode(t, tt.before), Saved{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			after, err := (&App{}).OpenSaved(decode(t, tt.after), before)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := before.Providers[tt.name] == after.Providers[tt.name]; got != tt.want {
+				t.Errorf("kept = %t, want %t", got, tt.want)
+			}
+			if after.Boards[0].Fetch.Stops[0].Provider != after.Providers[tt.name] {
+				t.Error("the board does not read the provider")
+			}
+		})
+	}
+
+	t.Run("a section is renamed", func(t *testing.T) {
+		before, _ := (&App{}).OpenSaved(decode(t, section("a", url)+board("x", "a")), Saved{})
+		after, err := (&App{}).OpenSaved(decode(t, section("b", url)+board("x", "b")), before)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := after.Providers["a"]; ok || after.Providers["b"] == before.Providers["a"] {
+			t.Error("the section's old provider is still used")
+		}
+	})
+	t.Run("a schedule without live times is still noted", func(t *testing.T) {
+		src := townBlock + townBoard
+		before, _ := (&App{}).OpenSaved(decode(t, src), Saved{})
+		after, err := (&App{}).OpenSaved(decode(t, src), before)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if diff := cmp.Diff(before.Notes, after.Notes); diff != "" || len(after.Notes) == 0 {
+			t.Errorf("notes (-want +got):\n%s", diff)
+		}
+	})
 }

@@ -270,7 +270,7 @@ func TestOpenedFromAFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := &app.App{Now: func() time.Time { return now }}
-	saved, err := a.OpenSaved(file)
+	saved, err := a.OpenSaved(file, app.Saved{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -340,7 +340,7 @@ stop = "1"
 		t.Fatal(err)
 	}
 	a := &app.App{Now: func() time.Time { return now }}
-	saved, err := a.OpenSaved(file)
+	saved, err := a.OpenSaved(file, app.Saved{})
 	if err != nil {
 		t.Fatal(err)
 	}

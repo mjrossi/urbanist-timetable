@@ -110,7 +110,7 @@ func openBoards(a *app.App, path string) (*config.File, app.Saved, error) {
 		}
 		return empty, app.Saved{}, errors.Join(err, decodeErr)
 	}
-	saved, err := a.OpenSaved(file)
+	saved, err := a.OpenSaved(file, app.Saved{})
 	return file, saved, err
 }
 
