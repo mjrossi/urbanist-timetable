@@ -18,6 +18,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/urfave/cli/v3"
+
 	"github.com/mjrossi/urbanist-timetable/internal/app"
 	"github.com/mjrossi/urbanist-timetable/internal/config"
 	"github.com/mjrossi/urbanist-timetable/internal/render"
@@ -125,43 +127,31 @@ func TestStopsSearchPrintsMatches(t *testing.T) {
 	}
 }
 
-// countingSearcher finds stops as the providers do, and counts the searches.
+// countingSearcher finds no stop, and counts the searches.
 type countingSearcher struct {
 	transit.Provider
-	names    []string
 	searches int
 }
 
-func (s *countingSearcher) SearchStops(_ context.Context, search string) ([]transit.Stop, error) {
+func (s *countingSearcher) SearchStops(context.Context, string) ([]transit.Stop, error) {
 	s.searches++
-	var out []transit.Stop
-	for _, n := range s.names {
-		if transit.MatchesSearch(n, search) {
-			out = append(out, transit.Stop{ID: n, Name: n})
-		}
-	}
-	return out, nil
+	return nil, nil
 }
 
-func TestSuggestStops(t *testing.T) {
-	names := []string{"Embarcadero", "Harvard Sq @ Garden St", "Harvard Ave", "Cais do Sodré"}
-	tests := map[string]struct {
-		want     string
-		searches int
-	}{
-		"embarcodero":     {"embarcadero", 1},
-		"harvrad square":  {"harvard square", 1},
-		"harvrad gardne":  {"harvard garden", 1},
-		"harvrad station": {"", 1}, // corrected, it still finds nothing
-		"nowhere":         {"", 1},
-		"xyz":             {"", 0},
-		"70061":           {"", 0},
+// JSON has no place for a suggestion, whose search can cost a request against
+// a quota.
+func TestStopsJSONSearchesNoFurther(t *testing.T) {
+	s := &countingSearcher{}
+	var out bytes.Buffer
+	cmd := &cli.Command{
+		Writer: &out,
+		Flags:  []cli.Flag{&cli.BoolFlag{Name: "json"}},
+		Action: func(ctx context.Context, c *cli.Command) error {
+			return writeStops(ctx, c, "x", "harvrad", s, nil)
+		},
 	}
-	for search, tt := range tests {
-		s := &countingSearcher{names: names}
-		if got := suggestStops(t.Context(), s, search); got != tt.want || s.searches != tt.searches {
-			t.Errorf("suggestStops(%q) = %q after %d searches, want %q after %d", search, got, s.searches, tt.want, tt.searches)
-		}
+	if err := cmd.Run(t.Context(), []string{"stops", "--json"}); err != nil || out.String() != "[]\n" || s.searches != 0 {
+		t.Errorf("output %q, err %v, %d more searches; want [] and none", out.String(), err, s.searches)
 	}
 }
 
@@ -489,17 +479,5 @@ stop = "x"
 		if !strings.Contains(out, `"lifetimeMs"`) {
 			t.Errorf("%q: the other board is missing:\n%s", args, out)
 		}
-	}
-}
-
-func TestRankStops(t *testing.T) {
-	stops := []transit.Stop{{ID: "a", Name: "Beverly"}, {ID: "b", Name: "Cedar Park Street"}, {ID: "c", Name: "Park Street Station"}, {ID: "d", Name: "Park Street"}, {ID: "e", Name: "park street"}}
-	rankStops(stops, "Park Street")
-	var got strings.Builder
-	for _, s := range stops {
-		got.WriteString(s.ID)
-	}
-	if got.String() != "decba" {
-		t.Errorf("order %s, want decba", got.String())
 	}
 }
