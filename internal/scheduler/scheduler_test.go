@@ -587,3 +587,29 @@ func TestFailedWithdrawIsRetried(t *testing.T) {
 		t.Errorf("withdrawals = %d, want 2", h.out.withdrawals)
 	}
 }
+
+func TestTakeOver(t *testing.T) {
+	log := slog.New(slog.DiscardHandler)
+	at := func() time.Time { return start }
+	board := scheduler.Board{Name: "metro", PollInterval: time.Minute, Window: time.Hour, MaxStale: time.Minute, Sources: []scheduler.Source{{Name: "a", Provider: &fakeProvider{}, StopID: "s1"}}}
+	old := scheduler.NewRunner(board, &fakeOutput{}, log, at)
+	if old.Shown() {
+		t.Error("shown before it ran")
+	}
+	old.Tick(t.Context())
+	if !old.Shown() {
+		t.Error("not shown after a push")
+	}
+	board.Active = func(time.Time) bool { return false }
+	for _, tookOver := range []bool{true, false} {
+		out := &fakeOutput{}
+		r := scheduler.NewRunner(board, out, log, at)
+		if tookOver {
+			r.TakeOver(old)
+		}
+		r.Tick(t.Context())
+		if got := out.withdrawals == 1; got != tookOver {
+			t.Errorf("took over = %t, withdrawals = %d", tookOver, out.withdrawals)
+		}
+	}
+}

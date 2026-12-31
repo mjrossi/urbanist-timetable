@@ -175,7 +175,7 @@ func (a *App) openWithoutKeys(blocks map[string]map[string]any, missing map[stri
 		}
 		p, hasSchedule, err := o.OpenWithoutKeys(name, blocks[name], vars)
 		if err != nil && tolerant {
-			p, err = broken{err}, nil
+			p, err = &broken{err}, nil
 		}
 		if err != nil {
 			return nil, notes, err
@@ -190,7 +190,7 @@ func (a *App) openWithoutKeys(blocks map[string]map[string]any, missing map[stri
 		for name, settings := range blocks {
 			one, err := o.OpenBlocks(map[string]map[string]any{name: settings})
 			if err != nil {
-				one = map[string]transit.Provider{name: broken{err}}
+				one = map[string]transit.Provider{name: &broken{err}}
 			}
 			maps.Copy(keyless, one)
 		}
@@ -207,11 +207,11 @@ func (a *App) openWithoutKeys(blocks map[string]map[string]any, missing map[stri
 // broken is a source that could not be opened.
 type broken struct{ err error }
 
-func (b broken) Departures(context.Context, transit.Query) ([]transit.Departure, error) {
+func (b *broken) Departures(context.Context, transit.Query) ([]transit.Departure, error) {
 	return nil, b.err
 }
 
-func (b broken) SearchStops(context.Context, string) ([]transit.Stop, error) { return nil, b.err }
+func (b *broken) SearchStops(context.Context, string) ([]transit.Stop, error) { return nil, b.err }
 
 // blocksFor is the provider blocks that boards read, so a query does not
 // build the others.

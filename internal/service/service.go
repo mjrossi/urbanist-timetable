@@ -105,6 +105,10 @@ func NewRunners(cfg *config.Config, provs map[string]transit.Provider, out sched
 // NewOutput returns the clock output for every board. pusher may be nil
 // when apps are only built, not pushed.
 func NewOutput(cfg *config.Config, pusher clockout.Pusher) *clockout.Output {
+	return clockout.New(pusher, outputBoards(cfg))
+}
+
+func outputBoards(cfg *config.Config) map[string]clockout.Board {
 	boards := make(map[string]clockout.Board, len(cfg.Boards))
 	for _, b := range cfg.Boards {
 		boards[b.Name] = clockout.Board{
@@ -113,7 +117,7 @@ func NewOutput(cfg *config.Config, pusher clockout.Pusher) *clockout.Output {
 			Duration: b.Clock.Duration.D(),
 		}
 	}
-	return clockout.New(pusher, boards)
+	return boards
 }
 
 // Waits for a clock that is off or unreachable. Cleanup is not urgent, so
@@ -123,7 +127,7 @@ const (
 	cleanupMaxRetry = time.Hour
 )
 
-func newCleanup(cfg *config.Config, path string, clock *awtrix.Client, log *slog.Logger) clockout.Cleanup {
+func newCleanup(cfg *config.Config, path string, clock clock, log *slog.Logger) clockout.Cleanup {
 	boards := make([]string, len(cfg.Boards))
 	for i, b := range cfg.Boards {
 		boards[i] = b.Name
@@ -146,7 +150,11 @@ func logStartup(ctx context.Context, log *slog.Logger, version string, cfg *conf
 		slog.Int("boards", len(cfg.Boards)),
 		slog.String("clock", clockHost),
 		slog.Any("quiet_hours", cfg.Clock.QuietHours))
-	for _, b := range cfg.Boards {
+	logBoards(ctx, log, cfg.Boards)
+}
+
+func logBoards(ctx context.Context, log *slog.Logger, boards []config.Board) {
+	for _, b := range boards {
 		stops := make([]string, len(b.Stops))
 		var fallbacks []string
 		for i, s := range b.Stops {
