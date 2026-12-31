@@ -54,7 +54,8 @@ func TestRun(t *testing.T) {
 
 	state := filepath.Join(t.TempDir(), "state.json")
 	var log bytes.Buffer
-	c, err := New(parse(t, "[clock]\nurl = \""+srv.URL+"\"\n"+demoBoard), source.Opener{}, Options{
+	hidden := "[[boards]]\nname = \"hidden\"\nsystem = \"demo\"\nstop = \"s2\"\nclock.show = false\n"
+	c, err := New(parse(t, "[clock]\nurl = \""+srv.URL+"\"\n"+demoBoard+hidden), source.Opener{}, Options{
 		State: state, Version: "1.2.3", Log: slog.New(slog.NewTextHandler(&log, nil)),
 	})
 	if err != nil {
@@ -75,8 +76,8 @@ func TestRun(t *testing.T) {
 	if !strings.Contains(lines[0], "version=1.2.3") || !strings.Contains(lines[len(lines)-1], "msg=stopped") {
 		t.Errorf("log starts %q and ends %q", lines[0], lines[len(lines)-1])
 	}
-	if b, err := os.ReadFile(state); err != nil || !strings.Contains(string(b), `"metro"`) {
-		t.Errorf("state file %q, %v; want the board's name", b, err)
+	if b, err := os.ReadFile(state); err != nil || !strings.Contains(string(b), `"metro"`) || strings.Contains(string(b), "hidden") {
+		t.Errorf("state file %q, %v; want the name of the board on the clock", b, err)
 	}
 }
 

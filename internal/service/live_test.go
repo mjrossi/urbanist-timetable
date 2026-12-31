@@ -178,6 +178,8 @@ func TestLiveBoards(t *testing.T) {
 		"its provider changed":  {after: head + a + o, newProvider: true, want: []string{"a", "b"}, expired: []string{"b"}, a: 1, b: 2},
 		"board removed":         {after: head + a, want: []string{"a"}, expired: []string{"b"}, a: 1, b: 1},
 		"board renamed":         {after: head + a + boardOf("c", "other", ""), want: []string{"a", "c"}, expired: []string{"b"}, a: 1, b: 1},
+		"board taken off":       {after: head + a + boardOf("b", "other", "clock.show = false\n"), want: []string{"a"}, expired: []string{"b"}, a: 1, b: 1},
+		"every board taken off": {after: head + boardOf("a", "demo", "clock.show = false\n") + boardOf("b", "other", "clock.show = false\n"), want: nil, expired: []string{"a", "b"}, a: 1, b: 1},
 		"every board removed":   {after: head, want: nil, expired: []string{"a", "b"}, a: 1, b: 1},
 		"clock settings change": {after: clockAt("one") + "username = \"me\"\n" + demoSystems + a + o, want: []string{"a", "b"}, a: 2, b: 2},
 		"clock removed":         {after: demoSystems + a + o, want: nil, expired: []string{"a", "b"}, a: 1, b: 1},

@@ -107,6 +107,8 @@ The board:
       How many departure times to show in a row.
 
 On the clock (no effect: no clock address in this file):
+  clock.show = true (default)
+      Show the board on the clock. With false, only the terminal and the web app do.
   clock.active_hours = "06:30-23:30" (America/New_York time)
       When to show the board, such as "06:30-23:30". Without it: all day.
 `

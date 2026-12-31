@@ -552,3 +552,31 @@ func TestStopSettingsBesideStops(t *testing.T) {
 		}
 	}
 }
+
+func TestOnClock(t *testing.T) {
+	src := "[clock]\nurl = \"http://c\"\n"
+	for _, b := range []string{"a", "b\"\nclock.show = false\nsystem = \"mbta", "c\"\nclock.show = true\nsystem = \"mbta"} {
+		if !strings.Contains(b, "system") {
+			b += "\"\nsystem = \"mbta"
+		}
+		src += "[[boards]]\nname = \"" + b + "\"\nstop = \"s\"\n"
+	}
+	cfg, err := config.Parse([]byte(src), func(string) (string, bool) { return "", false })
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, b := range cfg.OnClock().Boards {
+		names = append(names, b.Name)
+	}
+	if diff := cmp.Diff([]string{"a", "c"}, names); diff != "" {
+		t.Errorf("boards on the clock (-want +got):\n%s", diff)
+	}
+	if len(cfg.Boards) != 3 {
+		t.Errorf("the configuration has %d boards left, want 3", len(cfg.Boards))
+	}
+	cfg.Boards = cfg.Boards[1:2]
+	if err := cfg.RequireClock(); err == nil || !strings.Contains(err.Error(), "clock.show") {
+		t.Errorf("no board on the clock: err = %v", err)
+	}
+}

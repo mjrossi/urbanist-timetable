@@ -59,9 +59,12 @@ const (
 	KindLabels
 )
 
+var yesNo = map[string]bool{"y": true, "yes": true, "true": true, "n": false, "no": false, "false": false}
+
 // Parse turns an answer typed by a person into the setting's value as TOML.
-// It also takes the value the way a file has it. An empty, zero or false
-// value is "", which stands for leaving the setting out.
+// It also takes the value the way a file has it. An empty or zero
+// value, and the default of a yes or no, is "", which stands for leaving the
+// setting out.
 func (s Setting) Parse(answer string) (value string, err error) {
 	answer = strings.TrimSpace(answer)
 	var v any
@@ -82,14 +85,14 @@ func (s Setting) Parse(answer string) (value string, err error) {
 	case KindList:
 		v, err = parseList(answer)
 	case KindYesNo:
-		switch strings.ToLower(answer) {
-		case "y", "yes", "true":
-			v = true
-		case "n", "no", "false":
-			v = false
-		default:
+		yes, ok := yesNo[strings.ToLower(answer)]
+		if !ok {
 			return "", errors.New("give yes or no")
 		}
+		if text := strconv.FormatBool(yes); text != cmp.Or(s.Default, "false") {
+			return text, nil
+		}
+		return "", nil
 	case KindNumber:
 		if v, err = strconv.Atoi(answer); err != nil {
 			return "", errors.New("give a whole number")
@@ -256,6 +259,7 @@ func Settings() []Setting {
 
 		{Key: "window", Kind: KindDuration, Scope: ScopeBoard, Default: `"90m"`, Help: "How far ahead to look for departures."},
 		{Key: "per_row", Kind: KindNumber, Scope: ScopeBoard, Default: "3", Help: "How many departure times to show in a row."},
+		{Key: "clock.show", Kind: KindYesNo, Scope: ScopeBoard, Default: "true", Help: "Show the board on the clock. With false, only the terminal and the web app do."},
 		{Key: "clock.active_hours", Scope: ScopeBoard, Help: "When to show the board, such as \"06:30-23:30\". Without it: all day."},
 		{Key: "clock.timezone", Scope: ScopeBoard, Help: "Time zone of this board's active_hours and \"Next 5:42\". Without it: the one for the whole file."},
 		{
@@ -295,7 +299,7 @@ func (f *File) Boards() []Board { return f.cfg.Boards }
 // references as written. stop is an index into the board's Stops, or -1 for
 // what is written on the board itself, and board is -1 for the whole file's
 // settings. set is false for a setting left out, or written as an empty,
-// zero or false value, which mean the same.
+// zero or false value, which mean the same unless the default is true.
 func (f *File) Value(board, stop int, key string) (value string, set bool) {
 	from := reflect.ValueOf(f.cfg)
 	switch {
@@ -307,6 +311,9 @@ func (f *File) Value(board, stop int, key string) (value string, set bool) {
 	v := settingIn(from, key)
 	if !v.IsValid() || v.IsZero() {
 		return "", false
+	}
+	if v.Kind() == reflect.Pointer {
+		v = v.Elem()
 	}
 	return settingText(v.Interface())
 }

@@ -52,6 +52,7 @@ func New(cfg *config.Config, o source.Opener, opts Options) (*Clock, error) {
 // NewWith is New with the providers already open, by section name, so that
 // others can share them.
 func NewWith(cfg *config.Config, provs map[string]transit.Provider, opts Options) (*Clock, error) {
+	cfg = cfg.OnClock()
 	client, err := NewClient(cfg)
 	if err != nil {
 		return nil, err

@@ -140,6 +140,7 @@ poll_interval = "45s"
 # hours it is not polled, and the clock skips it but keeps its place if you
 # have arranged the rotation in the clock's web UI. Leave empty for all day.
 active_hours = "06:30-23:30"
+# show = false        # keep the board off the clock; `departures` and the web app still show it
 # timezone = "Europe/Madrid"  # IANA zone for active_hours and "Next 5:42"
 # max_stale = "10m"   # reuse the last good data this long while a provider fails
 # layout = "rows"     # one line and direction per row, two rows

@@ -76,7 +76,7 @@ func (c *Config) QuotaUses(provs map[string]transit.Provider) []QuotaUse {
 func (c *Config) EstimateRequests(refresh map[string]time.Duration) map[string]int {
 	type source struct{ provider, stop string }
 	boards := map[source][]Board{}
-	for _, b := range c.Boards {
+	for _, b := range c.OnClock().Boards {
 		for _, s := range b.Stops {
 			srcs := []source{{s.System, s.ID}}
 			// A fallback is counted as always polled, so a long outage of

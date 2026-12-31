@@ -15,6 +15,8 @@ version may break configuration.
   otherwise. See [docs/web.md](docs/web.md).
 - `serve` follows changes to the configuration file, on the pages and on the
   clock, without a restart. A file with a mistake leaves the boards from before it.
+- `show = false` in a board's `[boards.clock]` keeps it off the clock. The web app
+  and `departures` still show it.
 - The web app credits the agencies whose data it shows.
   [docs/data.md](docs/data.md) says what their terms ask of you.
 - `Line.GroupKey` in the library: the same for the lines that riders see as

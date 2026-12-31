@@ -123,7 +123,7 @@ window = "2h"
 per_row = 4
 keep_canceled = true
 fallback = { system = "x", stop = "y" }
-clock = { labels = { "Long Name" = "L" }, poll_interval = "1m30s" }
+clock = { labels = { "Long Name" = "L" }, poll_interval = "1m30s", show = false }
 [[boards]]
 name = "two"
 system = "mbta"
@@ -153,6 +153,8 @@ min_lead = "0h5m"
 		{0, board, "clock.labels", `{ "Long Name" = "L" }`},
 		{0, board, "clock.poll_interval", `"90s"`},
 		{0, board, "clock.layout", ""},
+		{0, board, "clock.show", "false"},
+		{1, board, "clock.show", ""},
 		{0, board, "clock.nothing", ""},
 		{1, board, "system", `"mbta"`},
 		{1, board, "fallback.stop", ""},
@@ -253,6 +255,8 @@ func TestSettingParse(t *testing.T) {
 		{"keep_canceled", "Yes", "true"},
 		{"keep_canceled", "true", "true"},
 		{"keep_canceled", "no", ""},
+		{"clock.show", "no", "false"},
+		{"clock.show", "yes", ""},
 		{"window", "1h30m", `"1h30m"`},
 		{"window", `"45m"`, `"45m"`},
 		{"min_lead", "0s", ""},
@@ -296,6 +300,9 @@ func TestSettingKinds(t *testing.T) {
 					break
 				}
 			}
+		}
+		if typ.Kind() == reflect.Pointer {
+			typ = typ.Elem()
 		}
 		want := config.KindText
 		switch {

@@ -344,6 +344,7 @@ All optional, in `[boards.clock]`, or for a few, on one line of the board:
 
 | Setting | Default | Meaning |
 |---|---|---|
+| `show` | `true` | `false` keeps the board off the clock; `departures` and the web app still show it |
 | `layout` | `departure` | `departure`, `rows` or `grid` |
 | `max_rows` | `2` | Rows in the `rows` layout: 1 or 2 |
 | `group` | `destination` | What a row stands for: `destination`, `direction`, or `train` (`rows` only); see [Busy stops](#busy-stops) |

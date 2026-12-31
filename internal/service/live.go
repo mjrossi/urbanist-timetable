@@ -132,6 +132,10 @@ func (l *Live) apply(file *config.File, saved app.Saved) error {
 	if err != nil {
 		return err
 	}
+	if cfg = cfg.OnClock(); len(cfg.Boards) == 0 {
+		l.stop()
+		return nil
+	}
 	if err := cfg.RequireClock(); err != nil {
 		return err
 	}
@@ -271,7 +275,7 @@ func (l *Live) stop() {
 	}
 	l.withdraw(l.end(nil))
 	l.cfg, l.provs, l.clock, l.out = nil, nil, nil, nil
-	l.opts.Log.InfoContext(l.ctx, "the clock is no longer updated: the configuration has no clock or no boards")
+	l.opts.Log.InfoContext(l.ctx, "the clock is no longer updated: the configuration has no clock, or no boards for it")
 }
 
 // end stops the cleanup and every board not in kept, and returns those boards.
