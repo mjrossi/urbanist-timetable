@@ -61,6 +61,9 @@ Part of the Urbanist family with *The Urbanist Lexicon* (mjrossi.com) and
 - `pkg/transit/internal/upstream/` — what providers share for reading
   upstream APIs: a cache for loaded data, URL checks, HTTP redirects.
 - `pkg/awtrix/` — typed AWTRIX NG HTTP client.
+- `internal/app/` — what the commands do with systems, stops, boards and the
+  configuration file, apart from asking and showing.
+- `internal/service/` — running a configuration's boards on the clock.
 - `internal/config/` — TOML loading and validation. `legacy.go` reads the
   format before v0.12.
 - `internal/render/` — departure rows to TC002 layouts.
