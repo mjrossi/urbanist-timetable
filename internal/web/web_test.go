@@ -36,7 +36,7 @@ var types = map[string]string{
 
 func served(t *testing.T, from, path string) {
 	t.Helper()
-	if path == "/" || path == "/find" {
+	if path == "/" || path == "/find" || path == "/settings" {
 		return
 	}
 	w := get(t, path)
@@ -47,7 +47,7 @@ func served(t *testing.T, from, path string) {
 }
 
 func TestPages(t *testing.T) {
-	for _, path := range []string{"/", "/find", "/find?system=bart&stop=EMBR"} {
+	for _, path := range []string{"/", "/find", "/find?system=bart&stop=EMBR", "/settings", "/settings?board=home"} {
 		w := get(t, path)
 		body := w.Body.String()
 		if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "text/html; charset=utf-8" || !strings.HasPrefix(body, "<!doctype html>") {

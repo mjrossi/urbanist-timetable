@@ -1,0 +1,258 @@
+import { $, aftermath, arrive, el, leave, link, load, Refusal, send, show } from './parts.js';
+import { field, more, offerLines, place, unreachable } from './forms.js';
+
+const root = $('settings');
+let name = new URLSearchParams(location.search).get('board');
+let config;
+let fields = [];
+let saving = false;
+
+const boardAt = (n) => `/settings?${new URLSearchParams({ board: n })}`;
+const setting = (scope, key) => config.settings.find((s) => s.scope === scope && s.key === key);
+const changed = () => fields.filter((f) => f.changed());
+const problem = el('div', 'part');
+
+function count(text) {
+  const n = changed().length;
+  $('savebar').hidden = !n && !text;
+  $('discard').hidden = $('save').hidden = !n;
+  $('discard').disabled = $('save').disabled = saving;
+  $('count').textContent = text ?? `${n} ${n === 1 ? 'change' : 'changes'} not saved`;
+}
+
+const nodes = (list) => list.map((f) => f.node);
+const notice = (title, body, ...actions) => el('div', 'notice', el('b', '', title), ...(body ? [el('p', '', body)] : []), ...actions);
+
+function say(r, text) {
+  const notes = aftermath(r);
+  $('flash').replaceChildren(...(notes.length ? [notice(text, '', ...notes.map((n) => el('p', '', n)))] : []));
+}
+
+function boardList(boards) {
+  if (!boards.length) return el('p', 'after', 'There are none yet. ', link('/find', 'Find a stop to add'));
+  const ul = el('ul', 'list');
+  ul.setAttribute('role', 'list');
+  for (const b of boards) {
+    const a = link(boardAt(b.name), '');
+    const where = el('em', '', whereOf(b));
+    where.dataset.board = b.name;
+    a.append(el('strong', '', b.name), where, el('span', '', config.writable ? 'Change' : 'Show'));
+    ul.append(el('li', '', a));
+  }
+  return el('div', '', ul, el('p', 'after', link('/find', 'Find a stop to add')));
+}
+
+function whereOf(b, title) {
+  const systems = [...new Set(b.stops.map((s) => s.system_title))];
+  return `${title ?? b.stops.map((s) => s.stop).join(' and ')}, ${systems.join(' and ')}`;
+}
+
+// titles puts the stops' names where there are only IDs, once they are known.
+async function titles(boards) {
+  try {
+    const query = name ? `?${new URLSearchParams({ board: name })}` : '';
+    const r = await load(`/departures${query}`, AbortSignal.timeout(20_000));
+    for (const b of boards) {
+      const title = r.boards.find((o) => o.name === b.name)?.title;
+      for (const e of document.querySelectorAll('[data-board]')) if (title && e.dataset.board === b.name) e.textContent = whereOf(b, title);
+    }
+  } catch {
+    // The IDs stay.
+  }
+}
+
+const states = { running: 'Running.', off: 'Off.', 'not started': 'Not started.', kept: 'It goes on with the settings it had.' };
+
+async function clockState(p) {
+  try {
+    const { clock } = await load('/status', AbortSignal.timeout(20_000));
+    show(p, [el('b', '', states[clock.state] ?? clock.state), ` ${clock.error ?? ''}`]);
+  } catch {
+    p.remove();
+  }
+}
+
+function general() {
+  const file = config.settings.filter((s) => s.scope === 'file');
+  const make = (s) => field(s, config.values[s.key], { locked: s.locked || !config.writable });
+  const clock = file.filter((s) => s.key.startsWith('clock.') && (config.clock || s.key === 'clock.url')).map(make);
+  const rest = file.filter((s) => !s.key.startsWith('clock.')).map(make);
+  fields = [...clock, ...rest];
+  const state = el('p', 'state', config.clock ? 'Asking how it is doing\u2026' : 'Boards can also show on an Ulanzi TC002 with AWTRIX NG. Give its address if you have one.');
+  if (config.clock) clockState(state);
+  titles(config.boards);
+  return [
+    el('section', 'part', el('h2', '', 'Boards'), boardList(config.boards)),
+    el('section', 'part', el('h2', '', 'The clock'), state, ...nodes(clock)),
+    el('section', 'part', el('h2', '', 'These pages and the terminal'), ...nodes(rest)),
+  ];
+}
+
+const first = ['lines', 'min_lead', 'per_row', 'clock.show', 'clock.active_hours', 'clock.layout'];
+
+function boardForm(b) {
+  const locked = !config.writable || !b.editable;
+  const make = (scope, values, at) =>
+    config.settings
+      .filter((s) => s.scope === scope && (config.clock || !s.clock_only))
+      .map((s) => field(s, values[s.key], { at: at + s.key, locked }));
+  const usual = (list) => first.map((key) => list.find((f) => f.key === key)).filter(Boolean);
+  const rest = (list, clock) => list.filter((f) => !first.includes(f.key) && f.key.startsWith('clock.') === clock);
+  const called = field({ key: 'name', scope: 'board', kind: 'text' }, b.name, { locked });
+  const of = make('board', b.values, '');
+  const listed = b.stops[0].values !== undefined;
+  const parts = [];
+  const offers = [];
+  if (listed) {
+    fields = [called, ...of];
+    parts.push(el('section', 'part', called.node, ...nodes(usual(of)), ...more('More for this board', rest(of, false)), ...more('More for the clock', rest(of, true))));
+    b.stops.forEach((s, i) => {
+      const its = make('stop', s.values, `stops.${i}.`);
+      fields.push(...its);
+      offers.push([its, s]);
+      parts.push(el('section', 'part', el('h2', '', `Stop ${s.stop}, ${s.system_title}`), ...nodes(usual(its)), ...more('More for this stop', rest(its, false))));
+    });
+  } else {
+    const all = [...make('stop', b.values, ''), ...of];
+    fields = [called, ...all];
+    offers.push([all, b.stops[0]]);
+    parts.push(el('section', 'part', called.node, ...nodes(usual(all)), ...more('More for this stop', rest(all, false)), ...more('More for the clock', rest(all, true))));
+  }
+  if (!locked) for (const [list, s] of offers) offerLines(list.find((f) => f.key === 'lines'), s.system, s.stop);
+  titles([b]);
+  return parts;
+}
+
+function removal(b) {
+  const box = el('div');
+  const ask = el('button', '', `Remove ${b.name}`);
+  ask.type = 'button';
+  const idle = () => {
+    box.replaceChildren(el('p', '', config.clock ? 'It leaves these pages and the clock.' : 'It leaves these pages.'), ask);
+  };
+  ask.addEventListener('click', () => {
+    const yes = Object.assign(el('button', 'primary', 'Remove it'), { type: 'button' });
+    const no = Object.assign(el('button', '', 'Keep it'), { type: 'button' });
+    const text = el('p', '', el('b', '', `Remove ${b.name}?`), ' Its settings and the comments beside it in config.toml go too.');
+    const also = Object.assign(el('input'), { type: 'checkbox' });
+    const sections = b.sections?.length ? [el('label', 'also', also, `Also remove [providers.${b.sections.join('] and [providers.')}], which only this board uses`)] : [];
+    no.addEventListener('click', () => {
+      idle();
+      ask.focus();
+    });
+    yes.addEventListener('click', async () => {
+      yes.disabled = no.disabled = true;
+      try {
+        await send('DELETE', `/boards/${encodeURIComponent(b.name)}${also.checked ? '?sections=true' : ''}`, config.version);
+        fields = [];
+        leave({ text: `Removed ${b.name}.`, notes: [] }, '/settings');
+      } catch (e) {
+        yes.disabled = no.disabled = false;
+        refused(e);
+      }
+    });
+    box.replaceChildren(text, ...sections, el('div', 'actions', yes, no));
+    no.focus();
+  });
+  idle();
+  return el('section', 'part danger', el('h2', '', 'Remove this board'), box);
+}
+
+function draw() {
+  const b = config.boards.find((b) => b.name === name);
+  problem.replaceChildren();
+  const form = Object.assign(el('form', 'form'), { id: 'form', noValidate: true });
+  form.addEventListener('input', () => count());
+  form.addEventListener('submit', save);
+  const page = [];
+  if (name === null) {
+    page.push(el('div', 'find wide', el('h1', '', 'Settings')));
+    form.append(...general());
+  } else {
+    const sub = b ? el('p', 'sub', Object.assign(el('span', '', whereOf(b)), {}), '. For another stop, ', link('/find', 'add a new board'), ' and remove this one.') : '';
+    if (b) sub.firstChild.dataset.board = b.name;
+    page.push(el('div', 'find wide', el('p', 'back', link('/settings', 'All settings')), el('h1', '', name), sub));
+    if (b) form.append(...boardForm(b));
+    else fields = [];
+    if (!b) problem.append(notice('There is no board with this name in the configuration.'));
+    else if (config.writable && !b.editable) problem.append(notice('This board can only be changed in the file.', 'It is written on one line. Write it under its own [[boards]], then it can be changed here.'));
+  }
+  if (!config.writable) problem.append(notice('These settings can only be read.', config.read_only));
+  document.title = `${name ?? 'Settings'} \u2013 Urbanist Timetable`;
+  root.replaceChildren(...page, problem, form, ...(b && config.writable ? [removal(b)] : []));
+  count();
+}
+
+// again reads the configuration, and puts what was typed back into it.
+async function again() {
+  const typed = changed().map((f) => [f.at, f.get()]);
+  try {
+    config = await load('/config', AbortSignal.timeout(20_000));
+  } catch (e) {
+    refused(e);
+    return;
+  }
+  draw();
+  for (const [at, value] of typed) fields.find((f) => f.at === at)?.set?.(value);
+  count();
+}
+
+function refused(e) {
+  if (e instanceof Refusal && e.status === 412) {
+    const load = Object.assign(el('button', 'primary', 'Load the new values'), { type: 'button' });
+    load.addEventListener('click', again);
+    problem.replaceChildren(notice('The configuration changed while you were editing, so nothing was saved.', 'What you typed is still here. Load the new values around it, check them, then save again.', el('div', 'actions', load)));
+    load.focus();
+    return;
+  }
+  place(e instanceof Refusal ? e : { message: unreachable }, fields, problem);
+}
+
+async function save(event) {
+  event.preventDefault();
+  const edits = changed();
+  if (!edits.length || saving) return;
+  const body = { values: {} };
+  for (const f of edits) {
+    const [, stop, key] = /^stops\.(\d+)\.(.+)$/.exec(f.at) ?? [];
+    if (key) ((body.stops ??= {})[stop] ??= {})[key] = f.get();
+    else if (f.at === 'name') body.name = f.get() ?? '';
+    else body.values[f.at] = f.get();
+  }
+  saving = true;
+  count('Saving\u2026');
+  problem.replaceChildren();
+  let r;
+  try {
+    r = await send('PATCH', name === null ? '/settings' : `/boards/${encodeURIComponent(name)}`, config.version, body);
+  } catch (e) {
+    saving = false;
+    count();
+    refused(e);
+    return;
+  }
+  saving = false;
+  if (name !== null && r.board !== name) {
+    name = r.board;
+    history.replaceState(null, '', boardAt(name));
+  }
+  for (const f of edits) f.changed = () => false;
+  await again();
+  say(r, 'Saved, with something left to do.');
+  if (!changed().length) {
+    count('Saved.');
+    setTimeout(() => $('count').textContent === 'Saved.' && count(), 3000);
+  }
+}
+
+$('discard').addEventListener('click', () => draw());
+addEventListener('beforeunload', (e) => changed().length && e.preventDefault());
+
+const said = arrive();
+if (said) $('flash').append(notice(said.text, '', ...said.notes.map((n) => el('p', '', n))));
+try {
+  config = await load('/config', AbortSignal.timeout(20_000));
+} catch (e) {
+  root.replaceChildren(el('div', 'find wide', el('h1', '', 'Settings')), notice(e instanceof Refusal ? e.message : 'Can\u2019t reach Urbanist Timetable. Check that it is running, then load this page again.'));
+}
+if (config) draw();

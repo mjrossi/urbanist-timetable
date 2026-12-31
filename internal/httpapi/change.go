@@ -226,18 +226,20 @@ func addBoard(a *api, r *http.Request) (change, []string, error) {
 	if err := checkID(in.Stop, "stop"); err != nil {
 		return nil, nil, err
 	}
-	sys, block, err := a.resolve(r.Context(), in.System)
-	if err != nil {
-		return nil, nil, systemProblem(in.System, err)
+	b := app.NewBoard{Name: in.Name, Lines: in.Lines, Layout: in.Layout, OffClock: in.OnClock != nil && !*in.OnClock}
+	if _, ok := a.File.Blocks()[in.System]; ok {
+		b.Section, b.System.ID = in.System, in.System
+	} else {
+		var err error
+		if b.System, b.Block, err = a.resolve(r.Context(), in.System); err != nil {
+			return nil, nil, systemProblem(in.System, err)
+		}
 	}
-	stop, notes, err := a.checkStop(r.Context(), sys, block, in.Stop, in.Lines)
+	stop, notes, err := a.checkStop(r.Context(), b.System, b.Block, in.Stop, in.Lines)
 	if err != nil {
 		return nil, nil, err
 	}
-	b := app.NewBoard{
-		System: sys, Block: block, Stop: stop, Name: in.Name, Lines: in.Lines, Layout: in.Layout,
-		OffClock: in.OnClock != nil && !*in.OnClock,
-	}
+	b.Stop = stop
 	return func(f app.File) (app.Edited, error) { return app.AddBoard(f, b) }, notes, nil
 }
 

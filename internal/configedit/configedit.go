@@ -32,9 +32,11 @@ type Board struct {
 	// System and Block are where its stops are.
 	System directory.System
 	Block  directory.Block
-	Name   string
-	Stops  []transit.Stop
-	Lines  []string
+	// Section names the [providers] section of the file to use instead.
+	Section string
+	Name    string
+	Stops   []transit.Stop
+	Lines   []string
 	// Layout is empty for the default.
 	Layout render.Layout
 	// OffClock keeps the board off the clock.
@@ -71,6 +73,12 @@ func Append(old string, b Board) (src, added string, err error) {
 		return "", "", ErrOldFormat
 	}
 	name, found := file.BlockFor(b.Block.Settings(), b.System.Source == directory.SourceGiven)
+	if b.Section != "" {
+		name = b.Section
+		if _, found = file.Blocks()[name]; !found {
+			return "", "", fmt.Errorf("there is no section [providers.%s]", name)
+		}
+	}
 	if !found {
 		name = b.Block.System
 		taken := slices.Collect(maps.Keys(file.Blocks()))

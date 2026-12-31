@@ -40,10 +40,12 @@ type BoardChange struct {
 type NewBoard struct {
 	System directory.System
 	Block  directory.Block
-	Stop   transit.Stop
-	Name   string
-	Lines  []string
-	Layout string
+	// Section names a [providers] section of the file to use instead.
+	Section string
+	Stop    transit.Stop
+	Name    string
+	Lines   []string
+	Layout  string
 	// OffClock keeps the board off the clock.
 	OffClock bool
 }
@@ -147,6 +149,9 @@ func ChangeSettings(f File, v Values) (Edited, error) {
 
 // AddBoard returns f with b at its end. It does not look for the stop.
 func AddBoard(f File, b NewBoard) (Edited, error) {
+	if _, ok := f.Blocks()[b.Section]; b.Section != "" && !ok {
+		return Edited{}, &SettingError{"system", "the file no longer has this system"}
+	}
 	taken := f.BoardNames()
 	name := b.Name
 	if name == "" {
@@ -167,7 +172,7 @@ func AddBoard(f File, b NewBoard) (Edited, error) {
 		return Edited{}, err
 	}
 	board := configedit.Board{
-		System: b.System, Block: b.Block, Name: name, Stops: []transit.Stop{b.Stop}, Lines: b.Lines, OffClock: b.OffClock,
+		System: b.System, Block: b.Block, Section: b.Section, Name: name, Stops: []transit.Stop{b.Stop}, Lines: b.Lines, OffClock: b.OffClock,
 	}
 	if layout != "" && layout != tomlout.String(string(render.LayoutDeparture)) {
 		board.Layout = render.Layout(b.Layout)

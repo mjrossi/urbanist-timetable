@@ -1,4 +1,5 @@
-import { $, badge, credits, el, follow, load, Refusal, show } from './parts.js';
+import { $, aftermath, badge, credits, el, follow, leave, link, load, outside, Refusal, send, show } from './parts.js';
+import { field as settingField, place, unreachable } from './forms.js';
 
 const params = new URLSearchParams(location.search);
 const system = params.get('system');
@@ -9,9 +10,7 @@ const address = (o) => `/find?${new URLSearchParams(o)}`;
 const path = (id, rest = '') => `/systems/${encodeURIComponent(id)}${rest}`;
 
 function picked(text, href) {
-  const a = el('a', '', 'Change');
-  a.href = href;
-  return el('div', 'picked', el('span', '', text), a);
+  return el('div', 'picked', el('span', '', text), link(href, 'Change'));
 }
 
 function item(href, name, sub, side) {
@@ -118,6 +117,8 @@ function stopItem(s) {
   return item(address({ system, stop: s.id }), s.name, sub, tags(s.lines));
 }
 
+const needs = (s) => `Live times need ${s.unset.join(' and ')}, which ${s.unset.length > 1 ? 'are' : 'is'} not set where Urbanist Timetable runs.`;
+
 async function describe() {
   try {
     return await load(path(system));
@@ -134,15 +135,7 @@ async function stops() {
     return;
   }
   if (s.unset?.length) {
-    const from = s.key_info || s.info_url;
-    const p = el('p', 'none', `Live times need ${s.unset.join(' and ')}, which ${s.unset.length > 1 ? 'are' : 'is'} not set where Urbanist Timetable runs.`);
-    if (from && /^https?:/.test(from)) {
-      const a = el('a', '', 'Get a key');
-      a.href = from;
-      a.target = '_blank';
-      a.rel = 'noreferrer';
-      p.append(' ', a);
-    }
+    const p = el('p', 'none', needs(s), ' ', outside(s.key_info || s.info_url, 'Get a key'));
     root.append(p);
   }
   const f = field({
@@ -167,17 +160,86 @@ async function stops() {
   f.search();
 }
 
+// nameFrom is about what the server names a board after a stop.
+const nameFrom = (title) =>
+  title
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .slice(0, 32)
+    .replace(/^-|-$/g, '');
+
+// keepForm saves the stop as a board.
+async function keepForm(title) {
+  let config;
+  try {
+    config = await load('/config', AbortSignal.timeout(20_000));
+  } catch (e) {
+    return { node: el('div', 'notice', el('b', '', 'This stop cannot be saved now.'), el('p', '', e instanceof Refusal ? e.message : 'Can\u2019t reach Urbanist Timetable.')) };
+  }
+  if (!config.writable) return { node: el('div', 'notice', el('b', '', 'This stop cannot be saved here.'), el('p', '', config.read_only)) };
+  const setting = (scope, key) => config.settings.find((s) => s.scope === scope && s.key === key);
+  const make = (scope, key) => settingField(setting(scope, key));
+  const called = settingField({ key: 'name', scope: 'board', kind: 'text', default: nameFrom(title) });
+  const lines = make('stop', 'lines');
+  const shown = config.clock ? make('board', 'clock.show') : null;
+  const layout = config.clock ? make('board', 'clock.layout') : null;
+  const fields = [called, lines, shown, layout].filter(Boolean);
+  const save = Object.assign(el('button', 'primary', 'Save board'), { type: 'submit' });
+  const problem = el('div');
+  problem.setAttribute('role', 'alert');
+  const lead = config.clock ? 'Save it as a board on the Departures page and on the clock.' : 'Save it as a board on the Departures page.';
+  const form = el('form', 'form keep', el('h2', '', 'Keep this stop'), el('p', 'lead', lead), problem, ...fields.map((f) => f.node), el('div', 'actions', save));
+  form.noValidate = true;
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    save.disabled = true;
+    save.textContent = 'Saving\u2026';
+    problem.replaceChildren();
+    const body = { system, stop, name: called.get() ?? '', lines: lines.get() ?? [], layout: layout?.get() ?? '', on_clock: shown?.get() ?? true };
+    try {
+      // Adding a board leaves the rest as it is, so any version will do.
+      const { version } = await load('/config', AbortSignal.timeout(20_000));
+      const r = await send('POST', '/boards', version, body);
+      const where = config.clock && body.on_clock ? ' The clock shows it within a few seconds.' : '';
+      leave({ text: `Saved ${r.board}.${r.unset?.length ? '' : where}`, board: r.board, notes: aftermath(r) }, '/');
+    } catch (e) {
+      save.disabled = false;
+      save.textContent = 'Save board';
+      const field = e.field === 'layout' ? 'clock.layout' : e.field;
+      place(e instanceof Refusal ? { message: e.status === 412 ? 'The configuration changed at the same moment. Save again.' : e.message, field } : { message: unreachable }, fields, problem);
+    }
+  });
+  return { node: form, offer: lines.offer };
+}
+
 async function departures() {
-  root.append(picked(system, address({ system })), Object.assign(el('div', 'boards'), { id: 'boards' }));
-  // An ID with other characters is not safe to paste into a shell.
-  const plain = [system, stop].every((id) => /^[\w.:~-]+$/.test(id) && !id.startsWith('-'));
-  const add = el('div', 'add', el('p', '', 'To keep this stop on the Departures page, run this where Urbanist Timetable runs. It shows there within a minute.'), el('pre', '', el('code', '', `urbanist-timetable config add --system ${system} --stop ${stop}`)));
+  root.append(picked(system, address({ system })));
+  const described = describe();
+  let form;
   follow(path(system, `/departures?${new URLSearchParams({ stop })}`), {
-    after: (data) => (plain && !data.boards[0]?.error ? [add.cloneNode(true)] : []),
+    // Opening a directory's system can take a while the first time.
+    patience: 60_000,
+    after: ({ boards: [b] }) => {
+      if (!form && b && !b.loading) {
+        form = {};
+        described.then(async (s) => {
+          // An unknown stop is not worth keeping; one that lacks a key is.
+          if (b.error && !s.unset?.length) return;
+          form = await keepForm(b.title);
+          form.offer?.(b.rows.map((r) => r.line));
+          $('keep').replaceChildren(form.node);
+        });
+      }
+      form?.offer?.(b.rows.map((r) => r.line));
+      return [];
+    },
     empty: () => [],
   });
-  const s = await describe();
-  root.firstChild.firstChild.textContent = s.title;
+  const s = await described;
+  root.querySelector('.picked span').textContent = s.title;
+  if (s.unset?.length) root.append(el('p', 'none', needs(s), ' ', outside(s.key_info || s.info_url, 'Get a key')));
 }
 
 if (system && stop) departures();

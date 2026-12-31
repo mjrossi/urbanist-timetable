@@ -1,4 +1,4 @@
-// What both pages show: boards, credits and the state of the connection.
+// What the pages share: boards, credits and the state of the connection.
 
 export const $ = (id) => document.getElementById(id);
 
@@ -23,18 +23,30 @@ export function show(root, kids) {
 }
 
 export class Refusal extends Error {
-  constructor(message, status) {
-    super(message);
+  constructor({ detail, field }, status) {
+    super(detail);
     this.status = status;
+    this.field = field;
   }
 }
 
 // load reads the API. A Refusal has the server's own explanation; any other
 // error is a server that did not answer.
-export async function load(path, signal) {
-  const r = await fetch(`/api/v1${path}`, { signal, headers: { Accept: 'application/json' } });
+export const load = (path, signal) => ask(path, { signal });
+
+// send changes the version of the configuration that was read.
+export const send = (method, path, version, body) =>
+  ask(path, {
+    method,
+    signal: AbortSignal.timeout(60_000),
+    headers: { 'If-Match': version, 'Content-Type': 'application/json' },
+    body: body && JSON.stringify(body),
+  });
+
+async function ask(path, { headers, ...options }) {
+  const r = await fetch(`/api/v1${path}`, { ...options, headers: { Accept: 'application/json', ...headers } });
   const type = r.headers.get('Content-Type') ?? '';
-  if (!r.ok) throw new Refusal(type.includes('json') ? (await r.json()).detail : `The server answered ${r.status}.`, r.status);
+  if (!r.ok) throw new Refusal(type.includes('json') ? await r.json() : { detail: `The server answered ${r.status}.` }, r.status);
   if (!type.includes('json')) throw new Error('not the API');
   return r.json();
 }
@@ -55,6 +67,51 @@ export function badge(line) {
     b.style.color = inkOn(line.color);
   }
   return b;
+}
+
+export function link(href, text) {
+  const a = el('a', '', text);
+  a.href = href;
+  return a;
+}
+
+// outside is a link to another site, or nothing for an address that is not one.
+export function outside(href, text) {
+  if (!/^https?:/.test(href ?? '')) return '';
+  const a = link(href, text);
+  a.target = '_blank';
+  a.rel = 'noreferrer';
+  return a;
+}
+
+// leave keeps what to say for the page that opens next.
+export function leave(message, href) {
+  try {
+    sessionStorage.setItem('flash', JSON.stringify(message));
+  } catch {
+    // Without storage the next page only shows the result.
+  }
+  location.assign(href);
+}
+
+export function arrive() {
+  try {
+    const message = JSON.parse(sessionStorage.getItem('flash'));
+    sessionStorage.removeItem('flash');
+    return message;
+  } catch {
+    return null;
+  }
+}
+
+// aftermath is what a saved change r still needs from the reader.
+export function aftermath(r) {
+  const out = [...(r.notes ?? [])];
+  if (r.unset?.length) {
+    const many = r.unset.length > 1;
+    out.push(`${r.unset.join(' and ')} ${many ? 'are' : 'is'} not set where Urbanist Timetable runs. Set ${many ? 'them' : 'it'} there and restart it. Until then, a clock keeps the boards it had.`);
+  }
+  return out;
 }
 
 const minute = 60_000;
@@ -95,6 +152,11 @@ function time(d, i, now, longWaits) {
   return out;
 }
 
+const ageOf = (ms) => {
+  const n = Math.floor(ms / minute);
+  return n < 1 ? 'less than a minute' : n === 1 ? '1 minute' : `${n} minutes`;
+};
+
 // columns keeps the times of rows with fewer departures in line.
 function row(r, twoWay, columns, now, longWaits) {
   const times = el('div', 'times');
@@ -111,11 +173,13 @@ const list = (words) => words.join(' and ');
 export function board(b, now, longWaits, age) {
   const heading = el('h2', '', b.title);
   const where = [b.name, b.clock?.includes(' ') ? b.clock : ''].filter(Boolean).join(', ');
+  if (b.name) heading.id = `board-${b.name}`;
   const out = el('section', 'board', el('header', '', heading, el('div', 'where', where)));
   const say = (text) => out.append(el('p', 'msg', text));
   const rows = b.rows
     .map((r) => ({ ...r, departures: r.departures.filter((d) => Date.parse(d.at) - now > -minute / 4) }))
     .filter((r) => r.departures.length);
+  if (b.failed) say(`${b.failed} ${rows.length ? `These times are ${ageOf(now - Date.parse(b.since))} old.` : ''}`);
   if (b.loading) say('Loading. The first time can take a few minutes, while the schedule downloads.');
   else if (b.error) say(b.error);
   else if (rows.length) {
@@ -126,7 +190,7 @@ export function board(b, now, longWaits, age) {
     for (const r of rows) ul.append(row(r, rows.filter((o) => key(o) === key(r)).length > 1, columns, now, longWaits));
     out.append(ul);
   } else if (b.rows.length || age > refreshEvery * 3) {
-    say('These times have passed. Waiting for new ones.');
+    if (!b.failed) say('These times have passed. Waiting for new ones.');
   } else {
     say(`No departures in the next ${b.window_minutes} minutes.${b.next ? ` Next at ${b.next}.` : ''}`);
     if (b.hidden) say(`This board's lines, directions or destinations leave out ${b.hidden} others.`);
@@ -148,13 +212,7 @@ export function credits(list, notice) {
   const out = el('footer', 'credits');
   for (const c of list ?? []) {
     const p = el('p', '', c.text);
-    if (c.url && /^https?:/.test(c.url)) {
-      const a = el('a', '', c.label || 'Terms');
-      a.href = c.url;
-      a.target = '_blank';
-      a.rel = 'noreferrer';
-      p.append(' ', a);
-    }
+    p.append(' ', outside(c.url, c.label || 'Terms'));
     out.append(p);
   }
   if (notice) out.append(el('p', '', notice));
@@ -162,10 +220,13 @@ export function credits(list, notice) {
 }
 
 const loadingEvery = 5_000;
+// Older times than this do more harm than an error alone.
+const keepFor = 10 * minute;
 
 // follow keeps the boards at path up to date while the page is visible, and
-// counts down in between. A failed refresh keeps what is shown.
-export function follow(path, { after, empty }) {
+// counts down in between. A failed refresh keeps what is shown. The server has
+// patience milliseconds to answer.
+export function follow(path, { after, empty, patience = 20_000 }) {
   let data;
   let got = 0;
   let asked = 0;
@@ -187,18 +248,20 @@ export function follow(path, { after, empty }) {
     }
     $('connection').hidden = !trouble;
     if ($('connection-what').textContent !== trouble) $('connection-what').textContent = trouble;
-    const minutes = Math.floor(age / minute);
-    const old = minutes < 1 ? 'less than a minute' : minutes === 1 ? '1 minute' : `${minutes} minutes`;
-    $('connection-age').textContent = `${data ? `These times are ${old} old. ` : ''}Trying again every 30 seconds.`;
+    $('connection-age').textContent = `${data ? `These times are ${ageOf(age)} old. ` : ''}Trying again every 30 seconds.`;
   };
 
-  // keep puts back what a board had while its next answer is loading. The
-  // configuration can change in between, and with it the board's stops.
+  // keep puts back what a board had while its next answer is loading or has
+  // failed. The configuration can change in between, and with it the board's
+  // stops.
   const keep = (next) => {
     const id = (b) => JSON.stringify([b.name, b.stops]);
     next.boards = next.boards.map((b) => {
       const old = data?.boards.find((o) => id(o) === id(b));
-      return b.loading && old?.rows.length ? old : b;
+      if (!old?.rows.length || !(b.loading || b.error)) return b;
+      const since = old.since ?? data.at;
+      if (Date.parse(next.at) - Date.parse(since) > keepFor) return b;
+      return { ...old, since, failed: b.error };
     });
     return next;
   };
@@ -210,7 +273,7 @@ export function follow(path, { after, empty }) {
     const mine = asked;
     let pause = refreshEvery;
     try {
-      const next = await load(path, AbortSignal.timeout(refreshEvery * 4));
+      const next = await load(path, AbortSignal.timeout(patience));
       if (next.boards.some((b) => b.loading)) pause = loadingEvery;
       data = keep(next);
       got = Date.now();

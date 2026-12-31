@@ -40,7 +40,7 @@ type file struct {
 	etag string
 }
 
-// Handler serves the pages at / and /find, and their files under /static/.
+// Handler serves the pages at /, /find and /settings, and their files under /static/.
 func Handler() http.Handler {
 	files := map[string]file{}
 	err := fs.WalkDir(Files(), ".", func(name string, e fs.DirEntry, err error) error {
@@ -58,6 +58,8 @@ func Handler() http.Handler {
 			at = "/"
 		case "find.html":
 			at = "/find"
+		case "settings.html":
+			at = "/settings"
 		}
 		files[at] = file{b, contentTypes[path.Ext(name)], `"` + hex.EncodeToString(sum[:8]) + `"`}
 		return nil

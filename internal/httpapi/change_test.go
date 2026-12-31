@@ -165,6 +165,23 @@ func TestChanges(t *testing.T) {
 	}
 }
 
+// A system that the file describes itself is in no directory.
+func TestAddFromASection(t *testing.T) {
+	src := "[providers.town]\nstatic_url = \"https://example.org/g.zip\"\n" + changeSrc
+	d := newDesk(t, src, named{})
+	d.h.Set(state(t, src, map[string]transit.Provider{"bart": named{}, "town": named{}}))
+	w := d.send("POST", "/boards", `{"system": "town", "stop": "MONT"}`, match(d.version()))
+	want := src + "\n[[boards]]\nname = \"montgomery-st\"\nsystem = \"town\"\nstop = \"MONT\"  # Montgomery St\n"
+	if diff := cmp.Diff(want, d.file()); w.Code != http.StatusCreated || diff != "" {
+		t.Errorf("%d %s, file (-want +got):\n%s", w.Code, w.Body, diff)
+	}
+
+	d.write(changeSrc)
+	if w := d.send("POST", "/boards", `{"system": "town", "stop": "MONT"}`, match(d.version())); w.Code != 422 || !strings.Contains(w.Body.String(), `"field":"system"`) || d.file() != changeSrc {
+		t.Errorf("after the section went: %d %s", w.Code, w.Body)
+	}
+}
+
 func TestChangesNeedAVersion(t *testing.T) {
 	writes := map[string][3]string{
 		"add": {"POST", "/boards", `{"system": "bart", "stop": "MONT"}`}, "change": {"PATCH", "/boards/home", `{"values": {"per_row": 2}}`},
@@ -300,9 +317,11 @@ url = "http://me:literal-secret@clock.local"
 password = "literal-secret"
 [providers.bart]
 api_key = "literal-secret"
+[providers.town]
+static_url = "https://example.org/g.zip"
 [[boards]]
 name = "home"
-system = "bart"
+system = "town"
 stop = "EMBR"
 lines = ["1", "2"]
 clock = { labels = { "A b" = "A" }, show = false }
@@ -334,9 +353,9 @@ stop = "2"
 		t.Fatal(err)
 	}
 	want := parsed(t, `[
-		{"name": "home", "editable": true, "values": {"lines": ["1", "2"], "clock.labels": {"A b": "A"}, "clock.show": false},
-		 "stops": [{"system": "bart", "system_title": "BART", "stop": "EMBR"}]},
-		{"name": "both", "editable": true, "values": {"per_row": 2},
+		{"name": "home", "editable": true, "sections": ["town"], "values": {"lines": ["1", "2"], "clock.labels": {"A b": "A"}, "clock.show": false},
+		 "stops": [{"system": "town", "system_title": "town", "stop": "EMBR"}]},
+		{"name": "both", "editable": true, "sections": ["bart"], "values": {"per_row": 2},
 		 "stops": [{"system": "bart", "system_title": "BART", "stop": "1", "values": {"min_lead": "4m"}}, {"system": "bart", "system_title": "BART", "stop": "2", "values": {}}]}]`)
 	if diff := cmp.Diff(want, got.Boards); diff != "" {
 		t.Errorf("boards (-want +got):\n%s", diff)

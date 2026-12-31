@@ -34,6 +34,8 @@ type boardConfigBody struct {
 	// Values are those of the board, and of its stop unless Stops have theirs.
 	Values map[string]any   `json:"values"`
 	Stops  []stopConfigBody `json:"stops"`
+	// Sections are the [providers] sections that only this board uses.
+	Sections []string `json:"sections,omitempty"`
 }
 
 type stopConfigBody struct {
@@ -106,6 +108,9 @@ func (s *Server) showConfig(w http.ResponseWriter, r *http.Request) {
 
 func boardConfig(f app.File, i int, b config.Board) boardConfigBody {
 	out := boardConfigBody{Name: b.Name, Editable: configedit.CanSet(f.Text, i, -1) == nil}
+	if e, err := app.RemoveBoard(f, b.Name, false); err == nil {
+		out.Sections = e.Unused
+	}
 	values := func(stop int, scopes ...config.Scope) map[string]any {
 		v := map[string]any{}
 		for _, s := range config.Settings() {
