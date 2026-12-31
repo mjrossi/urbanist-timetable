@@ -58,7 +58,7 @@ func (a *api) status(*http.Request) (any, error) {
 func clockFor(c app.ClockState) clockBody {
 	body := clockBody{Unset: c.Unset}
 	if len(c.Unset) > 0 {
-		body.Error = explain(missingKeys(c.Unset), "")
+		body.Error = notSet(c.Unset)
 	} else if c.Failed {
 		body.Error = "The clock cannot use the configuration." + seeLog
 	}

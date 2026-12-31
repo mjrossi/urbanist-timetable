@@ -5,11 +5,14 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
 
+	"github.com/mjrossi/urbanist-timetable/internal/app"
 	"github.com/mjrossi/urbanist-timetable/internal/config"
 	"github.com/mjrossi/urbanist-timetable/internal/configedit"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit"
@@ -41,10 +44,14 @@ stop = "R16N"
 func runEdit(t *testing.T, src, board, answers string) (file, out string, err error) {
 	t.Helper()
 	path := tempConfig(t, src)
+	read, err := (&app.App{ConfigPath: path}).ReadForChange()
+	if err != nil {
+		t.Fatal(err)
+	}
 	var stdout, prompts bytes.Buffer
 	e := editor{
 		prompter: prompter{in: bufio.NewReader(strings.NewReader(answers)), out: &prompts},
-		path:     path,
+		read:     read,
 		src:      src,
 		open: func(_ context.Context, _ *config.File, system string) (transit.Provider, []string, error) {
 			if system == "cta" {
@@ -207,8 +214,12 @@ func TestConfigEditWithoutBoards(t *testing.T) {
 
 func TestConfigEditStdout(t *testing.T) {
 	path := tempConfig(t, harvardBoard)
+	read, err := (&app.App{ConfigPath: path}).ReadForChange()
+	if err != nil {
+		t.Fatal(err)
+	}
 	var stdout, prompts bytes.Buffer
-	e := editor{prompter: prompter{in: bufio.NewReader(strings.NewReader("per_row\n2\n\n")), out: &prompts}, path: path, src: harvardBoard}
+	e := editor{prompter: prompter{in: bufio.NewReader(strings.NewReader("per_row\n2\n\n")), out: &prompts}, read: read, src: harvardBoard}
 	if err := e.save(t.Context(), &stdout, "harvard", true); err != nil {
 		t.Fatal(err)
 	}
@@ -239,5 +250,20 @@ func TestConfigEditErrors(t *testing.T) {
 				t.Errorf("err = %v, hint %q", err, hint(err))
 			}
 		})
+	}
+}
+
+func TestConfigEditWithoutAFile(t *testing.T) {
+	dir := t.TempDir()
+	missing, link := filepath.Join(dir, "config.toml"), filepath.Join(dir, "link.toml")
+	if err := os.Symlink(filepath.Join(dir, "gone.toml"), link); err != nil {
+		t.Skip(err)
+	}
+	for _, path := range []string{missing, link} {
+		_, _, err := runConfig(t, path, "edit")
+		var none *noConfigError
+		if !errors.As(err, &none) {
+			t.Errorf("%s: err = %v, want no configuration", filepath.Base(path), err)
+		}
 	}
 }

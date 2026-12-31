@@ -53,9 +53,7 @@ func editCommand() *cli.Command {
 			if !canAsk(c) {
 				return newUsageError(c, "edit asks questions, which needs a terminal; without one, change %s itself", file.Path)
 			}
-			e := editor{prompter: newPrompter(c), path: file.Path, src: file.Text, open: func(ctx context.Context, file *config.File, system string) (transit.Provider, []string, error) {
-				return core.OpenNamed(ctx, file, system)
-			}}
+			e := editor{prompter: newPrompter(c), read: file, src: file.Text, open: core.OpenNamed}
 			return e.save(ctx, c.Root().Writer, board, c.Bool("stdout"))
 		}),
 	}
@@ -64,7 +62,8 @@ func editCommand() *cli.Command {
 // editor changes the settings of one file by asking.
 type editor struct {
 	prompter
-	path string
+	// read is the file before the changes.
+	read app.File
 	// src is the file with the changes so far.
 	src string
 	// shown is how many settings the list has numbers for.
@@ -76,7 +75,6 @@ type editor struct {
 
 // save asks for the changes, then saves them all or prints the result to w.
 func (e *editor) save(ctx context.Context, w io.Writer, board string, stdout bool) error {
-	old := e.src
 	if err := e.askSettings(ctx, board); err != nil {
 		return inContext("nothing was saved", err)
 	}
@@ -84,13 +82,13 @@ func (e *editor) save(ctx context.Context, w io.Writer, board string, stdout boo
 		_, err := io.WriteString(w, e.src)
 		return err
 	}
-	if e.src == old {
+	if e.src == e.read.Text {
 		fmt.Fprintln(w, "Nothing changed.")
 		return nil
 	}
 	fmt.Fprintln(w)
-	showChange(w, old, e.src)
-	ok, err := e.confirm(ctx, "Save this to "+e.path+"?")
+	showChange(w, e.read.Text, e.src)
+	ok, err := e.confirm(ctx, "Save this to "+e.read.Path+"?")
 	if err != nil {
 		return inContext("nothing was saved", err)
 	}
@@ -98,12 +96,11 @@ func (e *editor) save(ctx context.Context, w io.Writer, board string, stdout boo
 		fmt.Fprintln(w, "Nothing was saved.")
 		return nil
 	}
-	if err := (app.File{Path: e.path, Text: old, Exists: true}).Save(e.src); err != nil {
+	if err := e.read.Save(e.src); err != nil {
 		return err
 	}
-	fmt.Fprintf(w, "Saved %s.\n", e.path)
-	file, _ := config.Decode([]byte(old))
-	before := app.UnsetIn(file)
+	fmt.Fprintf(w, "Saved %s.\n", e.read.Path)
+	before := app.UnsetIn(e.read.File)
 	unset := slices.DeleteFunc(app.UnsetIn(e.file()), func(v string) bool { return slices.Contains(before, v) })
 	if len(unset) > 0 {
 		fmt.Fprintf(w, "Set %s in the environment: without it, commands that use the file fail.\n", strings.Join(unset, " and "))
@@ -240,7 +237,7 @@ func (e *editor) list(board, stop int) []placed {
 			if len(names) > 1 {
 				verb = "are"
 			}
-			fmt.Fprintf(e.out, "\n%s %s changed in %s itself.\n", sectionNames(names, "and"), verb, e.path)
+			fmt.Fprintf(e.out, "\n%s %s changed in %s itself.\n", sectionNames(names, "and"), verb, e.read.Path)
 		}
 		e.shown = len(out)
 		return out

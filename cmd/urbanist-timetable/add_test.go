@@ -310,6 +310,24 @@ func TestConfigAddToADanglingLink(t *testing.T) {
 	}
 }
 
+func TestConfigAddInterruptedBeforeTheCheckSavesNothing(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	cmd := newRootCommand()
+	cmd.Writer, cmd.ErrWriter, cmd.Reader = &bytes.Buffer{}, &bytes.Buffer{}, strings.NewReader("")
+	err := cmd.Run(ctx, []string{
+		"urbanist-timetable", "--config", path, "--cache-dir", t.TempDir(), "config", "add",
+		"--system", "town", "--static", "http://127.0.0.1:1/g.zip?key=${TT_UNSET}", "--stop", "1",
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("err = %v, want canceled", err)
+	}
+	if _, err := os.Stat(path); err == nil {
+		t.Error("the file was saved")
+	}
+}
+
 func TestConfigAddToAnEmptyFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.toml")
 	if err := os.WriteFile(path, nil, 0o600); err != nil {

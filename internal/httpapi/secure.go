@@ -41,7 +41,7 @@ func Secure(h http.Handler, a Access) (http.Handler, error) {
 	cross := http.NewCrossOriginProtection()
 	hosts := map[string]bool{"localhost": true}
 	for _, raw := range a.PublicURLs {
-		u, err := url.Parse(raw)
+		u, err := url.Parse(strings.TrimSpace(raw))
 		if err != nil || u.Scheme != "http" && u.Scheme != "https" || u.Hostname() == "" ||
 			strings.Trim(u.Path, "/") != "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
 			return nil, errors.New("the public URL must be an address such as https://timetable.example.org, without a path")
@@ -63,7 +63,8 @@ func Secure(h http.Handler, a Access) (http.Handler, error) {
 			return
 		}
 		// A site cannot read the answer to such a request, but it could spend a
-		// quota or start a download with it.
+		// quota or start a download with it. Browsers name the sender only over
+		// HTTPS and on localhost, so over plain HTTP this lets it through.
 		if strings.HasPrefix(r.URL.Path, "/api/") && r.Header.Get("Sec-Fetch-Site") == "cross-site" {
 			http.Error(w, "Other websites cannot use this.", http.StatusForbidden)
 			return

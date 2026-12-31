@@ -554,3 +554,15 @@ func checkSource(system, stop string) error {
 	}
 	return nil
 }
+
+// Systems names the systems that b's stops and their fallbacks read.
+func (b Board) Systems() []string {
+	var out []string
+	for _, s := range b.Stops {
+		out = append(out, s.System)
+		if s.Fallback != nil {
+			out = append(out, s.Fallback.System)
+		}
+	}
+	return out
+}

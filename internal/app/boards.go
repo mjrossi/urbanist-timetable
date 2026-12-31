@@ -4,7 +4,6 @@
 package app
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"maps"
@@ -17,6 +16,7 @@ import (
 	"github.com/mjrossi/urbanist-timetable/internal/config"
 	"github.com/mjrossi/urbanist-timetable/internal/fetch"
 	"github.com/mjrossi/urbanist-timetable/internal/scheduler"
+	"github.com/mjrossi/urbanist-timetable/internal/source"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit"
 )
 
@@ -33,7 +33,7 @@ func SchedulerBoard(cfg *config.Config, b config.Board, provs map[string]transit
 		Quiet:        cfg.Quiet,
 		Location:     b.Location(),
 	}
-	source := func(provider, stop string, f transit.Filter) (scheduler.Source, error) {
+	sourceFor := func(provider, stop string, f transit.Filter) (scheduler.Source, error) {
 		p, ok := provs[provider]
 		if !ok {
 			return scheduler.Source{}, fmt.Errorf("board %s: provider %q not built", b.Name, provider)
@@ -41,12 +41,12 @@ func SchedulerBoard(cfg *config.Config, b config.Board, provs map[string]transit
 		return scheduler.Source{Name: provider + ":" + stop, Provider: p, StopID: stop, Filter: f}, nil
 	}
 	for _, s := range b.Stops {
-		src, err := source(s.System, s.ID, s.Filter())
+		src, err := sourceFor(s.System, s.ID, s.Filter())
 		if err != nil {
 			return scheduler.Board{}, err
 		}
 		if fb := s.Fallback; fb != nil {
-			fsrc, err := source(fb.System, fb.ID, s.FallbackFilter())
+			fsrc, err := sourceFor(fb.System, fb.ID, s.FallbackFilter())
 			if err != nil {
 				return scheduler.Board{}, err
 			}
@@ -61,8 +61,6 @@ func SchedulerBoard(cfg *config.Config, b config.Board, provs map[string]transit
 type SavedBoard struct {
 	Config config.Board
 	Fetch  fetch.Board
-	// PerRow caps the departures in a row.
-	PerRow int
 }
 
 // ScheduleOnly is a system that is read without its live times, because Vars
@@ -211,7 +209,7 @@ func (a *App) openWithoutKeys(blocks map[string]map[string]any, missing map[stri
 		p, hasSchedule, err := o.OpenWithoutKeys(name, blocks[name], vars)
 		if err != nil && tolerant {
 			failed[name] = err
-			p, err = &broken{err}, nil
+			p, err = source.Failing(err), nil
 		}
 		if err != nil {
 			return nil, notes, err
@@ -227,7 +225,7 @@ func (a *App) openWithoutKeys(blocks map[string]map[string]any, missing map[stri
 			one, err := o.OpenBlocks(map[string]map[string]any{name: settings})
 			if err != nil {
 				failed[name] = err
-				one = map[string]transit.Provider{name: &broken{err}}
+				one = map[string]transit.Provider{name: source.Failing(err)}
 			}
 			maps.Copy(keyless, one)
 		}
@@ -241,25 +239,13 @@ func (a *App) openWithoutKeys(blocks map[string]map[string]any, missing map[stri
 	return provs, notes, nil
 }
 
-// broken is a source that could not be opened.
-type broken struct{ err error }
-
-func (b *broken) Departures(context.Context, transit.Query) ([]transit.Departure, error) {
-	return nil, b.err
-}
-
-func (b *broken) SearchStops(context.Context, string) ([]transit.Stop, error) { return nil, b.err }
-
 // blocksFor is the provider blocks that boards read, so a query does not
 // build the others.
 func blocksFor(cfg *config.Config, boards []config.Board) map[string]map[string]any {
 	used := map[string]map[string]any{}
 	for _, b := range boards {
-		for _, s := range b.Stops {
-			used[s.System] = cfg.Providers[s.System]
-			if fb := s.Fallback; fb != nil {
-				used[fb.System] = cfg.Providers[fb.System]
-			}
+		for _, name := range b.Systems() {
+			used[name] = cfg.Providers[name]
 		}
 	}
 	return used
@@ -274,7 +260,7 @@ func savedBoard(b config.Board, sb scheduler.Board) SavedBoard {
 			fb.FallbackBlocks[fallback.Name] = s.Fallback.System
 		}
 	}
-	return SavedBoard{Config: b, Fetch: fb, PerRow: sb.PerRow}
+	return SavedBoard{Config: b, Fetch: fb}
 }
 
 // StopsBoard is what to fetch for stops of source, which p reads, that are not

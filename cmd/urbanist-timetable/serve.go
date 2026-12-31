@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -85,7 +86,7 @@ func serve(ctx context.Context, c *cli.Command) error {
 	if err != nil {
 		return err
 	}
-	listener, err := new(net.ListenConfig).Listen(ctx, "tcp", c.String("listen"))
+	listener, err := new(net.ListenConfig).Listen(ctx, "tcp", listenAddress(c))
 	if err != nil {
 		return fmt.Errorf("%w; choose another address with --listen", err)
 	}
@@ -115,6 +116,10 @@ func serve(ctx context.Context, c *cli.Command) error {
 	})
 	return serveUntilDone(ctx, listener, handler, log)
 }
+
+// listenAddress is where to listen. A variable that is set but empty means
+// the default: Go would listen on every interface for it.
+func listenAddress(c *cli.Command) string { return cmp.Or(c.String("listen"), defaultListen) }
 
 // follower opens the configuration each time that it changes.
 type follower struct {

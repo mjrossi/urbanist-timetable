@@ -22,7 +22,7 @@ type system struct {
 	notes    []app.ScheduleOnly
 	// credits is worked out for each answer, since a provider names its
 	// publisher only once it has loaded its data.
-	credits func() []transit.Credit
+	credits func() []app.Credit
 }
 
 // system finds the system called id: a section of the file, a verified system
@@ -49,8 +49,8 @@ func (a *api) system(ctx context.Context, id string) (*system, error) {
 	return a.systems.get(ctx, id, a.openSystem)
 }
 
-func (a *api) fileCredits(name string, p transit.Provider) func() []transit.Credit {
-	return func() []transit.Credit {
+func (a *api) fileCredits(name string, p transit.Provider) func() []app.Credit {
+	return func() []app.Credit {
 		return a.App.Credits(a.File, map[string]transit.Provider{name: p}, []string{name})
 	}
 }
@@ -76,9 +76,9 @@ func (a *api) openSystem(ctx context.Context, id string) (*system, error) {
 		return nil, err
 	}
 	if p == nil {
-		return nil, newProblem(http.StatusUnprocessableEntity, explain(missingKeys(missing), ""))
+		return nil, newProblem(http.StatusUnprocessableEntity, notSet(missing))
 	}
-	s := &system{id: id, provider: p, credits: func() []transit.Credit { return a.App.SystemCredits(sys, b) }}
+	s := &system{id: id, provider: p, credits: func() []app.Credit { return a.App.SystemCredits(sys, b) }}
 	if len(missing) > 0 {
 		s.notes = []app.ScheduleOnly{{System: id, Vars: missing}}
 	}
@@ -87,7 +87,7 @@ func (a *api) openSystem(ctx context.Context, id string) (*system, error) {
 
 func (a *api) resolve(ctx context.Context, id string) (directory.System, directory.Block, error) {
 	if strings.HasPrefix(id, "f-") && a.App.Dir != nil && a.App.Dir.TransitlandKey == "" {
-		return directory.System{}, directory.Block{}, newProblem(http.StatusUnprocessableEntity, explain(missingKeys([]string{directory.TransitlandKeyVar}), ""))
+		return directory.System{}, directory.Block{}, newProblem(http.StatusUnprocessableEntity, notSet([]string{directory.TransitlandKeyVar}))
 	}
 	return a.App.ResolveSystem(ctx, id)
 }
@@ -96,10 +96,10 @@ type systemBody struct {
 	directory.System
 	Title string `json:"title"`
 	// Unset and OptionalUnset are variables that are not in the environment.
-	Unset         []string         `json:"unset,omitempty"`
-	OptionalUnset []string         `json:"optional_unset,omitempty"`
-	InfoURL       string           `json:"info_url,omitempty"`
-	Credits       []transit.Credit `json:"credits,omitempty"`
+	Unset         []string     `json:"unset,omitempty"`
+	OptionalUnset []string     `json:"optional_unset,omitempty"`
+	InfoURL       string       `json:"info_url,omitempty"`
+	Credits       []app.Credit `json:"credits,omitempty"`
 }
 
 func (a *api) systemBody(sys directory.System, b directory.Block) systemBody {
@@ -137,10 +137,9 @@ func (a *api) showSystem(r *http.Request) (any, error) {
 				title = s.Title()
 			}
 		}
-		provider := a.Saved.Providers[id]
 		return systemBody{
 			System: directory.System{ID: id, Agency: title, Source: directory.SourceGiven},
-			Title:  title, Credits: a.fileCredits(id, provider)(),
+			Title:  title, Credits: a.App.Credits(a.File, a.Saved.Providers, []string{id}),
 		}, nil
 	}
 	sys, b, err := a.resolve(r.Context(), id)
@@ -158,8 +157,8 @@ type agenciesBody struct {
 	Suggestion string       `json:"suggestion,omitempty"`
 	Problems   []string     `json:"problems,omitempty"`
 	// Transitland is false when it was not searched for want of a key.
-	Transitland bool             `json:"transitland"`
-	Credits     []transit.Credit `json:"credits,omitempty"`
+	Transitland bool         `json:"transitland"`
+	Credits     []app.Credit `json:"credits,omitempty"`
 }
 
 func (a *api) searchAgencies(r *http.Request) (any, error) {
@@ -179,7 +178,7 @@ func (a *api) searchAgencies(r *http.Request) (any, error) {
 		body.Systems[i] = systemBody{System: s, Title: termout.Clean(s.Title()), InfoURL: s.InfoURL}
 	}
 	if slices.ContainsFunc(res.Systems, func(s directory.System) bool { return s.Source == directory.SourceTransitland }) {
-		body.Credits = []transit.Credit{app.SearchCredit}
+		body.Credits = []app.Credit{app.SearchCredit}
 	}
 	if len(res.Problems) > 0 {
 		// The next search tries the directory again.

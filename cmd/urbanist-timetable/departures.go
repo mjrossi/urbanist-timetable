@@ -256,7 +256,7 @@ func boardsQuery(c *cli.Command, args []string) (query, error) {
 	}
 	q := query{list: true}
 	for _, b := range boards {
-		perRow := b.PerRow
+		perRow := b.Config.PerRow
 		if c.IsSet("per-row") {
 			perRow = c.Int("per-row")
 		}
