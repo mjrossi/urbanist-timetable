@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"net/http"
 	"strings"
 	"sync"
@@ -204,5 +205,37 @@ func TestStatus(t *testing.T) {
 	s.Set(httpapi.State{File: &config.File{}, OpenErr: errors.New("header-secret")})
 	if _, _, body := get(t, s, "/api/v1/status"); !strings.Contains(body, "The configuration file has a mistake") || strings.Contains(body, "secret") || !strings.Contains(body, `"state":"off"`) {
 		t.Errorf("after a mistake: %s", body)
+	}
+}
+
+// The same board of a section that was opened again has other departures.
+func TestSetWithAnotherProvider(t *testing.T) {
+	withFallback := strings.Replace(src, "stop = \"S\"\n", "stop = \"S\"\nfallback = { system = \"down\", stop = \"F\" }\n", 1)
+	for name, tt := range map[string]struct{ src, changed string }{
+		"of its stop": {src, "town"}, "of its fallback": {withFallback, "down"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			provs := map[string]transit.Provider{"town": &counted{}, "down": &counted{}}
+			s, _ := handler(t, tt.src, provs, nil)
+			ask := func() { get(t, s, "/api/v1/departures?board=home") }
+			calls := func() int32 { return provs["town"].(*counted).calls.Load() }
+			ask()
+			s.Set(state(t, tt.src, provs))
+			ask()
+			if n := calls(); n != 1 {
+				t.Fatalf("%d requests for the same board, want 1", n)
+			}
+			provs = maps.Clone(provs)
+			before := calls()
+			if tt.changed == "town" {
+				before = 0
+			}
+			provs[tt.changed] = &counted{}
+			s.Set(state(t, tt.src, provs))
+			ask()
+			if n := calls() - before; n != 1 {
+				t.Errorf("%d requests after the change, want 1", n)
+			}
+		})
 	}
 }

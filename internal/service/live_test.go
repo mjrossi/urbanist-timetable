@@ -26,20 +26,23 @@ import (
 type fakeClock struct {
 	host string
 
-	mu         sync.Mutex
-	pushes     map[string]int
-	shown      map[string]bool
-	expired    []string
-	forgotten  []string
-	hang       bool
-	forgetting int
-	overlapped bool
+	mu        sync.Mutex
+	pushes    map[string]int
+	shown     map[string]bool
+	expired   []string
+	forgotten []string
+	hang      bool
+	// pushLag and forgetLag are how long requests take, even once canceled.
+	pushLag, forgetLag time.Duration
+	forgetting         int
+	overlapped         bool
 }
 
 func (c *fakeClock) Host() string { return c.host }
 func (c *fakeClock) ID() string   { return c.host }
 
 func (c *fakeClock) PushApp(_ context.Context, name string, _ awtrix.App) error {
+	time.Sleep(c.pushLag)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.pushes[name]++
@@ -65,6 +68,7 @@ func (c *fakeClock) ForgetApps(ctx context.Context, names []string) ([]string, e
 	c.overlapped = c.overlapped || c.forgetting > 1
 	c.mu.Unlock()
 	defer func() { c.mu.Lock(); c.forgetting--; c.mu.Unlock() }()
+	time.Sleep(c.forgetLag)
 	if c.hang {
 		<-ctx.Done()
 		return nil, ctx.Err()
@@ -475,5 +479,80 @@ func TestLiveStartsBesideABrokenSection(t *testing.T) {
 		if b.clock("one").pushed("c") != 1 {
 			t.Error("the new board is not on the clock")
 		}
+		// Another mistake in it is a new stand-in for the same broken section.
+		b.provs = map[string]transit.Provider{"demo": b.provs["demo"], "other": &counting{}}
+		file, err := config.Decode([]byte(clockAt("one") + demoSystems + boardOf("a", "demo", "") + boardOf("b", "other", "") + boardOf("d", "demo", "")))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := b.live.Apply(file, app.Saved{Providers: b.provs, Broken: broken}); err != nil {
+			t.Errorf("after another mistake: %v", err)
+		}
+		synctest.Wait()
+		if b.clock("one").pushed("d") != 1 {
+			t.Error("the board added after another mistake is not on the clock")
+		}
+	})
+}
+
+// What a change replaces has to end first, even if it is slow to: it could
+// push a removed board again, or write the same state file.
+func TestLiveWaitsForWhatItReplaces(t *testing.T) {
+	for name, slow := range map[string]func(*fakeClock){
+		"a push":    func(c *fakeClock) { c.pushLag = time.Second },
+		"a cleanup": func(c *fakeClock) { c.forgetLag = time.Second },
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				b := newBench(t)
+				c := b.clock("one")
+				head := clockAt("one") + demoSystems + boardOf("a", "demo", "")
+				b.must(head + boardOf("b", "demo", ""))
+				slow(c)
+				b.must(head + boardOf("c", "demo", ""))
+				b.must(head)
+				time.Sleep(10 * time.Second)
+				synctest.Wait()
+				b.shows("one", "a")
+				if c.overlapped {
+					t.Error("two cleanups ran at once")
+				}
+			})
+		})
+	}
+}
+
+func TestLiveHidesABoardNowOutsideItsHours(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b := newBench(t)
+		head := clockAt("one") + "timezone = \"UTC\"\n" + demoSystems
+		b.must(head + boardOf("a", "demo", ""))
+		// The test's time starts at midnight.
+		b.must(head + boardOf("a", "demo", "clock.active_hours = \"07:00-09:00\"\n"))
+		if diff := cmp.Diff([]string{"a"}, b.clock("one").expired); diff != "" {
+			t.Errorf("expired (-want +got):\n%s", diff)
+		}
+	})
+}
+
+func TestLiveFollowsAChangedFallback(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b := newBench(t)
+		withFallback := func(stop string) string {
+			return clockAt("one") + demoSystems + boardOf("a", "demo", "fallback = { system = \"other\", stop = \""+stop+"\" }\n")
+		}
+		check := func(change string, starts int) {
+			t.Helper()
+			c := b.clock("one")
+			if c.pushed("a") != starts || len(c.expired) != starts-1 {
+				t.Errorf("%s: %d starts, hidden %d times; want %d and %d", change, c.pushed("a"), len(c.expired), starts, starts-1)
+			}
+		}
+		b.must(withFallback("f1"))
+		b.must(withFallback("f2"))
+		check("another stop", 2)
+		b.provs = map[string]transit.Provider{"demo": b.provs["demo"], "other": &counting{}}
+		b.must(withFallback("f2"))
+		check("another provider", 3)
 	})
 }

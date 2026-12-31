@@ -43,8 +43,10 @@ type Live struct {
 
 	mu sync.Mutex
 	// cfg is what runs, or nil when nothing does.
-	cfg     *config.Config
-	provs   map[string]transit.Provider
+	cfg   *config.Config
+	provs map[string]transit.Provider
+	// broken is the sections that could not be opened, and why.
+	broken  map[string]error
 	clock   clock
 	out     *clockout.Output
 	boards  map[string]*liveBoard
@@ -143,12 +145,16 @@ func (l *Live) apply(file *config.File, saved app.Saved) error {
 		// A section that broke with this change is a mistake in it. One that
 		// already was fails only its own boards.
 		for name, err := range saved.Broken {
-			if l.provs[name] != saved.Providers[name] {
+			if l.broken[name] == nil && l.provs[name] != saved.Providers[name] {
 				return err
 			}
 		}
 	}
-	return l.show(cfg, saved.Providers, next)
+	if err := l.show(cfg, saved.Providers, next); err != nil {
+		return err
+	}
+	l.broken = saved.Broken
+	return nil
 }
 
 // show makes next the clock, and has it show cfg's boards, read from provs.
