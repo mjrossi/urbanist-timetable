@@ -93,3 +93,30 @@ docker-serve config="config.toml":
         -e AWTRIX_PASSWORD -e TRANSITLAND_API_KEY -e METRO_LISBOA_CLIENT_ID -e METRO_LISBOA_CLIENT_SECRET \
         -e CTA_API_KEY -e TFL_APP_KEY \
         {{image}} serve
+
+# start compose.yaml with the local image at http://127.0.0.1:8080; run docker-build first
+[group('docker')]
+compose-up:
+    TIMETABLE_IMAGE={{image}} docker compose up -d
+
+# stop what compose-up started, and keep its boards
+[group('docker')]
+compose-down:
+    TIMETABLE_IMAGE={{image}} docker compose down
+
+# check that compose.yaml works with the local image: it starts, saves a change and keeps it
+[group('docker')]
+compose-check:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    export TIMETABLE_IMAGE={{image}} TIMETABLE_PORT=127.0.0.1:18080 COMPOSE_PROJECT_NAME=urbanist-timetable-check
+    api=http://127.0.0.1:18080/api/v1
+    trap 'code=$?; [ $code = 0 ] || docker compose logs; docker compose down --volumes --timeout 5; exit $code' EXIT
+    docker compose up --detach --wait --wait-timeout 60
+    version=$(curl -fsS -D - -o /dev/null $api/config | tr -d '\r' | sed -n 's/^[Ee][Tt][Aa][Gg]: //p')
+    curl -fsS -X PATCH $api/settings -H "If-Match: $version" -H 'Content-Type: application/json' \
+        -d '{"values": {"clock.quiet_hours": "23:30-06:30"}}'
+    # Another container, with the same volumes.
+    docker compose up --detach --wait --wait-timeout 60 --force-recreate
+    curl -fsS $api/config | grep -q '"clock.quiet_hours":"23:30-06:30"'
+    echo "compose.yaml works"
