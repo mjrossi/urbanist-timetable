@@ -16,6 +16,15 @@ func Write(path string, b []byte, perm fs.FileMode) error {
 	return WriteIf(path, b, perm, func() error { return nil })
 }
 
+// CanWrite reports whether files in dir can be written as Write does.
+func CanWrite(dir string) error {
+	tmp, err := os.CreateTemp(dir, ".urbanist-timetable.*")
+	if err != nil {
+		return err
+	}
+	return errors.Join(tmp.Close(), os.Remove(tmp.Name()))
+}
+
 // WriteIf is Write, unless check fails: then path is left alone. check runs
 // last, just before the rename, to leave another writer the least time to
 // come between.

@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path/filepath"
 
+	"github.com/mjrossi/urbanist-timetable/internal/atomicfile"
 	"github.com/mjrossi/urbanist-timetable/internal/config"
 	"github.com/mjrossi/urbanist-timetable/internal/configedit"
 	"github.com/mjrossi/urbanist-timetable/internal/fetch"
@@ -66,6 +68,23 @@ func (f File) Save(text string) error {
 		return &NotSavedError{Path: f.Path, Err: err}
 	}
 	return nil
+}
+
+// CanSave reports why the configuration file could not be written, as far as
+// its folder tells.
+func (a *App) CanSave() error {
+	path := a.ConfigPath
+	if target, err := filepath.EvalSymlinks(path); err == nil {
+		path = target
+	}
+	// Save makes the folders that are missing.
+	dir := filepath.Dir(path)
+	for {
+		if _, err := os.Stat(dir); !errors.Is(err, fs.ErrNotExist) || filepath.Dir(dir) == dir {
+			return atomicfile.CanWrite(dir)
+		}
+		dir = filepath.Dir(dir)
+	}
 }
 
 // NotSavedError reports a file that could not be written.

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"sync"
 	"time"
 )
 
@@ -21,16 +22,21 @@ type Watcher struct {
 	// Changed gets the file's contents, or why it cannot be read.
 	// fs.ErrNotExist means it is gone.
 	Changed func(b []byte, err error)
+
+	// mu has calls of Changed take turns, each with what the file has then.
+	mu       sync.Mutex
+	reported version
+	last     version
 }
 
 // Run calls Changed with what the file has now, then for each change, until
 // ctx is done. A change counts once two reads in a row agree, since an editor
 // may still be writing.
-func (w Watcher) Run(ctx context.Context) {
+func (w *Watcher) Run(ctx context.Context) {
+	w.mu.Lock()
 	b, err := os.ReadFile(w.Path)
-	reported := versionOf(b, err)
-	last := reported
-	w.Changed(b, err)
+	w.report(b, err)
+	w.mu.Unlock()
 
 	every := w.Every
 	if every == 0 {
@@ -44,13 +50,34 @@ func (w Watcher) Run(ctx context.Context) {
 			return
 		case <-t.C:
 		}
-		b, err := os.ReadFile(w.Path)
-		v := versionOf(b, err)
-		if v == last && v != reported {
-			reported = v
-			w.Changed(b, err)
-		}
-		last = v
+		w.check()
+	}
+}
+
+func (w *Watcher) check() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	b, err := os.ReadFile(w.Path)
+	v := versionOf(b, err)
+	if v == w.last && v != w.reported {
+		w.report(b, err)
+	}
+	w.last = v
+}
+
+func (w *Watcher) report(b []byte, err error) {
+	w.reported = versionOf(b, err)
+	w.last = w.reported
+	w.Changed(b, err)
+}
+
+// Look calls Changed at once if the file is not as last reported, for a caller
+// that knows it to be whole.
+func (w *Watcher) Look() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if b, err := os.ReadFile(w.Path); versionOf(b, err) != w.reported {
+		w.report(b, err)
 	}
 }
 

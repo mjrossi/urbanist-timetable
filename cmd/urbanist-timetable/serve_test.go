@@ -418,3 +418,34 @@ func TestServeDownloadsAScheduleOnce(t *testing.T) {
 		t.Errorf("err = %v, want canceled", err)
 	}
 }
+
+// A change in the browser is on the pages when it is answered, and reaches the
+// clock.
+func TestServeSaves(t *testing.T) {
+	_, until := follow(t)
+	reloadEvery = time.Hour
+	clock, sent := fakeClock(t)
+	at, _, _ := startServe(t, "[clock]\nurl = \""+clock+"\"\n"+webConfig)
+	until("the first push", func() bool { return sent("metro") })
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, at+"/api/v1/config", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	change := func(r *http.Request) {
+		r.Method, r.Body = http.MethodPatch, io.NopCloser(strings.NewReader(`{"name": "tram"}`))
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("If-Match", resp.Header.Get("ETag"))
+	}
+	if code, body := fetchPage(t, at+"/api/v1/boards/metro", change); code != http.StatusOK {
+		t.Fatalf("%d %s", code, body)
+	}
+	if _, body := fetchPage(t, at+"/api/v1/departures", nil); !strings.Contains(body, `"tram"`) || strings.Contains(body, `"metro"`) {
+		t.Errorf("departures after the save: %s", body)
+	}
+	until("the renamed board on the clock", func() bool { return sent("tram") })
+}

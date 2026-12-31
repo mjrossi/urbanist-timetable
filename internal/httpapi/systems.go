@@ -130,13 +130,8 @@ func (a *api) showSystem(r *http.Request) (any, error) {
 	if err := checkID(id, "system"); err != nil {
 		return nil, err
 	}
-	if settings, ok := a.File.Blocks()[id]; ok {
-		title := id
-		if verified, _ := catalog.Identify(id, settings); verified != "" {
-			if s, ok := catalog.Get(verified); ok {
-				title = s.Title()
-			}
-		}
+	if _, ok := a.File.Blocks()[id]; ok {
+		title := titleOf(a.File, id)
 		provider := a.Saved.Providers[id]
 		return systemBody{
 			System: directory.System{ID: id, Agency: title, Source: directory.SourceGiven},

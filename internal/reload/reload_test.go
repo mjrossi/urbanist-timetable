@@ -73,7 +73,7 @@ func TestWatcher(t *testing.T) {
 				ctx, cancel := context.WithCancel(t.Context())
 				var mu sync.Mutex
 				var got []string
-				w := reload.Watcher{Path: path, Changed: func(b []byte, err error) {
+				w := &reload.Watcher{Path: path, Changed: func(b []byte, err error) {
 					mu.Lock()
 					defer mu.Unlock()
 					switch {
@@ -110,4 +110,39 @@ func TestWatcher(t *testing.T) {
 			})
 		})
 	}
+}
+
+func TestLook(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	save := func(s string) {
+		if err := os.WriteFile(path, []byte(s), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save("one")
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		var got []string
+		w := &reload.Watcher{Path: path, Changed: func(b []byte, _ error) { got = append(got, string(b)) }}
+		done := make(chan struct{})
+		go func() { defer close(done); w.Run(ctx) }()
+		synctest.Wait()
+		w.Look()
+		save("two")
+		w.Look()
+		if diff := cmp.Diff([]string{"one", "two"}, got); diff != "" {
+			t.Errorf("right after a save (-want +got):\n%s", diff)
+		}
+		time.Sleep(20 * time.Second)
+		// Undone before the next read.
+		save("three")
+		w.Look()
+		save("two")
+		time.Sleep(20 * time.Second)
+		cancel()
+		<-done
+		if diff := cmp.Diff([]string{"one", "two", "three", "two"}, got); diff != "" {
+			t.Errorf("later (-want +got):\n%s", diff)
+		}
+	})
 }

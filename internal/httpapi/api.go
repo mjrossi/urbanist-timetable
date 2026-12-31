@@ -1,7 +1,8 @@
-// Package httpapi is the HTTP API that the web pages use. It only reads.
+// Package httpapi is the HTTP API that the web pages use.
 package httpapi
 
 import (
+	"crypto/rand"
 	"errors"
 	"io"
 	"log/slog"
@@ -21,6 +22,9 @@ type Config struct {
 	Log *slog.Logger
 	// Clock says how the clock is doing. Nil means there is none.
 	Clock func() app.ClockState
+	// Save writes text to the file and has the server answer from it, as Set
+	// does, before it returns. Nil means that nothing can be changed.
+	Save func(f app.File, text string) error
 }
 
 // Server answers the API. Create it with New.
@@ -30,6 +34,10 @@ type Server struct {
 	// mu makes calls of Set take turns.
 	mu  sync.Mutex
 	now atomic.Pointer[api]
+	// writing makes changes of the file take turns.
+	writing sync.Mutex
+	// key keeps versions from telling what is in the file.
+	key [32]byte
 }
 
 const (
@@ -47,6 +55,7 @@ const (
 // New returns the routes under /api/v1/, and /healthz.
 func New(c Config, st State) *Server {
 	s := &Server{config: c}
+	_, _ = rand.Read(s.key[:])
 	s.Set(st)
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "ok\n") })
@@ -61,9 +70,14 @@ func New(c Config, st State) *Server {
 	} {
 		mux.HandleFunc("GET /api/v1"+route, s.handle(h))
 	}
+	mux.HandleFunc("GET /api/v1/config", s.showConfig)
+	mux.HandleFunc("POST /api/v1/boards", s.write(http.StatusCreated, addBoard))
+	mux.HandleFunc("PATCH /api/v1/boards/{name}", s.write(http.StatusOK, changeBoard))
+	mux.HandleFunc("DELETE /api/v1/boards/{name}", s.write(http.StatusOK, removeBoard))
+	mux.HandleFunc("PATCH /api/v1/settings", s.write(http.StatusOK, changeSettings))
 	mux.HandleFunc("/api/v1/", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
-			writeProblem(w, newProblem(http.StatusMethodNotAllowed, "This API only reads."))
+			writeProblem(w, newProblem(http.StatusMethodNotAllowed, "Nothing can be changed at this address."))
 			return
 		}
 		writeProblem(w, newProblem(http.StatusNotFound, "There is nothing at this address."))

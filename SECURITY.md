@@ -11,7 +11,7 @@ rather than in a public issue.
 Urbanist Timetable runs in three ways: as a command in a user's terminal, as a
 service for the clock on a home network, usually in Docker on a NAS, and as a web
 app for one household (`serve`), on a laptop or beside the clock. Each way it reads at most one configuration file, which only `config add`,
-`edit`, `remove` and `tidy` write, calls transit APIs, the Mobility Database and
+`edit`, `remove` and `tidy`, and the web app, write, calls transit APIs, the Mobility Database and
 Transitland (for `agencies` and directory system IDs) and, for the
 clock, the clock itself, caches GTFS schedules, the Mobility Database's
 public feed list and Transitland lookups on disk. Only `serve` listens on a port.
@@ -20,7 +20,8 @@ public feed list and Transitland lookups on disk. Only `serve` listens on a port
 
 - **The configuration file and its environment.** Whoever can edit
   `config.toml` or set the container's environment chooses which URLs the
-  service fetches and where it pushes. The file is mounted read-only.
+  service fetches and where it pushes. For `clock run` the file is mounted
+  read-only; `serve` needs write access to change it.
 - **Command-line arguments**, such as `--realtime` and `--static` URLs,
   which the user typing them chooses.
 - **The configured feed URLs**, including the catalog's embedded ones, to
@@ -56,14 +57,26 @@ interpreted.
 
 ## The web app
 
-`serve` only reads: no request changes the configuration or the clock. It is
-meant for one household, not the public internet.
+`serve` shows departures, and adds, changes and removes boards and settings. It
+is meant for one household, not the public internet.
 
 - **Who can open it.** By default only this computer (`127.0.0.1:8080`). With
   `--listen` on another address, anyone on that network can, and `serve` warns
   unless a password is set. They see your boards, which say which stops you use,
-  and can search, which sends requests to agencies and directories and can use a
-  Transitland quota. Never forward its port on a router.
+  can change them and the clock's settings, and can search, which sends requests
+  to agencies and directories and can use a Transitland quota. Never forward its
+  port on a router. With the configuration mounted read-only, nobody can change it.
+- **What a visitor cannot change.** The clock is sent its login, and an address
+  can name a variable, so a visitor who could choose both could have any key in the
+  environment sent to a machine of theirs. The web app therefore never changes the
+  clock's user name or password, takes only a plain address for the clock, and
+  changes that only while the clock has no login and no variable in its address
+  (`app.Locked`). A visitor can still point a clock without a login elsewhere on
+  your network, where the boards are then sent. `[providers]` sections, stops
+  and fallbacks stay as they are; a new board can only name a system by its ID.
+- **Two changes at once** cannot undo each other: each names the version of the
+  file it was made from, and is refused if the file has changed. The version is
+  keyed per process, so it tells nothing about the file.
 - **The password** (`TIMETABLE_WEB_PASSWORD`) is optional HTTP basic
   authentication, for everything but `/healthz`. There is no limit on attempts, so
   use a long one, and it is sent in the clear without HTTPS. For access from
@@ -73,11 +86,12 @@ meant for one household, not the public internet.
 - **Other websites** cannot read it by pointing a name of their own at it (DNS
   rebinding): only IP addresses, `localhost` and the hosts in
   `TIMETABLE_PUBLIC_URL` are answered. Requests from other sites that would change
-  something are refused (`http.CrossOriginProtection`), ready for when some do, and
-  so are their requests to the API, which could spend a quota.
+  something are refused (`http.CrossOriginProtection`), and so are their requests
+  to the API, which could spend a quota.
 - **Feed text** reaches the page only as text, and the content security policy
   allows no inline script or style and nothing from another site.
-- **Answers hold no secrets.** They name variables, never values.
+- **Answers hold no secrets.** They name variables, never values. The clock's
+  login is left out, and one within its address is hidden (`configedit.Mask`).
   `/api/v1/status` also tells whether the clock runs, and the requests it is
   expected to make, but not its address. An error that is
   not known to be safe is told as "The log says why", and a server's own message
