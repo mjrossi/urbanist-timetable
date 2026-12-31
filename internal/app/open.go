@@ -94,11 +94,7 @@ func unset(vars []string) []string {
 // UnsetIn lists the variables that file reads and the environment lacks.
 func UnsetIn(file *config.File) []string {
 	_, err := file.Config(os.LookupEnv)
-	var missing *config.MissingEnvError
-	if errors.As(err, &missing) {
-		return missing.Names
-	}
-	return nil
+	return missingVars(err)
 }
 
 // UnknownSystemError is an ID that is no system's. At most one of Renamed, its
