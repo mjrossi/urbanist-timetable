@@ -1,16 +1,16 @@
 # Plan
 
 Urbanist Timetable is a small Go tool that shows public transit
-departures in a terminal and on an AWTRIX NG pixel clock (Ulanzi TC002,
-52 × 16). The clock service runs in Docker, for example on a NAS. Its
+departures in a terminal, in a web browser and on an AWTRIX NG pixel clock
+(Ulanzi TC002, 52 × 16). The service runs in Docker, for example on a NAS. Its
 packages under `pkg/` can be imported by other Go programs. It is meant to
 be usable by anyone, in any city. It belongs to the Urbanist family, alongside *The Urbanist Lexicon*
 and *Urbanist Atlas*.
 
 ## Goals
 
-- Show the next departures for one or more stops, in a terminal or on the
-  clock, with the line's color, direction and minutes to departure.
+- Show the next departures for one or more stops, in a terminal, a
+  browser or on the clock, with the line's color, direction and minutes to departure.
 - Work for any mode: metro first, then bus, tram, rail and ferry, without
   changing the core.
 - Support many agencies without maintaining code for each one.
@@ -22,8 +22,10 @@ and *Urbanist Atlas*.
 - Trip planning or routing.
 - Running on the clock itself: GTFS-RT decoding and large static GTFS zips
   do not fit there.
-- A server. The process listens on no ports.
-- A web UI. Configuration is one TOML file.
+- A public or shared website. `serve` is for one household: it has no accounts,
+  and at most one password.
+- Agency logos and route symbols, which need the agencies' permission. Lines
+  show the name and color in the agency's data.
 
 ## Direction
 
@@ -34,6 +36,11 @@ from "Later", and a version is cut when there is a reason to; each
 release ships the image and binaries for Linux, macOS and Windows. A
 Homebrew tap and a mise or aqua registry entry wait until someone asks:
 `mise use github:...` already works without one.
+
+The web app (`serve`) is being built in steps: it shows departures and finds
+stops now. Next, it follows changes to the configuration without a restart, and
+then boards and settings can be changed in the browser, with a Compose file for a
+home server.
 
 ## Data sources: agencies are data, adapters are code
 
@@ -74,7 +81,9 @@ lacks). New adapters are frozen unless the maintainer needs one.
 - How the code is built: [ARCHITECTURE.md](./ARCHITECTURE.md).
 - For users: setting up the clock and its layouts,
   [clock.md](./clock.md); provider settings, [providers.md](./providers.md);
-  Transitland plans and quota, [transitland.md](./transitland.md).
+  Transitland plans and quota, [transitland.md](./transitland.md); the web
+  app, [web.md](./web.md) and its [API](./api.md); whose data it is,
+  [data.md](./data.md).
 - TC002 layouts and design rules: [rendering.md](./rendering.md).
 - Security model: [SECURITY.md](../SECURITY.md).
 - Conventions and approved modules: [CLAUDE.md](../CLAUDE.md).

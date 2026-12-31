@@ -10,9 +10,10 @@ before making non-trivial changes. How the code fits together is in
 ## What this is
 
 A Go command-line tool and service for public transit departures: it
-prints them in a terminal (`departures`), and polls them for an AWTRIX NG
+prints them in a terminal (`departures`), polls them for an AWTRIX NG
 clock (Ulanzi TC002, 52 × 16) as one Docker container with a mounted
-`config.toml` (`clock run`). It listens on no ports. What comes next is in
+`config.toml` (`clock run`), and shows them in a browser, with the clock
+alongside (`serve`). Only `serve` listens on a port. What comes next is in
 `docs/PLAN.md`, "Direction".
 
 Part of the Urbanist family with *The Urbanist Lexicon* (mjrossi.com) and
@@ -40,6 +41,8 @@ Part of the Urbanist family with *The Urbanist Lexicon* (mjrossi.com) and
   reproducible.
 - **Every push sets `lifetimeMs`**, so stale data leaves the clock if the
   service stops.
+- **Credit every source shown in a browser** (`App.Credits`), and ship no
+  agency logo or route symbol. See [`docs/data.md`](./docs/data.md).
 - **AWTRIX NG rejects unknown keys.** Payload structs in `pkg/awtrix` use
   `omitempty` everywhere and only fields documented in the firmware's
   payload reference.
@@ -48,7 +51,7 @@ Part of the Urbanist family with *The Urbanist Lexicon* (mjrossi.com) and
 
 - `cmd/urbanist-timetable/` — thin urfave/cli wrapper: `departures`,
   `stops`, `systems`, `agencies`, `config add|show|edit|remove|tidy|example|validate`, `cache clear`,
-  `clock run`, `clock preview`, `completion`. No business logic.
+  `serve`, `clock run`, `clock preview`, `completion`. No business logic.
 - `pkg/transit/` — the importable core: model, `Provider`, `Filter`,
   `Group`.
 - `pkg/transit/registry/` — building providers by name from configuration.
@@ -64,6 +67,11 @@ Part of the Urbanist family with *The Urbanist Lexicon* (mjrossi.com) and
 - `internal/app/` — what the commands do with systems, stops, boards and the
   configuration file, apart from asking and showing.
 - `internal/service/` — running a configuration's boards on the clock.
+- `internal/httpapi/` — the read-only API of `serve`, its short caches, and the
+  host, origin and password checks. Responses never hold a secret, text of the
+  configuration file or an error's own text (`explain`).
+- `internal/web/` — the pages, as plain files in `static/`. No build step, no
+  inline script or style, and feed text only as text (`el` in `parts.js`).
 - `internal/config/` — TOML loading and validation. `legacy.go` reads the
   format before v0.12.
 - `internal/render/` — departure rows to TC002 layouts.
@@ -93,7 +101,7 @@ Part of the Urbanist family with *The Urbanist Lexicon* (mjrossi.com) and
 - `docs/` — `ARCHITECTURE.md`, `rendering.md`, `PLAN.md` (roadmap only:
   no build log or history), and user guides too detailed for the README:
   `clock.md` (setting up the clock, layouts, and how it runs),
-  `providers.md` and `transitland.md`.
+  `web.md`, `api.md`, `data.md`, `providers.md` and `transitland.md`.
 - `CHANGELOG.md` — user-visible changes, Keep a Changelog format. Add an
   entry under `Unreleased` in the same change.
 

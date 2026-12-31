@@ -7,12 +7,14 @@
 
 > Your next departure, wherever you look.
 
-Live public transit departures in your terminal, or on an
+Live public transit departures in your terminal, in a web browser, or on an
 [AWTRIX NG](https://github.com/Blueforcer/awtrix-ng) pixel clock (Ulanzi
 TC002), for any agency that publishes a GTFS schedule.
 
 - **Terminal:** one binary for Linux, macOS or Windows. No account, and no
   configuration file for most agencies. [Start here](#in-your-terminal).
+- **Web browser:** the same program shows your boards on any screen in the
+  house, and finds stops. [Start here](#in-a-web-browser).
 - **Clock:** a Ulanzi TC002 (52 × 16) with AWTRIX NG 1.2.2 or later, and
   Docker on a machine that stays on. It needs no Home Assistant, MQTT or
   open ports. [Start here](#on-a-pixel-clock).
@@ -143,6 +145,19 @@ It also offers the systems and stop IDs that `agencies` and
 looked up there; they are kept in the cache directory.
 `urbanist-timetable config example` prints a configuration that explains
 every setting.
+
+## In a web browser
+
+```bash
+urbanist-timetable serve
+```
+
+Then open <http://127.0.0.1:8080>. It shows the boards you saved with
+`config add`, and "Find a stop" shows any other. For now, add boards in the
+terminal and restart it.
+
+Only the computer it runs on can open it. [docs/web.md](./docs/web.md) covers
+other devices, a password, a proxy, and running it with a clock.
 
 ## On a pixel clock
 

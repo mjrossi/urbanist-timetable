@@ -31,16 +31,18 @@ func clockCommand() *cli.Command {
 
 func runCommand() *cli.Command {
 	return &cli.Command{
-		Name:  "run",
-		Usage: "poll providers and push every board to the clock until stopped",
-		Flags: []cli.Flag{
-			&cli.StringFlag{
-				Name:    "state",
-				Usage:   "file that remembers the configured boards, so ones removed from the config also leave the clock",
-				Sources: cli.EnvVars("TIMETABLE_STATE"),
-			},
-		},
+		Name:   "run",
+		Usage:  "poll providers and push every board to the clock until stopped",
+		Flags:  []cli.Flag{stateFlag()},
 		Action: runBoards,
+	}
+}
+
+func stateFlag() cli.Flag {
+	return &cli.StringFlag{
+		Name:    "state",
+		Usage:   "file that remembers the configured boards, so ones removed from the config also leave the clock",
+		Sources: cli.EnvVars("TIMETABLE_STATE"),
 	}
 }
 

@@ -9,6 +9,12 @@ version may break configuration.
 
 ### Added
 
+- `serve` shows your boards in a web browser and finds agencies and stops, on a
+  phone, a tablet or a computer. It also runs the clock when there is one, so it
+  can replace `clock run`. Only this computer can open it unless you say
+  otherwise. See [docs/web.md](docs/web.md).
+- The web app credits the agencies whose data it shows.
+  [docs/data.md](docs/data.md) says what their terms ask of you.
 - `Line.GroupKey` in the library: the same for the lines that riders see as
   one, to group departures by.
 - When `agencies`, `stops` or the questions of `config add` and `config edit`

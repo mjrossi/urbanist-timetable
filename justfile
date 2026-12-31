@@ -19,6 +19,11 @@ run config="config.toml":
 preview config="config.toml":
     go run ./cmd/urbanist-timetable --config {{config}} --log-format=text clock preview
 
+# show departures in a browser at http://127.0.0.1:8080
+[group('dev')]
+serve config="config.toml":
+    TIMETABLE_CONFIG={{config}} go run ./cmd/urbanist-timetable --log-format=text serve
+
 # build the binary to bin/urbanist-timetable
 [group('dev')]
 build:
