@@ -5,10 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/urfave/cli/v3"
@@ -18,6 +16,7 @@ import (
 	"github.com/mjrossi/urbanist-timetable/internal/recent"
 	"github.com/mjrossi/urbanist-timetable/internal/render"
 	"github.com/mjrossi/urbanist-timetable/internal/scheduler"
+	"github.com/mjrossi/urbanist-timetable/internal/service"
 	"github.com/mjrossi/urbanist-timetable/internal/termout"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit"
 )
@@ -63,68 +62,11 @@ func runBoards(ctx context.Context, c *cli.Command) error {
 	if err != nil {
 		return err
 	}
-	clock, err := newClock(cfg)
+	clock, err := service.New(cfg, newOpener(c, nil), service.Options{State: c.String("state"), Version: version, Log: log})
 	if err != nil {
 		return err
 	}
-	provs, err := newOpener(c, nil).OpenBlocks(cfg.Providers)
-	if err != nil {
-		return err
-	}
-	runners, err := newRunners(cfg, provs, newClockOutput(cfg, clock), log)
-	if err != nil {
-		return err
-	}
-	logStartup(ctx, log, cfg, clock.Host())
-	logQuotaUses(ctx, log, cfg.QuotaUses(provs))
-	var wg sync.WaitGroup
-	if path := c.String("state"); path != "" {
-		wg.Go(func() { newCleanup(cfg, path, clock, log).Run(ctx) })
-	} else {
-		log.InfoContext(ctx, "no state file; boards removed from the config keep their place on the clock")
-	}
-	err = scheduler.RunAll(ctx, runners)
-	wg.Wait()
-	log.InfoContext(ctx, "stopped")
-	return err
-}
-
-func logStartup(ctx context.Context, log *slog.Logger, cfg *config.Config, clockHost string) {
-	log.InfoContext(ctx, "starting",
-		slog.String("version", version),
-		slog.Int("boards", len(cfg.Boards)),
-		slog.String("clock", clockHost),
-		slog.Any("quiet_hours", cfg.Clock.QuietHours))
-	for _, b := range cfg.Boards {
-		stops := make([]string, len(b.Stops))
-		var fallbacks []string
-		for i, s := range b.Stops {
-			stops[i] = s.System + ":" + s.ID
-			if fb := s.Fallback; fb != nil {
-				fallbacks = append(fallbacks, fb.System+":"+fb.ID)
-			}
-		}
-		attrs := []any{slog.String("board", b.Name), slog.Any("stops", stops)}
-		if len(fallbacks) > 0 {
-			attrs = append(attrs, slog.Any("fallbacks", fallbacks))
-		}
-		attrs = append(attrs,
-			slog.Any("active_hours", b.Clock.ActiveHours),
-			slog.Duration("poll_interval", b.Clock.PollInterval.D()),
-			slog.Duration("lifetime", b.Clock.Lifetime.D()))
-		log.InfoContext(ctx, "board configured", attrs...)
-	}
-}
-
-func logQuotaUses(ctx context.Context, log *slog.Logger, uses []config.QuotaUse) {
-	for _, u := range uses {
-		attrs := []any{slog.Any("providers", u.Providers), slog.Int("requests_per_month", u.Requests), slog.Int("monthly_quota", u.Quota)}
-		if u.Over() {
-			log.WarnContext(ctx, "estimated requests exceed the provider's monthly quota; raise refresh_interval or narrow active_hours", attrs...)
-		} else {
-			log.InfoContext(ctx, "estimated provider requests", attrs...)
-		}
-	}
+	return clock.Run(ctx)
 }
 
 func previewCommand() *cli.Command {
@@ -156,16 +98,16 @@ func preview(ctx context.Context, c *cli.Command) error {
 	push := c.Bool("push")
 	var pusher clockout.Pusher
 	if push {
-		if pusher, err = newClock(cfg); err != nil {
+		if pusher, err = service.NewClient(cfg); err != nil {
 			return err
 		}
 	}
-	out := newClockOutput(cfg, pusher)
+	out := service.NewOutput(cfg, pusher)
 	provs, err := newOpener(c, nil).OpenBlocks(cfg.Providers)
 	if err != nil {
 		return err
 	}
-	runners, err := newRunners(cfg, provs, out, log)
+	runners, err := service.NewRunners(cfg, provs, out, log)
 	if err != nil {
 		return err
 	}

@@ -12,6 +12,7 @@ import (
 	"github.com/urfave/cli/v3"
 
 	"github.com/mjrossi/urbanist-timetable/internal/config"
+	"github.com/mjrossi/urbanist-timetable/internal/service"
 	"github.com/mjrossi/urbanist-timetable/internal/termout"
 )
 
@@ -43,7 +44,7 @@ func configCommand() *cli.Command {
 					return err
 				}
 				if cfg.Clock.URL != "" {
-					if _, err := newClock(cfg); err != nil {
+					if _, err := service.NewClient(cfg); err != nil {
 						return err
 					}
 				}

@@ -18,10 +18,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mjrossi/urbanist-timetable/internal/app"
 	"github.com/mjrossi/urbanist-timetable/internal/config"
 	"github.com/mjrossi/urbanist-timetable/internal/render"
 	"github.com/mjrossi/urbanist-timetable/internal/source"
-	"github.com/mjrossi/urbanist-timetable/pkg/awtrix"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit/catalog"
 )
@@ -190,31 +190,6 @@ func TestPreviewPrintsRowsAndPayload(t *testing.T) {
 	}
 }
 
-// A bare host must identify its clock too.
-func TestCleanupIdentifiesTheClock(t *testing.T) {
-	for _, u := range []string{"192.168.1.50", "http://192.168.1.50/"} {
-		clock, err := awtrix.NewClient(u)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got := newCleanup(&config.Config{}, "", clock, nil).Clock; got != "192.168.1.50" {
-			t.Errorf("%q: clock = %q", u, got)
-		}
-	}
-}
-
-func TestCleanupFollowsQuietHours(t *testing.T) {
-	clock, err := awtrix.NewClient("192.168.1.50")
-	if err != nil {
-		t.Fatal(err)
-	}
-	cfg := &config.Config{Clock: config.Clock{QuietHours: "23:00-06:00"}}
-	c := newCleanup(cfg, "", clock, nil)
-	if night := time.Date(2026, 11, 24, 0, 30, 0, 0, cfg.Location()); c.Quiet == nil || !c.Quiet(night) {
-		t.Error("cleanup is not paused in quiet hours")
-	}
-}
-
 func TestVersionFlag(t *testing.T) {
 	cmd := newRootCommand()
 	var out bytes.Buffer
@@ -304,7 +279,7 @@ clock = { timezone = "Asia/Tokyo", active_hours = "07:00-09:00" }
 		{"tokyo", "Asia/Tokyo", false},
 	}
 	for i, tt := range tests {
-		sb, err := boardFor(cfg, cfg.Boards[i], provs)
+		sb, err := app.SchedulerBoard(cfg, cfg.Boards[i], provs)
 		if err != nil {
 			t.Fatal(err)
 		}

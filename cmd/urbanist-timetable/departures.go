@@ -16,6 +16,7 @@ import (
 
 	"github.com/urfave/cli/v3"
 
+	"github.com/mjrossi/urbanist-timetable/internal/app"
 	"github.com/mjrossi/urbanist-timetable/internal/config"
 	"github.com/mjrossi/urbanist-timetable/internal/fetch"
 	"github.com/mjrossi/urbanist-timetable/internal/scheduler"
@@ -259,7 +260,7 @@ func boardsQuery(c *cli.Command, args []string) (query, error) {
 	}
 	q := query{list: true}
 	for _, b := range boards {
-		sb, err := boardFor(cfg, b, provs)
+		sb, err := app.SchedulerBoard(cfg, b, provs)
 		if err != nil {
 			return query{}, err
 		}
