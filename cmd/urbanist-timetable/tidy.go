@@ -14,6 +14,7 @@ import (
 
 	"github.com/urfave/cli/v3"
 
+	"github.com/mjrossi/urbanist-timetable/internal/app"
 	"github.com/mjrossi/urbanist-timetable/internal/config"
 	"github.com/mjrossi/urbanist-timetable/internal/configedit"
 	"github.com/mjrossi/urbanist-timetable/internal/linediff"
@@ -155,24 +156,15 @@ func newPrompter(c *cli.Command) prompter {
 	return prompter{in: bufio.NewReader(c.Root().Reader), out: c.Root().ErrWriter}
 }
 
-// notSavedError reports a file that could not be written.
-type notSavedError struct {
-	path string
-	err  error
-}
-
-func (e *notSavedError) Error() string { return "could not save " + e.path + ": " + e.err.Error() }
-func (e *notSavedError) Unwrap() error { return e.err }
-
 // saveWithBackup writes src to path, after copying old, its contents, to
 // bak, which must not exist.
 func saveWithBackup(path, bak, old, src string) error {
 	fi, err := os.Stat(path)
 	if err != nil {
-		return &notSavedError{path, err}
+		return &app.NotSavedError{Path: path, Err: err}
 	}
 	if err := configedit.Create(bak, old); err != nil {
-		return &notSavedError{path, err}
+		return &app.NotSavedError{Path: path, Err: err}
 	}
 	err = os.Chmod(bak, fi.Mode().Perm())
 	if err == nil {
@@ -180,7 +172,7 @@ func saveWithBackup(path, bak, old, src string) error {
 	}
 	if err != nil {
 		_ = os.Remove(bak)
-		return &notSavedError{path, err}
+		return &app.NotSavedError{Path: path, Err: err}
 	}
 	return nil
 }

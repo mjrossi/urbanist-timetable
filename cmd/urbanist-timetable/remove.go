@@ -9,6 +9,7 @@ import (
 
 	"github.com/urfave/cli/v3"
 
+	"github.com/mjrossi/urbanist-timetable/internal/app"
 	"github.com/mjrossi/urbanist-timetable/internal/config"
 	"github.com/mjrossi/urbanist-timetable/internal/configedit"
 	"github.com/mjrossi/urbanist-timetable/internal/termout"
@@ -94,8 +95,8 @@ func removeBoard(ctx context.Context, p prompter, w io.Writer, path, old, name s
 			}
 		}
 	}
-	if err := configedit.Replace(path, old, src); err != nil {
-		return &notSavedError{path, err}
+	if err := (app.File{Path: path, Text: old, Exists: true}).Save(src); err != nil {
+		return err
 	}
 	fmt.Fprintf(w, "Removed board %s from %s.\n", termout.Clean(name), path)
 	noteUnused(w, unused)

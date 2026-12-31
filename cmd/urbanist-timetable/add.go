@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"os"
 	"slices"
 	"strings"
 
@@ -18,7 +17,6 @@ import (
 	"github.com/mjrossi/urbanist-timetable/internal/config"
 	"github.com/mjrossi/urbanist-timetable/internal/configedit"
 	"github.com/mjrossi/urbanist-timetable/internal/directory"
-	"github.com/mjrossi/urbanist-timetable/internal/fetch"
 	"github.com/mjrossi/urbanist-timetable/internal/recent"
 	"github.com/mjrossi/urbanist-timetable/internal/render"
 	"github.com/mjrossi/urbanist-timetable/internal/termout"
@@ -70,31 +68,31 @@ func addConfig(ctx context.Context, c *cli.Command) error {
 	if c.Args().Present() {
 		return newUsageError(c, "add takes no words: run `config add` alone to search, or give --system and --stop")
 	}
-	path := c.String("config")
-	old, exists, err := readForAdding(c, path)
-	if err != nil {
+	core := newApp(c)
+	path := core.ConfigPath
+	existing, err := core.ReadForChange()
+	var unread *fs.PathError
+	switch {
+	case errors.Is(err, app.ErrDanglingLink):
+		return newUsageError(c, "%s is a link to a file that does not exist", path)
+	case errors.As(err, &unread):
+		return fmt.Errorf("config add: %w", err)
+	case err != nil:
 		return err
 	}
-	if !exists {
-		old = configedit.Header
-	}
-	existing, err := config.Decode([]byte(old))
-	if err != nil {
-		return err
-	}
-	a, err := askAnswers(ctx, c, existing)
+	a, err := askAnswers(ctx, c, core, existing.File)
 	if err != nil {
 		return err
 	}
 	if name, ok := existing.BlockFor(a.Block.Settings(), true); ok && a.System.Source == directory.SourceGiven {
 		fmt.Fprintf(c.Root().ErrWriter, "note: [providers.%s] in the file already reads this feed, and stays as it is\n", termout.Clean(name))
 	}
-	src, added, err := configedit.Append(old, a)
+	src, added, err := configedit.Append(existing.Text, a)
 	if err != nil {
 		return fmt.Errorf("config add: %w", err)
 	}
 
-	missing := app.MissingFor(existing, a.System, a.Block)
+	missing := app.MissingFor(existing.File, a.System, a.Block)
 	w := c.Root().Writer
 	if c.Bool("stdout") {
 		if _, err := io.WriteString(w, src); err != nil {
@@ -107,54 +105,24 @@ func addConfig(ctx context.Context, c *cli.Command) error {
 	}
 
 	saved, try := "Saved "+path, "urbanist-timetable departures"
-	if exists {
-		err = configedit.Replace(path, old, src)
+	if existing.Exists {
 		saved, try = "Added board "+a.Name+" to "+path, try+" "+a.Name
 		if added != "" {
 			saved += ", with [providers." + added + "]"
 		}
-	} else {
-		err = configedit.Create(path, src)
 	}
-	if errors.Is(err, configedit.ErrChanged) || errors.Is(err, fs.ErrExist) {
+	err = existing.Save(src)
+	if errors.Is(err, configedit.ErrChanged) {
 		return fmt.Errorf("%s changed while the board was being added, so nothing was saved; run `config add` again", path)
 	}
 	if err != nil {
-		return &notSavedError{path, err}
+		return err
 	}
 	fmt.Fprintln(w, saved+".")
 	if vars := app.UnsetOptional(a.Block); len(vars) > 0 && added == "" {
 		fmt.Fprintf(w, "Optional: %s in the environment.\n", strings.Join(vars, " and "))
 	}
 	printTry(w, a.System, missing, try)
-	return nil
-}
-
-// readForAdding reads the file a board is added to, which must be valid if
-// it exists.
-func readForAdding(c *cli.Command, path string) (src string, exists bool, err error) {
-	b, err := os.ReadFile(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		if _, err := os.Lstat(path); err == nil {
-			return "", false, newUsageError(c, "%s is a link to a file that does not exist", path)
-		}
-		return "", false, nil
-	}
-	if err != nil {
-		return "", false, fmt.Errorf("config add: %w", err)
-	}
-	return string(b), true, checkForChange(path, string(b))
-}
-
-// checkForChange fails unless src, the file at path, is valid and in the
-// format that the commands write.
-func checkForChange(path, src string) error {
-	if file, err := config.Decode([]byte(src)); err == nil && file.Old() {
-		return fmt.Errorf("%s: %w", path, configedit.ErrOldFormat)
-	}
-	if err := configedit.Check(src); err != nil {
-		return fmt.Errorf("fix %s first: %w", path, err)
-	}
 	return nil
 }
 
@@ -185,8 +153,7 @@ func printKeySource(w io.Writer, sys directory.System) {
 // board is added to, if any: its board names are taken, its blocks are
 // where stops are searched, and the layout is asked for only when it sets a
 // clock.
-func askAnswers(ctx context.Context, c *cli.Command, existing *config.File) (configedit.Board, error) {
-	core := newApp(c)
+func askAnswers(ctx context.Context, c *cli.Command, core *app.App, existing *config.File) (configedit.Board, error) {
 	if c.IsSet("system") || c.IsSet("stop") || givesFeeds(c) || !canAsk(c) {
 		return answersFromFlags(ctx, c, core, existing)
 	}
@@ -282,36 +249,34 @@ func answersFromFlags(ctx context.Context, c *cli.Command, core *app.App, existi
 // such as without keys or offline, is no reason to refuse the board.
 func checkStops(ctx context.Context, c *cli.Command, core *app.App, existing *config.File, a configedit.Board) error {
 	w := c.Root().ErrWriter
-	p, missing, err := core.OpenNew(ctx, existing, a.System, a.Block)
-	if err != nil {
-		warn(w, inContext("could not check the stops", err))
-		return ctx.Err()
-	}
-	if p == nil {
-		warn(w, fmt.Errorf("could not check the stops: %s not set", strings.Join(missing, " and ")))
-		return nil
-	}
-	check, err := fetch.CheckStops(ctx, p, clock(), config.DefaultWindow, a.Stops, a.Lines)
-	if err != nil {
+	check, err := core.CheckStops(ctx, existing, a)
+	switch missing := strings.Join(check.Missing, " and "); {
+	case check.OpenErr != nil:
+		warn(w, inContext("could not check the stops", check.OpenErr))
 		return err
+	case err != nil:
+		return err
+	case check.Provider == nil:
+		warn(w, fmt.Errorf("could not check the stops: %s not set", missing))
+		return nil
 	}
 	if check.UnknownErr != nil {
 		e := &unknownStopsError{source: a.System.ID, stops: []string{check.Unknown}, err: inContext("nothing was saved", check.UnknownErr)}
 		if a.System.Source == directory.SourceGiven {
 			e.source = ""
 		}
-		e.lookUp(ctx, p)
+		e.lookUp(ctx, check.Provider)
 		return e
 	}
 	for _, err := range check.Unchecked {
 		warn(w, err)
 	}
-	if len(missing) > 0 && len(check.Unchecked) == 0 {
+	if len(check.Missing) > 0 && len(check.Unchecked) == 0 {
 		verb := "is"
-		if len(missing) > 1 {
+		if len(check.Missing) > 1 {
 			verb = "are"
 		}
-		fmt.Fprintf(w, "note: checked against the schedule only, as %s %s not set\n", strings.Join(missing, " and "), verb)
+		fmt.Fprintf(w, "note: checked against the schedule only, as %s %s not set\n", strings.Join(check.Missing, " and "), verb)
 	}
 	if len(check.AbsentLines) > 0 {
 		noteAbsentLines(w, check.AbsentLines, check.Departures)

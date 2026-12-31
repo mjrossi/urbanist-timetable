@@ -10,6 +10,8 @@ import (
 
 // App is what the operations share.
 type App struct {
+	// ConfigPath is the configuration file, for operations that change it.
+	ConfigPath string
 	// Dir finds systems.
 	Dir *directory.Directory
 	// Options configure every provider opened.
