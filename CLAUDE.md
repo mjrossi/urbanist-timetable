@@ -66,7 +66,9 @@ Part of the Urbanist family with *The Urbanist Lexicon* (mjrossi.com) and
 - `pkg/awtrix/` — typed AWTRIX NG HTTP client.
 - `internal/app/` — what the commands do with systems, stops, boards and the
   configuration file, apart from asking and showing.
-- `internal/service/` — running a configuration's boards on the clock.
+- `internal/service/` — running a configuration's boards on the clock, and
+  switching to a changed one.
+- `internal/reload/` — noticing that the configuration file changed.
 - `internal/httpapi/` — the read-only API of `serve`, its short caches, and the
   host, origin and password checks. Responses never hold a secret, text of the
   configuration file or an error's own text (`explain`).

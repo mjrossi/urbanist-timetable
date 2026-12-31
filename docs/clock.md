@@ -108,7 +108,8 @@ urbanist-timetable config add --system bart --stop MONT --layout grid --stdout >
 
 `config remove BOARD --stdout` works the same way. `config edit` asks questions,
 which would end up in that output, so use the installed binary for it. A running
-container reads the changed file when it is restarted.
+container reads the changed file when it is restarted, or by itself if it runs
+[`serve`](./web.md#changing-the-configuration).
 
 ### 5. Check it
 
@@ -149,7 +150,7 @@ volumes:
 ```
 
 Mount a volume at `/data`, as above; [the data volume](#the-data-volume)
-says why. The configuration is read at startup, so restart the container
+says why. `clock run` reads the configuration at startup, so restart the container
 after editing it. To update, run `docker compose pull && docker compose up -d`.
 The container only makes outgoing requests, to transit APIs and to the
 clock, so it needs no published ports. To build the image yourself, clone

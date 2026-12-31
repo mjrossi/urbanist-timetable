@@ -13,6 +13,8 @@ version may break configuration.
   phone, a tablet or a computer. It also runs the clock when there is one, so it
   can replace `clock run`. Only this computer can open it unless you say
   otherwise. See [docs/web.md](docs/web.md).
+- `serve` follows changes to the configuration file, on the pages and on the
+  clock, without a restart. A file with a mistake leaves the boards from before it.
 - The web app credits the agencies whose data it shows.
   [docs/data.md](docs/data.md) says what their terms ask of you.
 - `Line.GroupKey` in the library: the same for the lines that riders see as

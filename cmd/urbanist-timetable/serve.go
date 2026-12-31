@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -18,6 +19,7 @@ import (
 	"github.com/mjrossi/urbanist-timetable/internal/app"
 	"github.com/mjrossi/urbanist-timetable/internal/config"
 	"github.com/mjrossi/urbanist-timetable/internal/httpapi"
+	"github.com/mjrossi/urbanist-timetable/internal/reload"
 	"github.com/mjrossi/urbanist-timetable/internal/service"
 	"github.com/mjrossi/urbanist-timetable/internal/web"
 )
@@ -28,12 +30,17 @@ const (
 	shutdownWait = 10 * time.Second
 )
 
+// reloadEvery is how often serve looks at the configuration file; zero is the
+// watcher's own interval. Tests shorten it.
+var reloadEvery time.Duration
+
 func serveCommand() *cli.Command {
 	return &cli.Command{
 		Name:  "serve",
 		Usage: "show departures in a web browser, and on the clock if there is one",
 		Description: "Open http://" + defaultListen + " once it runs. Without --listen, only this computer can.\n" +
-			"With a clock in the configuration it also does what `clock run` does, so run one or the other.",
+			"With a clock in the configuration it also does what `clock run` does, so run one or the other.\n" +
+			"It follows changes to the configuration file; new environment variables need a restart.",
 		Flags: []cli.Flag{
 			&cli.StringFlag{
 				Name: "listen", Value: defaultListen, Sources: cli.EnvVars("TIMETABLE_LISTEN"),
@@ -60,13 +67,16 @@ func serve(ctx context.Context, c *cli.Command) error {
 		return err
 	}
 	a := newApp(c)
-	file, saved, openErr := openBoards(a, path)
-	if file.Old() {
-		log.WarnContext(ctx, "the configuration is written for v0.11 or earlier, which the next version will no longer read: convert it with `urbanist-timetable config tidy`")
-	}
+	// The server's end also stops the clock.
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	clock := service.NewLive(ctx, service.Options{State: c.String("state"), Version: version, Log: log})
+	f := &follower{app: a, path: path, clock: clock, log: log}
+	b, readErr := os.ReadFile(path)
+	first := f.open(ctx, b, readErr)
+	api := httpapi.New(httpapi.Config{App: a, Log: log, Clock: clock.State}, first)
 
 	mux := http.NewServeMux()
-	api := httpapi.New(httpapi.Config{App: a, Log: log}, httpapi.State{File: file, Saved: saved, OpenErr: openErr})
 	mux.Handle("/api/", api)
 	mux.Handle("/healthz", api)
 	mux.Handle("/", web.Handler())
@@ -85,53 +95,73 @@ func serve(ctx context.Context, c *cli.Command) error {
 		log.WarnContext(ctx, "anyone on your network can open this; set TIMETABLE_WEB_PASSWORD to ask for a password")
 	}
 
-	// The server's end also stops the clock.
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
 	var wg sync.WaitGroup
-	defer wg.Wait()
-	defer cancel()
-	if openErr == nil && file.HasClock() {
-		if err := startClock(ctx, &wg, file, saved, service.Options{State: c.String("state"), Version: version, Log: log}); err != nil {
-			log.ErrorContext(ctx, "the clock is not started; the pages still work", slog.Any("err", err))
-		}
-	}
+	defer func() {
+		cancel()
+		wg.Wait()
+		clock.Wait()
+	}()
+	wg.Go(func() {
+		started := false
+		reload.Watcher{Path: path, Every: reloadEvery, Changed: func(now []byte, err error) {
+			st := first
+			if started || !bytes.Equal(now, b) || (err == nil) != (readErr == nil) {
+				st = f.open(ctx, now, err)
+				api.Set(st)
+			}
+			started = true
+			f.setClock(ctx, st)
+		}}.Run(ctx)
+	})
 	return serveUntilDone(ctx, listener, handler, log)
 }
 
-// openBoards opens what the file at path has. A mistake in it is for the page
-// to tell, since a service that does not start cannot.
-func openBoards(a *app.App, path string) (*config.File, app.Saved, error) {
-	file, err := config.Read(path)
-	if err != nil {
-		empty, decodeErr := config.Decode(nil)
-		if errors.Is(err, fs.ErrNotExist) {
-			err = app.ErrNoBoards
-		}
-		return empty, app.Saved{}, errors.Join(err, decodeErr)
-	}
-	saved, err := a.OpenSaved(file, app.Saved{})
-	return file, saved, err
+// follower opens the configuration each time that it changes.
+type follower struct {
+	app   *app.App
+	path  string
+	clock *service.Live
+	log   *slog.Logger
+	// saved is what was opened last, whose providers can be used again.
+	saved app.Saved
 }
 
-func startClock(ctx context.Context, wg *sync.WaitGroup, file *config.File, saved app.Saved, opts service.Options) error {
-	cfg, err := file.Config(os.LookupEnv)
+// open opens the file, whose contents are b unless it could not be read. A
+// mistake in it is for the page to tell, since a service that does not start
+// cannot.
+func (f *follower) open(ctx context.Context, b []byte, readErr error) httpapi.State {
+	if errors.Is(readErr, fs.ErrNotExist) {
+		f.log.InfoContext(ctx, "there is no configuration file", slog.String("path", f.path))
+	}
+	if readErr != nil {
+		return httpapi.State{File: &config.File{}, OpenErr: fmt.Errorf("config: %w", readErr)}
+	}
+	file, err := config.Decode(b)
 	if err != nil {
-		return err
+		return httpapi.State{File: file, OpenErr: err}
 	}
-	if err := cfg.RequireClock(); err != nil {
-		return err
+	if file.Old() {
+		f.log.WarnContext(ctx, "the configuration is written for v0.11 or earlier, which the next version will no longer read: convert it with `urbanist-timetable config tidy`")
 	}
-	clock, err := service.NewWith(cfg, saved.Providers, opts)
-	if err != nil {
-		return err
+	saved, err := f.app.OpenSaved(file, f.saved)
+	if err == nil {
+		f.saved = saved
 	}
-	wg.Go(func() {
-		if err := clock.Run(ctx); err != nil && ctx.Err() == nil {
-			opts.Log.ErrorContext(ctx, "the clock stopped", slog.Any("err", err))
+	return httpapi.State{File: file, Saved: saved, OpenErr: err}
+}
+
+// setClock has the clock follow st, unless its boards could not be read.
+func (f *follower) setClock(ctx context.Context, st httpapi.State) {
+	if st.OpenErr != nil && !errors.Is(st.OpenErr, app.ErrNoBoards) {
+		return
+	}
+	if err := f.clock.Apply(st.File, st.Saved); err != nil && ctx.Err() == nil {
+		msg := "the clock is not started; the pages still work"
+		if f.clock.State().Running {
+			msg = "the clock keeps the boards it had; the pages show the new ones"
 		}
-	})
-	return nil
+		f.log.ErrorContext(ctx, msg, slog.Any("err", err))
+	}
 }
 
 func serveUntilDone(ctx context.Context, l net.Listener, h http.Handler, log *slog.Logger) error {
