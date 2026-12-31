@@ -65,11 +65,12 @@ Part of the Urbanist family with *The Urbanist Lexicon* (mjrossi.com) and
   upstream APIs: a cache for loaded data, URL checks, HTTP redirects.
 - `pkg/awtrix/` — typed AWTRIX NG HTTP client.
 - `internal/app/` — what the commands do with systems, stops, boards and the
-  configuration file, apart from asking and showing.
+  configuration file, apart from asking and showing. `edit.go` holds changes as
+  data, for the web app.
 - `internal/service/` — running a configuration's boards on the clock, and
   switching to a changed one.
 - `internal/reload/` — noticing that the configuration file changed.
-- `internal/httpapi/` — the read-only API of `serve`, its short caches, and the
+- `internal/httpapi/` — the API of `serve`, its short caches, and the
   host, origin and password checks. Responses never hold a secret, text of the
   configuration file or an error's own text (`explain`).
 - `internal/web/` — the pages, as plain files in `static/`. No build step, no

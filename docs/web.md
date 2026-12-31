@@ -1,72 +1,214 @@
 # The web app
 
 `urbanist-timetable serve` shows your boards in a browser, finds agencies and
-stops, and runs the clock if you have one. It is part of the same program as the
-terminal commands.
+stops, and changes boards and settings. It also runs the clock if you have one. It
+is part of the same program as the terminal commands.
 
-It shows departures and does not change anything yet: add and edit boards with
-`config add` and `config edit`, or in the file. It
-[follows the file](#changing-the-configuration), so there is no need to restart
-it. Full instructions for Docker come with the next versions; until then, the
-image's default command is still `clock run`.
+It is new since version 0.12. Until the next release, use the image tag `main`, or
+[build it yourself](#from-a-clone).
+
+- [On a laptop](#on-a-laptop)
+- [On a NAS or home server](#on-a-nas-or-home-server), with Docker
+- [On Linux without Docker](#on-linux-without-docker)
+- [Who can open it](#who-can-open-it): other devices, passwords, proxies
+- [Using it](#using-it)
+- [Changing the file yourself](#changing-the-file-yourself)
+- [Settings](#settings)
+- [Troubleshooting](#troubleshooting)
 
 ## On a laptop
 
 1. [Install the program](../README.md#in-your-terminal).
-2. Add a board: `urbanist-timetable config add`.
-3. Run `urbanist-timetable serve`, and leave it running.
-4. Open <http://127.0.0.1:8080>.
+2. Run `urbanist-timetable serve`, and leave it running.
+3. Open <http://127.0.0.1:8080>, choose "Find a stop", and save it as a board.
 
-Without a board the page still opens, and "Find a stop" works. Stop it with
-Ctrl-C.
+It uses the same file as the terminal commands,
+`~/.config/urbanist-timetable/config.toml`, so boards from one show in the other.
+Only this computer can open it. Stop it with Ctrl-C.
 
-## From other devices
+## On a NAS or home server
+
+You need Docker with Compose. In a new folder:
+
+```bash
+curl -fO https://raw.githubusercontent.com/mjrossi/urbanist-timetable/main/compose.yaml
+docker compose up -d
+```
+
+Then open `http://ADDRESS:8080` from any device at home, with the server's IP
+address, such as `http://192.0.2.7:8080`. Choose "Find a stop" and save it as a
+board. If you have a [clock](./clock.md), give its address under "Settings".
+**Anyone on your network can open the page and change the boards**: see
+[Who can open it](#who-can-open-it).
+
+Keys that your agencies need, a password and a time zone go in `compose.yaml`,
+which has an example of each. Run `docker compose up -d` again after changing it.
+
+**This is its own configuration.** A `config.toml` on your laptop, which the
+terminal commands there use, is another file: `config add` on the laptop does not
+change what the server and its clock show.
+
+### Bring a file, or keep a copy
+
+`config.toml` is in a Docker volume. To put one there, or take a copy:
+
+```bash
+docker compose exec -T timetable sh -c 'cat > /config/config.toml' < config.toml
+docker compose exec -T timetable cat /config/config.toml > config.backup.toml
+```
+
+### With the file in a folder
+
+To edit the file by hand, keep it in a folder beside `compose.yaml` instead. Change
+the volume `config:/config` to `./config:/config`, and take `config:` out of the
+list at the end. The container's user, number 100, must be able to write there:
+
+```bash
+mkdir -p config && sudo chown -R 100:101 config
+docker compose up -d
+```
+
+Mount the folder, not only the file: saving puts a new file in place of the old
+one, which Docker does not allow for a file mounted alone. If the folder has to
+belong to you, add `user: "1000:1000"` to the service with your own numbers from
+`id`, and make `/data` such a folder too.
+
+To let nobody change boards in the browser, mount it read-only: `./config:/config:ro`.
+
+### Updating
+
+```bash
+docker compose pull && docker compose up -d
+```
+
+Boards and settings stay. Before 1.0 a minor version may change the format of the
+file, so read the [changelog](../CHANGELOG.md) first, and keep a copy of the file to
+go back with. `docker compose down` stops it and keeps the boards;
+`docker compose down --volumes` deletes them.
+
+### From a clone
+
+```bash
+docker build -t urbanist-timetable .
+TIMETABLE_IMAGE=urbanist-timetable docker compose up -d
+```
+
+With [the project's tools](../README.md#development), that is `just docker-build`
+and `just compose-up`.
+
+## On Linux without Docker
+
+On a Raspberry Pi, for example. Put the program from
+[Releases](https://github.com/mjrossi/urbanist-timetable/releases) at
+`/usr/local/bin/urbanist-timetable`, and save this as
+`/etc/systemd/system/urbanist-timetable.service`:
+
+```ini
+[Unit]
+Description=Urbanist Timetable
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/urbanist-timetable serve
+Environment=TIMETABLE_LISTEN=0.0.0.0:8080
+Environment=TIMETABLE_CONFIG=/var/lib/urbanist-timetable/config.toml
+Environment=TIMETABLE_STATE=/var/lib/urbanist-timetable/state.json
+Environment=TIMETABLE_CACHE=/var/cache/urbanist-timetable
+# Keys and a password, as NAME=value lines that only root can read.
+EnvironmentFile=-/etc/urbanist-timetable.env
+DynamicUser=yes
+StateDirectory=urbanist-timetable
+CacheDirectory=urbanist-timetable
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now urbanist-timetable
+journalctl -u urbanist-timetable -f
+```
+
+Then open `http://ADDRESS:8080`, as above. To change the file yourself, use `sudo` on
+`/var/lib/urbanist-timetable/config.toml`.
+
+## Who can open it
+
+On a laptop, only that computer. For other devices, listen on the network:
 
 ```bash
 urbanist-timetable serve --listen 0.0.0.0:8080
 ```
 
-Then open `http://ADDRESS:8080`, with the computer's IP address, such as
-`http://192.0.2.7:8080`.
+The Docker and systemd setups above do that already. **Everyone on your network can
+then see which stops you use, and change the boards and the clock's settings.** Do
+not forward the port on your router: the app is not made for the public internet.
 
-**Anyone on your network can then open it** and see which stops you use. To ask
-for a password, set it before starting:
-
-```bash
-export TIMETABLE_WEB_PASSWORD='a long password'
-```
-
-Any user name works with it. Do not forward the port on your router: the app is
-not made for the public internet, and without HTTPS the password can be read on
-the way.
+| To | Do |
+|---|---|
+| Ask for a password | Set `TIMETABLE_WEB_PASSWORD`. Any user name works with it. Without HTTPS it can be read on the way |
+| Let nobody change anything in the browser | Make the file's folder read-only |
+| Open it from outside, or with HTTPS | Put a proxy or VPN in front, as below |
 
 ### By name, or through a proxy
 
-A name in the address is refused until you allow it, because another website could
-otherwise use a name of its own to read your pages. Give the address as you type
-it in the browser:
+This covers a reverse proxy, a Tailscale service or a tunnel. They add HTTPS, and
+many add a login.
 
-```bash
-urbanist-timetable serve --listen 0.0.0.0:8080 --public-url https://timetable.example.org
-```
+1. Have it send requests to port 8080, such as `http://127.0.0.1:8080` when it runs
+   on the same computer.
+2. Set `TIMETABLE_PUBLIC_URL` (or `--public-url`) to the address that you type in the
+   browser, such as `https://timetable.example.org`. Any other name is refused,
+   because another website could otherwise use a name of its own to read your pages.
+   An IP address always works.
 
-This also covers a reverse proxy, a Tailscale service or a tunnel. Those add
-HTTPS, and many add a login. Their login covers only what goes through them: with
-`--listen 0.0.0.0:8080`, people at home can still go around it. If the proxy runs on
-the same computer, leave out `--listen`.
+A proxy's login covers only what goes through it: people at home can still go
+around it, by IP address. To stop that, let only the proxy reach the port. On the same
+computer, leave out `--listen`, or write `"127.0.0.1:8080:8080"` under `ports` in
+`compose.yaml`.
 
-## With a clock
+## Using it
+
+- **Departures** has every board. It refreshes every 30 seconds while it is visible,
+  and answers are shared for 15 seconds, so several open pages cost the agencies
+  little more than one.
+- **Find a stop** searches by agency or city, then by stop. Save a stop as a board,
+  with the lines you want.
+- **Settings** has each board's settings, the clock's, and a button to remove a
+  board. A change is saved whole or not at all, and comments in the file stay. If the
+  file changed since you opened the page, it says so, and nothing is lost.
+
+A few things are changed only in the file or with `config edit`: the addresses of
+feeds, `[providers]` sections, a board's stop and its fallback, and the clock's login.
+While the clock has a login, its address is one of them. [The security
+model](../SECURITY.md#the-web-app) says why.
+
+`*` marks a time from the schedule, without a live prediction. A canceled trip is
+struck through. When an agency does not answer, a board keeps its last times for up
+to 10 minutes and says how old they are.
+
+The credits under the departures are there because many agencies ask for them;
+[data.md](./data.md) explains them, and how to set your own. Lines show the name and
+color in the agency's data, not its official symbols, which are trademarks.
+
+Other programs can use the same data: see [api.md](./api.md).
+
+### With a clock
 
 When the configuration has a `[clock]` address, `serve` also does what
 [`clock run`](./clock.md) does. Run one or the other, not both, or each fetches the
-departures and pushes them. Pass the same `--state` file.
+departures and pushes them.
 
-If the clock cannot start, for example because its password's variable is not set,
-the pages still work, and the log says what is missing.
+A board goes on the clock unless you clear "Show on the clock". If the clock cannot
+start, for example because its password's variable is not set, the pages still work,
+and Settings says what is missing.
 
-## Changing the configuration
+## Changing the file yourself
 
-Save `config.toml`, by hand or with `config add`, `config edit` or
+You can also change `config.toml` by hand, or with `config add`, `config edit` or
 `config remove`. `serve` uses the change after 5 to 10 seconds, and open pages show
 it at their next refresh.
 
@@ -83,17 +225,6 @@ it at their next refresh.
 - **Restart `serve`** after setting a variable, since a program reads its
   environment once, and after changing one of the settings below.
 
-In Docker, mount the folder that holds `config.toml`, not only the file. Most
-editors, and `config add`, save by putting a new file in place of the old one, and a
-container with only the file mounted keeps seeing the old one:
-
-```bash
-docker run -d --name urbanist-timetable --restart unless-stopped \
-  -v "$PWD/config:/config:ro" -v timetable-data:/data \
-  -p 8080:8080 -e TIMETABLE_LISTEN=0.0.0.0:8080 \
-  ghcr.io/mjrossi/urbanist-timetable:latest serve
-```
-
 ## Settings
 
 | Flag | Variable | Default |
@@ -101,35 +232,20 @@ docker run -d --name urbanist-timetable --restart unless-stopped \
 | `--listen` | `TIMETABLE_LISTEN` | `127.0.0.1:8080` |
 | `--public-url`, repeatable | `TIMETABLE_PUBLIC_URL`, separated by commas | none |
 | `--password` | `TIMETABLE_WEB_PASSWORD` | none |
-| `--state` | `TIMETABLE_STATE` | none |
+| `--state` | `TIMETABLE_STATE` | none; the image has one |
 
 Set the password by its variable: other users of the computer can see flags.
 
-`long_waits`, `show_timezone` and each board's settings work as they do in the
-terminal. API keys are read from the environment of `serve`, so set them where it
-runs.
-
-## Good to know
-
-- The pages refresh every 30 seconds while they are visible. Answers are
-  shared for 15 seconds, so several open pages cost the agencies little more than
-  one.
-- `*` marks a time from the schedule, without a live prediction. A canceled trip
-  is struck through.
-- The credits under the departures are there because many agencies ask for them.
-  [data.md](./data.md) explains them, and how to set your own.
-- Lines show the name and color in the agency's data, not its official symbols,
-  which are trademarks.
-- Other programs can read the same data: see [api.md](./api.md).
+API keys are read from the environment of `serve`, so set them where it runs.
 
 ## Troubleshooting
 
 | What you see | What to do |
 |---|---|
 | "Urbanist Timetable does not answer to this name" | Open it by IP address, or allow the name with `--public-url` |
-| "address already in use" | Another program has the port: choose one with `--listen 127.0.0.1:8090` |
-| "The configuration file has a mistake" | Run `urbanist-timetable config validate` and fix it |
+| "address already in use", or "port is already allocated" | Another program has the port: choose one with `--listen 127.0.0.1:8090`, or `TIMETABLE_PORT=8090 docker compose up -d` |
+| "These settings can only be read" | The program cannot write to the file's folder. In Docker, see [With the file in a folder](#with-the-file-in-a-folder) |
+| "The configuration file has a mistake" | Run `urbanist-timetable config validate` and fix it. In Docker: `docker compose exec timetable urbanist-timetable config validate` |
 | "… is not set where Urbanist Timetable runs" | Set that variable for `serve`, and restart |
 | "Loading" for minutes | A schedule is downloading for the first time. Large ones, such as Helsinki's, take a while |
-| "The configuration file is gone", but it is there | In Docker, [mount the folder](#changing-the-configuration), not the file: the container lost sight of it when it was replaced |
-| A change does not show within a minute | Look in the log for a mistake. In Docker, [mount the folder](#changing-the-configuration), not the file |
+| "The configuration file is gone", but it is there, or a change does not show within a minute | In Docker, mount [the folder](#with-the-file-in-a-folder), not the file: the container lost sight of it when it was replaced. Otherwise, look in the log for a mistake |

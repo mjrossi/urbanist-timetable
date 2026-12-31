@@ -28,7 +28,8 @@ serve, which opens each provider once (App.OpenSaved) for the pages and the cloc
   browser ──▶ httpapi.Secure ──▶ internal/web (pages)
                              └─▶ internal/httpapi ──▶ 15 s cache ──▶ fetch.All, as above ──▶ JSON
   clock, if [clock] has an address ──▶ service.Live, which runs what is above
-  config.toml, read every 5 s (reload.Watcher) ──▶ App.OpenSaved, keeping unchanged providers
+  a change in the browser ──▶ httpapi.Server ──▶ app.ChangeBoard, AddBoard, … ──▶ File.Save ──▶ reload.Watcher.Look
+  config.toml, read every 5 s and on Look (reload.Watcher) ──▶ App.OpenSaved, keeping unchanged providers
       ├─▶ httpapi.Server.Set: requests under way keep the configuration they began with
       └─▶ service.Live.Apply: restarts the boards that changed, hides those that went
 ```
@@ -49,7 +50,7 @@ predictions of a failing source, which are as old as its last good fetch.
 Only `serve` listens on a port, on this computer unless `--listen` says
 otherwise. Everything else makes outgoing requests only: to transit APIs and to
 the clock. Besides the state file and the configuration
-file, which only `config add`, `edit`, `remove` and `tidy` write, it writes only to the cache directory (`--cache-dir`): GTFS
+file, which only `config add`, `edit`, `remove` and `tidy`, and the web app, write, it writes only to the cache directory (`--cache-dir`): GTFS
 schedules, the stop times read from them for configured stops, the
 Mobility Database's feed list, and Transitland lookups of directory IDs.
 
@@ -73,10 +74,10 @@ Mobility Database's feed list, and Transitland lookups of directory IDs.
 | `internal/recent` | the systems and stops searches found, kept in the cache directory for shell completion | `atomicfile` |
 | `internal/directory` | systems from every directory: searching the catalog, the Mobility Database's feed list (cached a week) and Transitland's operators, and turning an ID into a system and its provider block (Transitland lookups cached a week) | `atomicfile`, `fold`, `suggest`, `tomlout`, `catalog` |
 | `internal/source` | opening providers by name: a configuration block, a system, or a type (`Opener`) | `transit`, `config`, `directory`, `catalog`, `providers` |
-| `internal/app` | what a user interface does, without showing it: opening systems (`App.OpenSource`, `OpenNew`), what to fetch for boards (`App.Boards`), helping stop searches (`RankStops`, `SuggestStops`), checking a new board's stops (`App.CheckStops`), and reading and saving the configuration file (`App.ReadForChange`, `File.Save`) | `transit`, `catalog`, `providers`, `awtrix`, `config`, `configedit`, `directory`, `fetch`, `fold`, `scheduler`, `source`, `suggest`, `tomlout` |
+| `internal/app` | what a user interface does, without showing it: opening systems (`App.OpenSource`, `OpenNew`), what to fetch for boards (`App.Boards`), helping stop searches (`RankStops`, `SuggestStops`), checking a new board's stops (`App.CheckStops`), and changing the configuration file: a change as data (`BoardChange`, `NewBoard`), what a page may not change (`Locked`), and reading and saving (`App.ReadForChange`, `File.Save`) | `transit`, `catalog`, `providers`, `awtrix`, `config`, `configedit`, `directory`, `fetch`, `fold`, `scheduler`, `source`, `suggest`, `tomlout` |
 | `internal/service` | running the boards of a configuration on its clock (`Clock`), also as it changes (`Live`) | `transit`, `awtrix`, `app`, `clockout`, `config`, `scheduler`, `source` |
-| `internal/httpapi` | the API that `serve` answers, its caches (`memo`, `pool`), and who may use it (`Secure`) | `transit`, `catalog`, `app`, `config`, `directory`, `fetch`, `termout` (`Clean`, `NextText`) |
-| `internal/reload` | noticing that a file changed, once two reads agree (`Watcher`) | none |
+| `internal/httpapi` | the API that `serve` answers, its caches (`memo`, `pool`), the changes it saves (`Server.write`), and who may use it (`Secure`) | `transit`, `catalog`, `app`, `config`, `configedit`, `directory`, `fetch`, `termout` (`Clean`, `NextText`) |
+| `internal/reload` | noticing that a file changed, once two reads agree, or at once after a save (`Watcher`) | none |
 | `internal/web` | the embedded pages, which use the API | none |
 | `internal/configedit` | changing the configuration file as text, so comments stay: adding or removing a board (`Append`, `RemoveBoard`), changing settings (`Set`), converting and ordering the file (`Tidy`), comparing what two files mean (`SameMeaning`), and hiding secrets in one for showing (`Mask`) | `transit`, `catalog`, `atomicfile`, `config`, `directory`, `fold`, `render`, `termout`, `tomlout` |
 | `internal/fetch` | one fetch of each board for the terminal, with fallbacks and warnings, and checking the stops of a new board (`CheckStops`) | `scheduler` (`Source`), `termout`, `transit` |
@@ -99,8 +100,12 @@ Rules, from [CLAUDE.md](../CLAUDE.md):
 
 ## Concurrency model
 
-- `serve` calls `Live.Apply` and `Server.Set` from the watcher's goroutine alone.
-  `Apply` stops a board's runner, and the cleanup, before it starts another, since
+- `Server.Set` runs under the watcher's lock, for a change that it noticed or that a
+  request saved. `Live.Apply` runs in a goroutine of its own, which skips to the newest
+  configuration, so that a save does not wait for the clock.
+- Requests that change the configuration take turns, and each names the version it
+  was made from (`If-Match`).
+- `Live.Apply` stops a board's runner, and the cleanup, before it starts another, since
   two would push the same app or write the same state file. A clock that does not
   answer holds it up for at most 5 s.
 - `clock run` starts one `scheduler.Runner` per board (`scheduler.RunAll`). Each

@@ -11,13 +11,15 @@ Live public transit departures in your terminal, in a web browser, or on an
 [AWTRIX NG](https://github.com/Blueforcer/awtrix-ng) pixel clock (Ulanzi
 TC002), for any agency that publishes a GTFS schedule.
 
-- **Terminal:** one binary for Linux, macOS or Windows. No account, and no
-  configuration file for most agencies. [Start here](#in-your-terminal).
-- **Web browser:** the same program shows your boards on any screen in the
-  house, and finds stops. [Start here](#in-a-web-browser).
-- **Clock:** a Ulanzi TC002 (52 × 16) with AWTRIX NG 1.2.2 or later, and
-  Docker on a machine that stays on. It needs no Home Assistant, MQTT or
-  open ports. [Start here](#on-a-pixel-clock).
+Which setup do you want?
+
+| You want | Use | You need |
+|---|---|---|
+| Departures in a terminal | [The program](#in-your-terminal) | Linux, macOS or Windows. No account, and no configuration for most agencies |
+| Departures in a browser on your computer | [`serve`](#in-a-web-browser), in the same program | The same |
+| Departures on every screen at home, with or without a clock | [`serve` with Docker](docs/web.md#on-a-nas-or-home-server) or [on Linux](docs/web.md#on-linux-without-docker) | A machine that stays on, such as a NAS or a Raspberry Pi |
+| Only a pixel clock, and no web page | [`clock run` with Docker](#on-a-pixel-clock) | The same, and a TC002 with AWTRIX NG. No Home Assistant, MQTT or open ports |
+| Departures in your own Go program | [The library](#use-it-from-go) | Go |
 
 A companion to [*The Urbanist Lexicon*](https://mjrossi.com/blog) and
 [*Urbanist Atlas*](https://urbanistatlas.com).
@@ -152,17 +154,27 @@ every setting.
 urbanist-timetable serve
 ```
 
-Then open <http://127.0.0.1:8080>. It shows the boards you saved with
-`config add`, and "Find a stop" shows any other. For now, add boards in the
-terminal; they show up here within a minute.
+Then open <http://127.0.0.1:8080>. "Find a stop" finds any stop and saves it as a
+board, and "Settings" changes boards. They are the same ones as in the terminal.
 
-Only the computer it runs on can open it. [docs/web.md](./docs/web.md) covers
-other devices, a password, a proxy, and running it with a clock.
+Only the computer it runs on can open it. To have it on every screen at home, run it
+on a NAS or home server, where it can drive a clock too:
+
+```bash
+curl -fO https://raw.githubusercontent.com/mjrossi/urbanist-timetable/main/compose.yaml
+docker compose up -d
+```
+
+[docs/web.md](./docs/web.md) covers that, a password, a proxy and access from
+outside. The web app is new since version 0.12: until the next release, use the image
+tag `main`.
 
 ## On a pixel clock
 
 You need a TC002 with AWTRIX NG 1.2.2 or later on your network, and Docker
-on a machine that stays on, such as a NAS. In short:
+on a machine that stays on, such as a NAS. You can set it up in the browser with
+[the web app](./docs/web.md#on-a-nas-or-home-server), which runs the clock too. For
+the clock alone, without a port or a page:
 
 ```bash
 docker run --rm ghcr.io/mjrossi/urbanist-timetable:latest config example > config.toml
@@ -392,7 +404,8 @@ just ci          # lint, test, validate the example config
 | `just catalog-check` | Checks every verified system against its live feeds |
 | `just example` | Builds the example importer, a module of its own |
 | `just release-check` | Validates the GoReleaser config and builds a snapshot |
-| `just docker-build` / `just docker-run [config]` / `just docker-serve [config]` | Builds the image; runs the clock, or the web app, in it against `config.toml` |
+| `just docker-build` / `just docker-run [config]` / `just docker-serve [config]` | Builds the image; runs the clock, or the web app, in it against `config.toml`. The folder is mounted read-only |
+| `just compose-up` / `just compose-down` / `just compose-check` | Starts and stops `compose.yaml` with the local image; checks that it starts, saves a change and keeps it |
 
 Secrets for local runs go in `mise.local.toml` (gitignored); copy
 [`mise.local.toml.example`](./mise.local.toml.example). `just
