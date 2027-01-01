@@ -47,10 +47,11 @@ cached departures unfiltered, together with its health (`FetchedAt`,
 data. `Snapshot.Rows(now)` filters and groups them, and drops the
 predictions of a failing source, which are as old as its last good fetch.
 
-Only `serve` listens on a port, on this computer unless `--listen` says
+Only `serve` and `host` listen on a port, on this computer unless `--listen` says
 otherwise. Everything else makes outgoing requests only: to transit APIs and to
 the clock. Only `config add`, `edit`, `remove`, `tidy` and the web app write the
-configuration file. Besides it and the state file, writes go only to the cache
+configuration file. Besides it, the state file and the accounts of `host`
+(`--database`), writes go only to the cache
 directory (`--cache-dir`): GTFS schedules, the stop times read from them for
 configured stops, the Mobility Database's feed list, and Transitland lookups of
 directory IDs.
@@ -130,10 +131,11 @@ Rules, from [CLAUDE.md](../CLAUDE.md):
   share the instance, and with it its caches. Providers must therefore be safe for
   concurrent use; `transittest.Run` calls them from several goroutines, and
   CI runs tests with `-race`.
-- In `serve`, a `source.Pool` has one provider for each system and its settings,
-  whatever section or search asks for it. It stays open while something holds it:
-  the configuration's boards (`app.Saved`, until the next one takes its place) or a
-  search of the last 15 minutes (`App.Holding`).
+- In `serve` and `host`, a `source.Pool` has one provider for each system and its
+  settings, whatever section, account or search asks for it. It stays open while
+  something holds it: the configuration's boards (`app.Saved`, until the next one takes
+  its place) or a search of the last 15 minutes (`App.Holding`). `host` also holds every
+  system that it offers, from its start (`App.Preload`).
 - Every system opened by name or from a configuration goes through `app.App`. What
   may differ between places that run it is data there: `App.Env` finds the agencies'
   keys, and `App.Rules` limits the systems and refuses a file's own sections and clock settings. Every

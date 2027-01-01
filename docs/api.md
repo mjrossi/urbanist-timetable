@@ -22,9 +22,15 @@ curl http://127.0.0.1:8080/api/v1/departures
 `ID` is a verified system, a directory ID such as `mdb-2929`, or a `[providers]`
 section. Searches take 2 to 100 characters.
 
-`host` answers the same addresses for who is signed in, without the clock and with texts
-that name no variables or files. It adds `/api/v1/session` and `/api/v1/account`, which are
-for its own pages.
+`host` answers the same addresses for who is signed in, without the clock. Its errors name no
+variables or files, but the `help` of a setting is the same as in `serve`. It adds
+`/api/v1/session` and `/api/v1/account`, which are for its own pages. It can also answer:
+
+| Status | Means |
+|---|---|
+| 401 | Nobody is signed in |
+| 429 | Too many requests: `Retry-After` has the seconds to wait |
+| 503 | The accounts cannot be reached now |
 
 ## Departures
 

@@ -4,7 +4,6 @@ import (
 	"go/parser"
 	"go/token"
 	"io/fs"
-	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -22,7 +21,7 @@ var layers = []struct {
 	pkg, why string
 	not      []string
 }{
-	{"pkg/transit", "other projects import it", []string{"cmd", "internal/app", "internal/clockout", "internal/config", "internal/configedit", "internal/directory", "internal/display", "internal/fetch", "internal/httpapi", "internal/logs", "internal/render", "internal/scheduler", "internal/service", "internal/source", "internal/termout", "internal/web"}},
+	{"pkg/transit", "other projects import it", []string{"cmd", "internal"}},
 	{"pkg/awtrix", "it only talks to a clock", []string{"cmd", "internal", "pkg/transit"}},
 	{"internal/scheduler", "display policy belongs to the output", []string{"cmd", "internal/app", "internal/clockout", "internal/config", "internal/display", "internal/httpapi", "internal/render", "internal/termout", "pkg/awtrix", "pkg/transit/providers"}},
 	{"internal/render", "it sees only departures", []string{"cmd", "internal/app", "internal/config", "internal/httpapi", "internal/termout", "pkg/transit/providers"}},
@@ -43,44 +42,93 @@ var layers = []struct {
 	{"internal/source", "the core uses it", above},
 }
 
+// except is what a package may import of ours all the same.
+var except = map[string]string{"pkg/transit": "internal/fold"}
+
+// modules says which package alone may import a module.
+var modules = map[string]string{
+	"github.com/go-chi/chi":    "internal/hosting",
+	"github.com/pressly/goose": "internal/accounts",
+	"modernc.org/sqlite":       "internal/accounts",
+}
+
 func within(pkg, parent string) bool { return pkg == parent || strings.HasPrefix(pkg, parent+"/") }
+
+// eachImport calls found with the imports of every Go file below dir, a path in
+// this module, and reports whether there are such files.
+func eachImport(t *testing.T, dir string, found func(file, imported string)) bool {
+	t.Helper()
+	files := 0
+	root := filepath.Join("..", filepath.FromSlash(dir))
+	err := filepath.WalkDir(root, func(name string, d fs.DirEntry, err error) error {
+		// A folder such as .claude can hold other copies of this module.
+		if err == nil && d.IsDir() && name != root && strings.HasPrefix(d.Name(), ".") {
+			return filepath.SkipDir
+		}
+		if err != nil || d.IsDir() || !strings.HasSuffix(name, ".go") {
+			return err
+		}
+		files++
+		f, err := parser.ParseFile(token.NewFileSet(), name, nil, parser.ImportsOnly)
+		if err != nil {
+			return err
+		}
+		file, err := filepath.Rel("..", name)
+		if err != nil {
+			return err
+		}
+		for _, spec := range f.Imports {
+			imported, err := strconv.Unquote(spec.Path.Value)
+			if err != nil {
+				return err
+			}
+			found(filepath.ToSlash(file), imported)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return files > 0
+}
 
 func TestLayers(t *testing.T) {
 	for _, l := range layers {
 		t.Run(l.pkg, func(t *testing.T) {
-			files := 0
-			err := filepath.WalkDir(filepath.Join("..", filepath.FromSlash(l.pkg)), func(name string, d fs.DirEntry, err error) error {
-				if err != nil || d.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
-					return err
+			some := eachImport(t, l.pkg, func(file, full string) {
+				imported, ours := strings.CutPrefix(full, module)
+				if !ours || strings.HasSuffix(file, "_test.go") || within(imported, l.pkg) || imported == except[l.pkg] {
+					return
 				}
-				files++
-				f, err := parser.ParseFile(token.NewFileSet(), name, nil, parser.ImportsOnly)
-				if err != nil {
-					return err
-				}
-				for _, spec := range f.Imports {
-					full, err := strconv.Unquote(spec.Path.Value)
-					if err != nil {
-						return err
-					}
-					imported, ours := strings.CutPrefix(full, module)
-					if !ours || within(imported, l.pkg) {
-						continue
-					}
-					for _, not := range l.not {
-						if within(imported, not) {
-							t.Errorf("%s imports %s: %s", path.Clean(filepath.ToSlash(name)), imported, l.why)
-						}
+				for _, not := range l.not {
+					if within(imported, not) {
+						t.Errorf("%s imports %s: %s", file, imported, l.why)
 					}
 				}
-				return nil
 			})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if files == 0 {
+			if !some {
 				t.Error("there are no such files: has the package moved?")
 			}
 		})
+	}
+}
+
+func TestModules(t *testing.T) {
+	used := map[string]bool{}
+	eachImport(t, ".", func(file, imported string) {
+		for m, only := range modules {
+			if !within(imported, m) {
+				continue
+			}
+			used[m] = true
+			if !within(file, only) {
+				t.Errorf("%s imports %s, which only %s may", file, imported, only)
+			}
+		}
+	})
+	for m := range modules {
+		if !used[m] {
+			t.Errorf("nothing imports %s: is the rule out of date?", m)
+		}
 	}
 }

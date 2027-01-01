@@ -45,10 +45,11 @@ build:
 test:
     go test -race -count=1 ./...
 
-# golangci-lint (also checks formatting)
+# golangci-lint (also checks formatting), and actionlint for the workflows
 [group('verify')]
 lint:
     golangci-lint run
+    actionlint
 
 # apply gofumpt + goimports
 [group('verify')]
