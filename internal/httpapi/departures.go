@@ -60,6 +60,8 @@ type sourceBody struct {
 	Credit *app.Credit `json:"credit,omitempty"`
 	// Fallback is set for one that is read only when a stop's own fails.
 	Fallback bool `json:"fallback,omitempty"`
+	// Used is set for one that the board's departures are from now.
+	Used bool `json:"used,omitempty"`
 }
 
 type rowBody struct {
@@ -93,6 +95,8 @@ type scheduleOnlyBody struct {
 type fetched struct {
 	body boardBody
 	loc  *time.Location
+	// used names the sources that answered.
+	used []string
 }
 
 func newBoards(limit int) *memo[fetched] {
@@ -130,7 +134,7 @@ func (a *api) savedDepartures(r *http.Request) (any, error) {
 	}
 	var names []string
 	for i, b := range saved {
-		boards[i].body.Sources = a.sourcesOf(b.Config)
+		boards[i].body.Sources = a.sourcesOf(b.Config, boards[i].used)
 		names = append(names, b.Config.Systems()...)
 	}
 	body := a.body(boards, a.App.Credits(a.File, a.Saved.Providers, names))
@@ -178,23 +182,27 @@ func (a *api) body(boards []fetched, credits []app.Credit) departuresBody {
 	return body
 }
 
-// sourcesOf lists the systems of b once each, its stops' own first.
-func (a *api) sourcesOf(b config.Board) []sourceBody {
+// sourcesOf lists the systems of b once each, its stops' own first. used names
+// the stops' sources that answered, as the boards to fetch do.
+func (a *api) sourcesOf(b config.Board, used []string) []sourceBody {
 	var out []sourceBody
-	add := func(name string, fallback bool) {
-		if !slices.ContainsFunc(out, func(s sourceBody) bool { return s.System == name }) {
+	add := func(name, stop string, fallback bool) {
+		i := slices.IndexFunc(out, func(s sourceBody) bool { return s.System == name })
+		if i < 0 {
+			i = len(out)
 			out = append(out, sourceBody{
 				System: name, Title: titleOf(a.File, name), Via: app.ViaOf(name, a.File.Blocks()[name]),
 				Credit: first(a.App.Credits(a.File, a.Saved.Providers, []string{name})), Fallback: fallback,
 			})
 		}
+		out[i].Used = out[i].Used || slices.Contains(used, name+":"+stop)
 	}
 	for _, s := range b.Stops {
-		add(s.System, false)
+		add(s.System, s.ID, false)
 	}
 	for _, s := range b.Stops {
 		if s.Fallback != nil {
-			add(s.Fallback.System, true)
+			add(s.Fallback.System, s.Fallback.ID, true)
 		}
 	}
 	return out
@@ -273,7 +281,7 @@ func (a *api) fetch(ctx context.Context, b fetch.Board, perRow int, notes []app.
 		body.Hidden = r.Hidden.Count
 	}
 	body.Problems = problemsOf(r.Board)
-	return fetched{body: body, loc: loc}
+	return fetched{body: body, loc: loc, used: r.Used}
 }
 
 // problemsOf says what b lacks, and why where that is safe to show.

@@ -7,6 +7,11 @@ version may break configuration.
 
 ## [Unreleased]
 
+### Fixed
+
+- In the web app, the letter beside a board's name points to its fallback while the
+  times are from there. The API marks the sources in use with `used`.
+
 ## [0.14.0] - 2027-01-01
 
 ### Breaking

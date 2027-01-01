@@ -70,8 +70,9 @@ section. Searches take 2 to 100 characters.
   `hidden` counts what the board's filters left out, when that was everything.
 - `sources` are the systems that the board reads, and `via` is how: `schedule`, a GTFS
   timetable alone; `feeds`, GTFS with live feeds; `service`, the agency's own API;
-  `transitland`, which limits requests; or `demo`. Each has its `credit`. One with `fallback` is read only when
-  a stop's own fails. A system has `via` too.
+  `transitland`, which limits requests; or `demo`. Each has its `credit`. One with
+  `fallback` is read only when a stop's own fails, and those with `used` gave the
+  board's departures. A system has `via` too.
 - `schedule_only` lists systems read without live times, and the variables to set.
 - `error` says that the configuration file has a mistake. With `notice_error` the
   boards are those from before a mistake, or before the file was deleted.

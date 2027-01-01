@@ -43,6 +43,8 @@ type Result struct {
 	Warnings []error
 	// Answered lists the stops that answered, themselves or by fallback.
 	Answered []string
+	// Used names the sources that answered for them, by Source.Name.
+	Used []string
 	// Hidden is what the filters left out, when that left nothing to show.
 	Hidden *Hidden
 }
@@ -144,6 +146,7 @@ func (b Board) merge(now time.Time, results []stopResult) (r Result, shown []sch
 		}
 		shown[i] = s
 		r.Answered = append(r.Answered, b.Stops[i].StopID)
+		r.Used = append(r.Used, s.Name)
 		r.Board.Departures = append(r.Board.Departures, s.Filter.Apply(now, deps)...)
 	}
 	r.Board.Source = strings.Join(unique(sources), ", ")
