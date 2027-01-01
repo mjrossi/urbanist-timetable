@@ -15,6 +15,7 @@ import (
 
 	"github.com/mjrossi/urbanist-timetable/internal/accounts"
 	"github.com/mjrossi/urbanist-timetable/internal/logs"
+	"github.com/mjrossi/urbanist-timetable/pkg/transit"
 )
 
 func (d *device) version() string {
@@ -122,6 +123,7 @@ func TestDocumentsAreChecked(t *testing.T) {
 	}{
 		{422, "PATCH", "/settings", `{"values": {"clock.url": "http://192.0.2.7"}}`, "clock"},
 		{422, "PATCH", "/boards/b1", `{"values": {"clock.layout": "rows"}}`, "clock"},
+		{422, "PATCH", "/boards/b1", `{"values": {"clock.group": "direction", "clock.layout": "grid", "clock.remove_after": "1s"}}`, "clock"},
 		{422, "PATCH", "/boards/b1", `{"values": {"window": "48h"}}`, "window"},
 		{422, "PATCH", "/boards/b1", `{"values": {"destinations": ["${HOME}"]}}`, "boards"},
 		{422, "POST", "/boards", `{"system": "bart", "stop": "HALL", "name": "x"}`, "boards"},
@@ -279,12 +281,14 @@ func TestMemberLogs(t *testing.T) {
 	d.send(http.MethodGet, "/api/v1/departures", "")
 	d.send(http.MethodGet, "/api/v1/systems/bart/departures?stop=HALL", "")
 	d.send(http.MethodGet, "/api/v1/systems/bart/stops?q=secretplace", "")
+	d.send(http.MethodGet, "/api/v1/systems/bart/departures?stop=12:ELMSTREET", "")
+	d.send(http.MethodGet, "/api/v1/systems/bart/departures?stop=a(b)c(ELMSTREET", "")
 	d.want(http.StatusOK, http.MethodPatch, "/api/v1/boards/myhome", `{"values": {"per_row": 2}}`, "If-Match", d.version())
 	log := s.log.String()
-	if !strings.Contains(log, "the cause") || !strings.Contains(log, "changed in the browser") {
+	if !strings.Contains(log, "the cause") || !strings.Contains(log, "www.bart.gov") || !strings.Contains(log, "changed in the browser") {
 		t.Errorf("the log lacks what went wrong: %s", log)
 	}
-	for _, private := range []string{"Findable", "myhome", "HALL", "secretplace", "/api/", "account=", d.cookie.Value} {
+	for _, private := range []string{"Findable", "myhome", "HALL", "ELMSTREET", "secretplace", "/api/", "account=", d.cookie.Value} {
 		if strings.Contains(log, private) {
 			t.Errorf("the log has %q: %s", private, log)
 		}
@@ -293,15 +297,25 @@ func TestMemberLogs(t *testing.T) {
 
 func TestPrivate(t *testing.T) {
 	var b lines
-	log := slog.New(private{slog.NewTextHandler(&b, nil)})
-	for _, text := range []string{
-		"stop HALL: timeout", "stop Old HALL (showing cta:HALL): timeout", "stop X: unknown stop \"HALL\"", `unknown stop "a \" HALL"`,
-		"stop A: timeout\nstop HALL: timeout",
-	} {
-		log.With(slog.String("board", "HALL")).Warn("x", logs.Err(errors.New(text)), logs.Stop("HALL"), slog.Group("g", slog.Any("stops", "HALL")), slog.Int("kept", 7))
+	log := PrivateLog(slog.New(slog.NewTextHandler(&b, nil)))
+	timeout := errors.New("timeout")
+	problem := &transit.Problem{Status: 403, Title: "Forbidden", Instance: "https://feeds.example.org/stops/HALL?stop=HALL", Detail: "no HALL"}
+	errs := []error{
+		fmt.Errorf("stop HALL: %w", timeout), fmt.Errorf("boards[3] (HALL): %w", timeout), fmt.Errorf("stop a(b)c(HALL: %w", timeout),
+		errors.Join(fmt.Errorf("stop A: %w", timeout), fmt.Errorf("%w %q", transit.ErrUnknownStop, "HALL")),
+		fmt.Errorf("HALL: GET https://feeds.example.org/HALL: %w", timeout), errors.New(`no board "a \" HALL"`), fmt.Errorf("stop HALL: %w", problem),
 	}
-	if got := b.String(); strings.Contains(got, "HALL") || strings.Count(got, "timeout") != 4 || strings.Count(got, "kept=7") != 5 {
+	for _, err := range errs {
+		log.With(slog.String("board", "HALL")).Warn("x", logs.Err(err), logs.Stop("HALL"), slog.Group("g", slog.Any("stops", "HALL")), slog.Int("kept", 7))
+	}
+	got := b.String()
+	if strings.Contains(got, "HALL") || strings.Count(got, "timeout") != 5 || strings.Count(got, "kept=7") != len(errs) {
 		t.Errorf("log: %s", got)
+	}
+	for _, kept := range []string{"unknown stop", "feeds.example.org", "status=403"} {
+		if !strings.Contains(got, kept) {
+			t.Errorf("the log lacks %s: %s", kept, got)
+		}
 	}
 }
 
@@ -324,7 +338,7 @@ func TestSearchLimit(t *testing.T) {
 		for range 100 {
 			sam.want(http.StatusOK, http.MethodGet, "/api/v1/departures", "")
 		}
-		sam.want(http.StatusOK, http.MethodGet, "/api/v1/config", "")
+		sam.want(http.StatusTooManyRequests, http.MethodGet, "/api/v1/config", "")
 		alex.want(http.StatusOK, http.MethodGet, "/api/v1"+paths[0], "")
 		time.Sleep(time.Minute)
 		sam.want(http.StatusOK, http.MethodGet, "/api/v1"+paths[0], "")

@@ -428,3 +428,36 @@ func TestOpen(t *testing.T) {
 		t.Errorf("canceled: %v", err)
 	}
 }
+
+// Whoever holds a lost device may have made a link with it.
+func TestEndingADeviceCancelsLinks(t *testing.T) {
+	for name, end := range map[string]func(s *Store, sam, lost, kept int64) error{
+		"one":    func(s *Store, sam, lost, _ int64) error { return s.EndSession(t.Context(), sam, lost) },
+		"others": func(s *Store, sam, _, kept int64) error { return s.EndOthers(t.Context(), sam, kept) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, _ := newStore(t)
+			lost, sam := member(t, s, "Sam")
+			_, alex := member(t, s, "Alex")
+			kept, _, err := s.SignIn(t.Context(), must[string](t)(s.NewLink(t.Context(), sam.ID, DeviceLasts)), "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			link := must[string](t)(s.NewLink(t.Context(), sam.ID, DeviceLasts))
+			theirs := must[string](t)(s.NewLink(t.Context(), alex.ID, DeviceLasts))
+			lostID, keptID := must[Session](t)(s.Session(t.Context(), lost)).ID, must[Session](t)(s.Session(t.Context(), kept)).ID
+			if err := s.EndSession(t.Context(), alex.ID, lostID); !errors.Is(err, ErrNoSession) {
+				t.Fatal(err)
+			}
+			if err := end(s, sam.ID, lostID, keptID); err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := s.SignIn(t.Context(), link, ""); !errors.Is(err, ErrBadLink) {
+				t.Errorf("the link still works: %v", err)
+			}
+			if _, _, err := s.SignIn(t.Context(), theirs, ""); err != nil {
+				t.Errorf("Alex's link: %v", err)
+			}
+		})
+	}
+}

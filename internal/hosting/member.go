@@ -55,7 +55,7 @@ type member struct {
 }
 
 func newMembers(c Config) *members {
-	ms := &members{app: c.App, store: c.Store, log: slog.New(private{c.Log.Handler()}), key: make([]byte, 32), open: map[int64]*member{}}
+	ms := &members{app: c.App, store: c.Store, log: PrivateLog(c.Log), key: make([]byte, 32), open: map[int64]*member{}}
 	_, _ = rand.Read(ms.key)
 	return ms
 }
@@ -199,7 +199,7 @@ func (m *member) close() {
 
 // polled are what an open page asks for again and again. They cost little, since
 // answers are kept for a while.
-var polled = []string{"/api/v1/departures", "/api/v1/status", "/api/v1/config"}
+var polled = []string{"/api/v1/departures", "/api/v1/status"}
 
 // boards passes a request on to the API of its account.
 func (s *Site) boards(w http.ResponseWriter, r *http.Request) {

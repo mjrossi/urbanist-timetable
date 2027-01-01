@@ -23,7 +23,8 @@ import (
 
 // Config is what a Site needs.
 type Config struct {
-	// App must have a Pool, its own Env and both Rules.
+	// App must have a Pool, its own Env and every rule. Its Options need
+	// PrivateLog for a logger, since providers name stops.
 	App   *app.App
 	Store *accounts.Store
 	// PublicURL is the only address that the site answers to.
@@ -51,14 +52,14 @@ type Site struct {
 // the database from being kept busy.
 const signInsPerMinute = 20
 
-// asksPerMinute is for one account: searches, system pages and changes.
+// asksPerMinute is for one account: searches, system pages, settings and changes.
 const asksPerMinute = 60
 
 // New returns a site. It refuses an App that would let an account use any
 // system, address or variable.
 func New(c Config) (*Site, error) {
-	if c.App.Pool == nil || c.App.Env == nil || c.App.Rules.Only == nil || !c.App.Rules.NoSections {
-		return nil, errors.New("hosting: the App needs a Pool, an Env and both Rules")
+	if c.App.Pool == nil || c.App.Env == nil || c.App.Rules.Only == nil || !c.App.Rules.NoSections || !c.App.Rules.NoClock {
+		return nil, errors.New("hosting: the App needs a Pool, an Env and every rule")
 	}
 	s := &Site{config: c, url: strings.TrimSuffix(c.PublicURL, "/"), signIns: newLimiter(signInsPerMinute), asks: newLimiter(asksPerMinute), members: newMembers(c)}
 	r := chi.NewRouter()

@@ -136,7 +136,7 @@ Rules, from [CLAUDE.md](../CLAUDE.md):
   search of the last 15 minutes (`App.Holding`).
 - Every system opened by name or from a configuration goes through `app.App`. What
   may differ between places that run it is data there: `App.Env` finds the agencies'
-  keys, and `App.Rules` limits the systems and refuses a file's own sections. Every
+  keys, and `App.Rules` limits the systems and refuses a file's own sections and clock settings. Every
   command uses the environment and no rules, and the clock cannot be run with any.
 - On a hosted site, a request passes `httpapi.Secure` (the site's own name, other
   websites), then the session check, then its account's limit, and reaches the

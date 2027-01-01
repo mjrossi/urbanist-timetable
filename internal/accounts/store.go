@@ -226,15 +226,36 @@ func (s *Store) Sessions(ctx context.Context, account int64) ([]Session, error) 
 	return out, rows.Err()
 }
 
-// EndSession signs out one device of an account.
+// EndSession signs out one device of an account and cancels the account's
+// unused links, since a lost device may have made one.
 func (s *Store) EndSession(ctx context.Context, account, session int64) error {
-	return s.one(ctx, ErrNoSession, `DELETE FROM sessions WHERE id = ? AND account = ?`, session, account)
+	return s.atomically(ctx, func(tx *sql.Tx) error {
+		ended, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE id = ? AND account = ?`, session, account)
+		if err != nil {
+			return err
+		}
+		if n, err := ended.RowsAffected(); err != nil {
+			return err
+		} else if n == 0 {
+			return ErrNoSession
+		}
+		return cancelLinks(ctx, tx, account)
+	})
 }
 
 // EndOthers signs out every device of an account but the one of the session
-// keep.
+// keep, and cancels the account's unused links.
 func (s *Store) EndOthers(ctx context.Context, account, keep int64) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM sessions WHERE account = ? AND id <> ?`, account, keep)
+	return s.atomically(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE account = ? AND id <> ?`, account, keep); err != nil {
+			return err
+		}
+		return cancelLinks(ctx, tx, account)
+	})
+}
+
+func cancelLinks(ctx context.Context, tx *sql.Tx, account int64) error {
+	_, err := tx.ExecContext(ctx, `DELETE FROM links WHERE account = ?`, account)
 	return err
 }
 
@@ -247,8 +268,7 @@ func (s *Store) SignOut(ctx context.Context, account int64) error {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE account = ?`, account); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, `DELETE FROM links WHERE account = ?`, account)
-		return err
+		return cancelLinks(ctx, tx, account)
 	})
 }
 

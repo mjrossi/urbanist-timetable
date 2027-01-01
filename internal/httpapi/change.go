@@ -11,8 +11,10 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"mime"
 	"net/http"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -182,23 +184,29 @@ func read(r *http.Request, into any) error {
 	return nil
 }
 
-func changeSettings(_ *api, r *http.Request) (change, []string, error) {
+func changeSettings(a *api, r *http.Request) (change, []string, error) {
 	var in struct {
 		Values app.Values `json:"values"`
 	}
 	if err := read(r, &in); err != nil {
 		return nil, nil, err
 	}
+	if err := a.App.Rules.Allows(in.Values); err != nil {
+		return nil, nil, err
+	}
 	return func(f app.File) (app.Edited, error) { return app.ChangeSettings(f, in.Values) }, nil, nil
 }
 
-func changeBoard(_ *api, r *http.Request) (change, []string, error) {
+func changeBoard(a *api, r *http.Request) (change, []string, error) {
 	var in struct {
 		Name   *string            `json:"name"`
 		Values app.Values         `json:"values"`
 		Stops  map[int]app.Values `json:"stops"`
 	}
 	if err := read(r, &in); err != nil {
+		return nil, nil, err
+	}
+	if err := a.App.Rules.Allows(append(slices.Collect(maps.Values(in.Stops)), in.Values)...); err != nil {
 		return nil, nil, err
 	}
 	c := app.BoardChange{Name: r.PathValue("name"), Values: in.Values, Stops: in.Stops}
@@ -251,6 +259,9 @@ func addBoard(a *api, r *http.Request) (change, []string, error) {
 	}
 	if in.OnClock != nil && !*in.OnClock {
 		values["clock.show"] = false
+	}
+	if err := a.App.Rules.Allows(values); err != nil {
+		return nil, nil, err
 	}
 	b := app.NewBoard{Name: in.Name, Values: values}
 	if _, ok := a.File.Blocks()[in.System]; ok {

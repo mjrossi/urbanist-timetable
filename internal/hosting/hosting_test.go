@@ -150,7 +150,7 @@ func limited() *app.App {
 	return &app.App{
 		Dir: &directory.Directory{}, Now: time.Now, Pool: &source.Pool{},
 		Env:   func(string) (string, bool) { return "", false },
-		Rules: app.Rules{Only: []string{"bart", "mbta", "cta"}, NoSections: true},
+		Rules: app.Rules{Only: []string{"bart", "mbta", "cta"}, NoSections: true, NoClock: true},
 	}
 }
 
@@ -497,6 +497,7 @@ func TestNewRefusesAnOpenApp(t *testing.T) {
 		"environment":   func(c *Config) { c.App.Env = nil },
 		"every system":  func(c *Config) { c.App.Rules.Only = nil },
 		"sections":      func(c *Config) { c.App.Rules.NoSections = false },
+		"clock":         func(c *Config) { c.App.Rules.NoClock = false },
 		"no address":    func(c *Config) { c.PublicURL = "" },
 		"plain address": func(c *Config) { c.PublicURL = "http://timetable.example.org" },
 	} {
