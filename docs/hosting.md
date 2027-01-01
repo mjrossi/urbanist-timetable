@@ -34,7 +34,7 @@ For a site of your own, change `app` and `TIMETABLE_PUBLIC_URL` in `fly.toml`.
 
 ## Setting it up
 
-`mise install` installs `fly`. Run these in a clone of this repository.
+`mise install` installs `fly` and `just`. Run these in a clone of this repository.
 
 1. Create the app and its volume:
 
@@ -97,7 +97,7 @@ For a site of your own, change `app` and `TIMETABLE_PUBLIC_URL` in `fly.toml`.
 7. Have the site watched. Fly.io does not tell you when it is down. Any uptime monitor will
    do: let it ask for `https://timetable.mjrossi.com/healthz` every few minutes, and write
    to you unless the answer is status 200. That address also checks the database. It does
-   not check the agencies, whose problems are in `fly logs`.
+   not check the agencies, whose problems are in the log (`just site-logs`).
 
    A request also starts the machine again if it has stopped after crashes, so the monitor
    does that too.
@@ -111,23 +111,30 @@ Run these on your computer. Each acts on the site while it runs.
 
 | To | Command |
 |---|---|
-| Invite someone | `fly ssh console -C "urbanist-timetable host invite Sam"` |
-| Give someone another link | `fly ssh console -C "urbanist-timetable host invite Sam --again"` |
-| See who there is | `fly ssh console -C "urbanist-timetable host accounts"` |
-| Sign out all of someone's devices | `fly ssh console -C "urbanist-timetable host sign-out Sam"` |
-| Delete an account and its boards | `fly ssh console -C "urbanist-timetable host delete Sam --yes"` |
+| Invite someone | `just site-invite Sam` |
+| Give someone another link | `just site-invite Sam --again` |
+| See who there is | `just site-accounts` |
+| Sign out all of someone's devices | `just site-sign-out Sam` |
+| Delete an account and its boards | `just site-delete Sam`, which asks first |
+
+Each runs a `host` command on the site's machine. Without `just`, run it yourself, such as
+`fly ssh console -C "urbanist-timetable host invite Sam"`. The others are `host accounts`,
+`host sign-out Sam` and `host delete Sam --yes`.
 
 An invitation works once, for 7 days, and signs in whoever opens it. Send it to that person
 alone. It signs in only the browser that opens it, so they should open it in the one they
 normally use, not inside another app. With a signed-in device, they add others themselves,
-under Settings, "Your account".
+under Settings, "Your account", with a link that works once, for 15 minutes.
 A device stays signed in until it has not been used for 180 days.
+
+An account can have 20 boards. [SECURITY.md](../SECURITY.md#the-hosted-site) has the other
+limits, and what the site stores.
 
 For someone who lost every device, sign out first, and then make the new link:
 
 ```bash
-fly ssh console -C "urbanist-timetable host sign-out Sam"
-fly ssh console -C "urbanist-timetable host invite Sam --again"
+just site-sign-out Sam
+just site-invite Sam --again
 ```
 
 The other way round, signing out cancels the new link.
@@ -154,7 +161,7 @@ night, and opens an issue if that fails. To set it up:
    bucket:
 
    ```bash
-   gh workflow run backup.yml
+   just site-backup    # or: gh workflow run backup.yml
    gh run watch
    ```
 
@@ -174,8 +181,8 @@ Everything since the backup is lost, and what was ended since then is back:
 - **Invitations that were used,** until the 7 days from when they were made are over.
   Whoever has the message can sign in with it.
 
-If the site still answers, first write down who has an account, with `host accounts` as
-[above](#people). Who is missing there, and is back later, was deleted.
+If the site still answers, first write down who has an account, from `just site-accounts`.
+Who is missing there, and is back later, was deleted.
 
 These commands need a machine that runs. If the site does not start, do
 [this](#the-site-does-not-start) first. Download the file from the bucket, and run, with its
@@ -309,7 +316,7 @@ you invite others.
 |---|---|---|
 | `--public-url` | `TIMETABLE_PUBLIC_URL` | Needed. The site's only address, with `https://` |
 | `--system` | `TIMETABLE_SYSTEMS` | Needed. The verified systems to offer, with commas between them |
-| `--database` | `TIMETABLE_DATABASE` | The file with the accounts. In a container, keep it on a volume |
+| `--database` | `TIMETABLE_DATABASE` | The file with the accounts, `accounts.db` in `~/.config/urbanist-timetable` unless set. In a container, keep it on a volume |
 | `--listen` | `TIMETABLE_LISTEN` | Where to answer, `127.0.0.1:8080` unless set |
 | `--client-address` | `TIMETABLE_CLIENT_ADDRESS` | The header in which your proxy gives a visitor's address, for the limit on sign-ins. Only one that visitors cannot set themselves |
 
