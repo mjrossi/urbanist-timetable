@@ -168,8 +168,9 @@ Rules, from [CLAUDE.md](../CLAUDE.md):
   early there, so a poll due exactly then loads even if its tick is early. Once a `gtfsrt`
   schedule exists, its daily refresh runs in a background goroutine
   detached from the poll's context, and callers keep using the previous
-  schedule. Concurrent token fetches are harmless, so they are not
-  deduplicated.
+  schedule. A schedule downloaded before it starts waits on disk while the
+  one in force is used. Concurrent token fetches are harmless, so they are
+  not deduplicated.
 - `transitland` caches departures, not just reference data, because every
   request counts against a monthly quota. It fetches one `refresh_interval`
   beyond the window and windows the cached result at each poll's
