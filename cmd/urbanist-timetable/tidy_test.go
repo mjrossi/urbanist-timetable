@@ -14,13 +14,12 @@ import (
 	"github.com/mjrossi/urbanist-timetable/internal/configedit"
 )
 
-const secretConfig = `timezone = "UTC"
+const secretConfig = `[providers.town]
+type = "gtfsrt"
+realtime_urls = ["https://u:hunter2@h.example/x?api_key=hunter2"]
 [clock]
 url = "http://clock.local"
 password = "hunter2"
-[providers.town]
-type = "gtfsrt"
-realtime_urls = ["https://u:hunter2@h.example/x?api_key=hunter2"]
 `
 
 // runTidy runs `config tidy` on a file holding src.
@@ -59,10 +58,10 @@ func TestConfigTidySaves(t *testing.T) {
 			t.Errorf("%s: mode %v, err %v", p, fi.Mode(), err)
 		}
 	}
-	if strings.Contains(out, "hunter2") || !strings.Contains(out, `- timezone = "UTC"`) || !strings.Contains(out, `+ timezone = "UTC"`) {
+	if strings.Contains(out, "hunter2") || !strings.Contains(out, "- [providers.town]\n") || !strings.Contains(out, "+ [providers.town]\n") {
 		t.Errorf("output does not show the change, or shows a secret:\n%s", out)
 	}
-	if !strings.Contains(out, "v0.11 and earlier cannot read") || !strings.HasSuffix(out, "Saved "+path+"; the old file is "+path+".bak.\n") {
+	if !strings.HasSuffix(out, "Saved "+path+"; the old file is "+path+".bak.\n") {
 		t.Errorf("output %q", out)
 	}
 
@@ -78,12 +77,9 @@ func TestConfigTidyStdout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	path, out, errOut, err := runTidy(t, secretConfig, "--stdout")
+	path, out, _, err := runTidy(t, secretConfig, "--stdout")
 	if diff := cmp.Diff(want, out); err != nil || diff != "" {
 		t.Errorf("err %v (-want +got):\n%s", err, diff)
-	}
-	if !strings.Contains(errOut, "v0.11 and earlier cannot read") {
-		t.Errorf("stderr %q", errOut)
 	}
 	if readFile(t, path) != secretConfig {
 		t.Error("--stdout changed the file")

@@ -11,11 +11,11 @@ system = "tfl"
 [[boards]]
 name = "metro"
 [[boards.stops]]
-provider = "metro"
+system = "metro"
 stop = "BC"
 
 [[boards]]
 name = "london"
 [[boards.stops]]
-provider = "london"
+system = "london"
 stop = "940GZZLUOXC"

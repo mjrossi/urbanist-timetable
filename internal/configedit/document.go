@@ -327,8 +327,8 @@ type edit struct {
 
 // rewriteKeys returns src with the edits that change asks for. change is
 // called with the full, folded key of every setting, those in inline tables and
-// lists included; name spans the last part of its key as written.
-func rewriteKeys(src string, change func(key []string, name, value edit, text string) []edit) (string, error) {
+// lists included.
+func rewriteKeys(src string, change func(key []string, value edit, text string) []edit) (string, error) {
 	p := unstable.Parser{}
 	p.Reset([]byte(src))
 	var edits []edit
@@ -341,14 +341,10 @@ func rewriteKeys(src string, change func(key []string, name, value edit, text st
 			return
 		}
 		key, _ := keyOf(src, n)
-		var name, value edit
-		for it := n.Key(); it.Next(); {
-			name.start = int(it.Node().Raw.Offset)
-			name.stop = name.start + int(it.Node().Raw.Length)
-		}
+		var value edit
 		value.start, value.stop = valueSpan(src, n)
 		full := slices.Concat(prefix, key)
-		edits = append(edits, change(foldKey(full), name, value, string(n.Value().Data))...)
+		edits = append(edits, change(foldKey(full), value, string(n.Value().Data))...)
 		visit(full, n.Value())
 	}
 	var table []string

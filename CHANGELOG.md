@@ -7,6 +7,13 @@ version may break configuration.
 
 ## [Unreleased]
 
+## [0.13.0] - 2027-01-01
+
+### Breaking
+
+- The configuration format of v0.11 and earlier is no longer read, and `config tidy`
+  no longer converts it.
+
 ### Added
 
 - `serve` shows your boards in a web browser and finds agencies and stops, on a
@@ -687,7 +694,8 @@ First release: live departures on an AWTRIX NG clock (Ulanzi TC002).
   Metropolitana, Lisbon Metro, NYC Subway and SF BART.
 - Commands: `run`, `preview`, `config validate`, `systems`, `stops search`.
 
-[Unreleased]: https://github.com/mjrossi/urbanist-timetable/compare/v0.12.0...HEAD
+[Unreleased]: https://github.com/mjrossi/urbanist-timetable/compare/v0.13.0...HEAD
+[0.13.0]: https://github.com/mjrossi/urbanist-timetable/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/mjrossi/urbanist-timetable/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/mjrossi/urbanist-timetable/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/mjrossi/urbanist-timetable/compare/v0.9.0...v0.10.0

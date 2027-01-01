@@ -80,12 +80,12 @@ directory IDs.
 | `internal/httpapi` | the API that `serve` answers, its caches (`memo`, `pool`), the changes it saves (`Server.write`), and who may use it (`Secure`) | `transit`, `catalog`, `app`, `atomicfile`, `config`, `configedit`, `directory`, `fetch`, `termout` (`Clean`, `NextText`) |
 | `internal/reload` | noticing that a file changed, once two reads agree, or at once after a save (`Watcher`) | none |
 | `internal/web` | the embedded pages, which use the API. There is no template: each page holds a copy of the masthead, nav and footer, and a test keeps them equal | none |
-| `internal/configedit` | changing the configuration file as text, so comments stay: adding or removing a board (`Append`, `RemoveBoard`), changing settings (`Set`), converting and ordering the file (`Tidy`), comparing what two files mean (`SameMeaning`), and hiding secrets in one for showing (`Mask`) | `transit`, `catalog`, `atomicfile`, `config`, `directory`, `fold`, `render`, `termout`, `tomlout` |
+| `internal/configedit` | changing the configuration file as text, so comments stay: adding or removing a board (`Append`, `RemoveBoard`), changing settings (`Set`), ordering the file (`Tidy`), comparing what two files mean (`SameMeaning`), and hiding secrets in one for showing (`Mask`) | `transit`, `catalog`, `atomicfile`, `config`, `directory`, `fold`, `render`, `termout`, `tomlout` |
 | `internal/fetch` | one fetch of each board for the terminal, with fallbacks and warnings, and checking the stops of a new board (`CheckStops`) | `scheduler` (`Source`), `termout`, `transit` |
 | `internal/atomicfile` | replacing a file in one step | none |
 | `internal/linediff` | the lines that differ between two texts | none |
 | `internal/clockout` | the clock `Output`: snapshot → TC002 app → push or expire; cleanup of removed boards | `atomicfile`, `scheduler`, `render`, `awtrix` |
-| `internal/config` | TOML decoding, `${NAME}` expansion, validation, the file as written (`File`), with one block expanded (`File.Provider`), expanding a block from elsewhere (`ExpandSettings`), finding the provider each stop's `system` means (`systems.go`), the format before v0.12 (`legacy.go`), what each setting does and its default (`settings.go`), monthly request estimates | `transit`, `catalog`, `render`, `awtrix`, `tomlout` |
+| `internal/config` | TOML decoding, `${NAME}` expansion, validation, the file as written (`File`), with one block expanded (`File.Provider`), expanding a block from elsewhere (`ExpandSettings`), finding the provider each stop's `system` means (`systems.go`), what each setting does and its default (`settings.go`), monthly request estimates | `transit`, `catalog`, `render`, `awtrix`, `tomlout` |
 | `cmd/urbanist-timetable` | CLI commands: flags, questions, and showing results | everything |
 
 Rules, from [CLAUDE.md](../CLAUDE.md):

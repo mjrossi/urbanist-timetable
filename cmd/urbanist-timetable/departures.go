@@ -201,7 +201,7 @@ func boardsQuery(c *cli.Command, args []string) (query, error) {
 	if len(args) == 1 {
 		names = args
 	}
-	file, err := readConfig(c, warnOn(c))
+	file, err := readConfig(c)
 	var noConfig *noConfigError
 	switch {
 	case errors.As(err, &noConfig):

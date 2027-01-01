@@ -14,7 +14,6 @@ import (
 
 	"github.com/mjrossi/urbanist-timetable/internal/app"
 	"github.com/mjrossi/urbanist-timetable/internal/config"
-	"github.com/mjrossi/urbanist-timetable/internal/configedit"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit"
 )
 
@@ -241,7 +240,6 @@ func TestConfigEditErrors(t *testing.T) {
 		"without a terminal": {src: harvardBoard, args: []string{"harvard"}, want: "needs a terminal", hint: "--help"},
 		"two boards":         {src: harvardBoard, args: []string{"harvard", "b"}, want: "takes one board", hint: "--help"},
 		"unknown":            {src: harvardBoard, args: []string{"harverd"}, want: `did you mean "harvard"?`, hint: "--help"},
-		"the old format":     {src: "timezone = \"UTC\"\n" + harvardBoard, want: configedit.ErrOldFormat.Error(), hint: "config tidy"},
 		"a mistake":          {src: harvardBoard + "per_row = -1\n", want: "per_row must not be negative"},
 	} {
 		t.Run(name, func(t *testing.T) {

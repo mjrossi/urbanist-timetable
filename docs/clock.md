@@ -24,11 +24,11 @@ on a machine that stays on, such as a NAS. Images for `linux/amd64` and
 
 | Tag | Contents |
 |---|---|
-| `latest`, `0.12`, `0.12.0` | Releases |
+| `latest`, `0.13`, `0.13.0` | Releases |
 | `main` | The latest commit on `main`, for fixes not yet released |
 
 Before 1.0, a minor version may change the configuration, so pin a minor
-tag such as `0.12` in place of `latest` in the commands below, and read
+tag such as `0.13` in place of `latest` in the commands below, and read
 the [changelog](../CHANGELOG.md) before changing it.
 
 ### 1. Create the config
@@ -169,8 +169,7 @@ shows the boards that do not need it, and the schedule where that needs no key.
 ### Adding the web app
 
 `serve` does what `clock run` does, and shows [the web app](./web.md) too. Your
-`config.toml` works as it is; one from v0.11 or earlier needs
-[converting](#updating-from-v011-or-earlier) before it can be changed in the browser.
+`config.toml` works as it is.
 
 1. Stop the old container, or both push to the clock: `docker compose down`, or
    `docker rm -f urbanist-timetable`. The boards leave the clock within a few minutes,
@@ -183,50 +182,6 @@ shows the boards that do not need it, and the schedule where that needs no key.
 
 The old data volume is not needed: schedules are downloaded again. To go back, stop
 this container and start the old one, whose file has not changed.
-
-### Updating from v0.11 or earlier
-
-The configuration format changed after v0.11. This version still reads the
-old one, with a warning in the logs; the next will not.
-
-1. Keep a copy of the file, which v0.11 needs if you go back:
-
-   ```bash
-   cp -p config.toml config.toml.v0.11
-   ```
-
-2. Replace the container with one from the new image. If you pinned a version,
-   change it first, in the alias from [step 1](#1-create-the-config) too. With
-   Compose:
-
-   ```bash
-   docker compose pull && docker compose up -d
-   ```
-
-   With `docker run`, restarting is not enough, because a container keeps its
-   image:
-
-   ```bash
-   docker pull ghcr.io/mjrossi/urbanist-timetable:latest
-   docker rm -f urbanist-timetable    # then `docker run` again, as in step 6
-   ```
-
-3. Convert the file, with the alias. `urbanist-timetable --version` must say
-   0.12 or later. `cat` keeps the file's owner and permissions:
-
-   ```bash
-   (umask 077; urbanist-timetable config tidy --stdout > config.new) && cat config.new > config.toml && rm config.new
-   ```
-
-4. Restart the container, with `docker compose restart` or
-   `docker restart urbanist-timetable`.
-
-To go back, put `config.toml.v0.11` in place of `config.toml` before you change
-the image. v0.11 cannot read the new format, and its error prints the lines
-around each setting it does not know, which can include a password.
-
-`config tidy` does not convert boards that are written as one inline list: write
-them as `[[boards]]` first.
 
 ## Layouts
 

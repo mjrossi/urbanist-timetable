@@ -276,8 +276,8 @@ func TestIgnoredSetting(t *testing.T) {
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
 			f, err := config.Decode([]byte(tt.src))
-			if err != nil || f.Old() {
-				t.Fatalf("err %v, old %v", err, f.Old())
+			if err != nil {
+				t.Fatal(err)
 			}
 			if diff := cmp.Diff(tt.want, f.Ignored()); diff != "" {
 				t.Errorf("(-want +got):\n%s", diff)

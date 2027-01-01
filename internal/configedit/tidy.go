@@ -22,7 +22,7 @@ const (
 // ErrLostComment reports a comment that Tidy would have dropped.
 var ErrLostComment = errors.New("a comment would be lost")
 
-// Tidy returns the file src in the current format and in order: settings for
+// Tidy returns the file src in order and in its short form: settings for
 // the whole file, the clock, provider sections, and boards. A section that
 // says nothing beyond a verified system's usual settings is left out, and its
 // boards name the system; a setting that no longer does anything is left out
@@ -64,9 +64,6 @@ func checkTidy(old *config.File, src, out string) error {
 	tidied, err := config.Decode([]byte(out))
 	if err != nil {
 		return fmt.Errorf("the tidied file would be invalid: %w", err)
-	}
-	if tidied.Old() {
-		return errors.New("the file has boards in one inline list: write them as [[boards]] first")
 	}
 	if err := SameMeaning(old, tidied); err != nil {
 		return fmt.Errorf("the tidied file would mean something else: %w", err)
@@ -147,24 +144,16 @@ func unneeded(file *config.File, sections []section) (map[string]string, error) 
 	return drop, nil
 }
 
-// nameSystems renames the old format's provider keys to system, and has the
-// stops that read a dropped section name its system.
+// nameSystems has the stops that read a dropped section name its system.
 func nameSystems(src string, drop map[string]string) (string, error) {
-	return rewriteKeys(src, func(key []string, name, value edit, text string) []edit {
-		if key[0] != "boards" || !slices.Contains([]string{"system", "provider"}, key[len(key)-1]) {
+	return rewriteKeys(src, func(key []string, value edit, text string) []edit {
+		id, ok := drop[text]
+		// Under clock, it is a label for a destination called "system".
+		if !ok || key[0] != "boards" || key[len(key)-1] != "system" || slices.Contains(key, "clock") {
 			return nil
 		}
-		// Not a label for a destination called "system".
-		if slices.Contains(key, "clock") {
-			return nil
-		}
-		name.text = "system"
-		edits := []edit{name}
-		if id, ok := drop[text]; ok {
-			value.text = tomlout.String(id)
-			edits = append(edits, value)
-		}
-		return edits
+		value.text = tomlout.String(id)
+		return []edit{value}
 	})
 }
 
@@ -194,17 +183,6 @@ func arrange(file *config.File, sections []section, drop map[string]string) ([]s
 	}
 
 	root.forget(file.Ignored()...)
-	moved := root.take(isOneOf("timezone", "quiet_hours"))
-	if len(moved) > 0 {
-		var written []item
-		for _, it := range root.take(func(it item) bool { return it.isSetting() && it.kv.key[0] == "clock" }) {
-			written = append(written, it.unpack()...)
-		}
-		if len(clock) == 0 {
-			clock = []section{{key: []string{"clock"}, header: "[clock]"}}
-		}
-		clock[0].add(append(written, moved...)...)
-	}
 	root.items = append(root.items, dropped...)
 
 	out := append([]section{root}, clock...)
@@ -291,10 +269,9 @@ func shortClock(sections []section) []section {
 	written := slices.IndexFunc(rest, func(s section) bool { return isKey(s, "boards", "clock") })
 	below := slices.ContainsFunc(rest, func(s section) bool { return len(s.key) > 2 && s.key[1] == "clock" })
 	isClock := func(it item) bool { return it.isSetting() && it.kv.key[0] == "clock" }
-	isMisplaced := isOneOf("poll_interval", "active_hours", "timezone", "max_stale")
 
 	// A clock that is already on one short line keeps it, with its comment.
-	if written < 0 && !below && !slices.ContainsFunc(head.items, isMisplaced) {
+	if written < 0 && !below {
 		i := slices.IndexFunc(head.items, isClock)
 		if i < 0 {
 			return sections
@@ -305,7 +282,7 @@ func shortClock(sections []section) []section {
 		}
 	}
 
-	settings := head.take(isMisplaced)
+	var settings []item
 	for _, it := range head.take(isClock) {
 		settings = append(settings, it.unpack()...)
 	}

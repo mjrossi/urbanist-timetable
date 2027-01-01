@@ -198,9 +198,6 @@ func TestConfigShowErrors(t *testing.T) {
 	if err != nil || !strings.HasPrefix(out, "No boards yet: add one with `urbanist-timetable config add`.\n\nFor the whole file:\n") {
 		t.Errorf("empty file: %q, %v", out, err)
 	}
-	if _, stderr, err := runCLIOut(t, oldConfig, "config", "show"); err != nil || !strings.Contains(stderr, oldFormatNote) {
-		t.Errorf("old file: stderr %q, %v", stderr, err)
-	}
 }
 
 func TestConfigValidateNamesIgnoredSettings(t *testing.T) {

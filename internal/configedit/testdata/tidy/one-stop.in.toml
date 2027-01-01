@@ -9,11 +9,11 @@ window = "60m"
 layout = "rows"
 
 [[boards.stops]]
-provider = "bart"
+system = "bart"
 stop = "EMBR"  # Embarcadero
 lines = ["Red-S"]
 min_lead = "4m"
 
 [boards.stops.fallback]
-provider = "bart"
+system = "bart"
 stop = "MONT"

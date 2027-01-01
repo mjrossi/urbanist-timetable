@@ -283,7 +283,6 @@ func TestChangesThatCannotBeSaved(t *testing.T) {
 	}{
 		"a mistake":         {changeSrc + "[[boards]\n", "has a mistake"},
 		"a wrong value":     {strings.Replace(changeSrc, `"home"`, `"literal secret"`, 1), "has a mistake"},
-		"the old format":    {"[[boards]]\nname = \"a\"\n[[boards.stops]]\nprovider = \"demo\"\nstop = \"1\"\n", "config tidy"},
 		"boards on a line":  {"boards = [{ name = \"home\", system = \"bart\", stop = \"1\" }]\n", "[[boards]]"},
 		"beside a mistake ": {"clock = 3\n" + changeSrc, "has a mistake"},
 	} {

@@ -27,7 +27,7 @@ func showCommand() *cli.Command {
 			if c.Args().Len() > 1 {
 				return newUsageError(c, "show takes one board")
 			}
-			file, err := readConfig(c, warnOn(c))
+			file, err := readConfig(c)
 			if err != nil {
 				return err
 			}

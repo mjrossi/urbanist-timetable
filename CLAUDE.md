@@ -76,8 +76,7 @@ Part of the Urbanist family with *The Urbanist Lexicon* (mjrossi.com) and
 - `internal/web/` — the pages, as plain files in `static/`. The masthead, nav and
   footer are copied in each page: change all three. No build step, no
   inline script or style, and feed text only as text (`el` in `parts.js`).
-- `internal/config/` — TOML loading and validation. `legacy.go` reads the
-  format before v0.12.
+- `internal/config/` — TOML loading and validation.
 - `internal/render/` — departure rows to TC002 layouts.
 - `internal/termout/` — departures and stop lists to terminal text and
   JSON.

@@ -273,7 +273,13 @@ func follow(t *testing.T) (save func(string), until func(what string, ok func() 
 	t.Cleanup(func() { reloadEvery = before })
 	save = func(src string) {
 		t.Helper()
-		if err := os.WriteFile(os.Getenv("TIMETABLE_CONFIG"), []byte(src), 0o600); err != nil {
+		// In one step: with so little time between reads, a file that is still
+		// empty can be read twice and taken for a change.
+		path := os.Getenv("TIMETABLE_CONFIG")
+		if err := os.WriteFile(path+".new", []byte(src), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(path+".new", path); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -406,7 +412,8 @@ func TestServeDownloadsAScheduleOnce(t *testing.T) {
 		<-r.Context().Done()
 		aborted.Add(1)
 	}))
-	defer agency.Close()
+	// After serve has stopped, since Close waits for the download.
+	t.Cleanup(agency.Close)
 	src := func(address, more string) string {
 		return "[clock]\nurl = \"" + clock + "\"\n[providers.town]\nstatic_url = \"" + address + "\"\n[[boards]]\nname = \"town\"\nsystem = \"town\"\nstop = \"1\"\n" + more
 	}

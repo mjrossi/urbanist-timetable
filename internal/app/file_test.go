@@ -33,10 +33,6 @@ func TestReadForChange(t *testing.T) {
 	if _, err := a.ReadForChange(); err == nil || !strings.HasPrefix(err.Error(), "fix "+path+" first: ") {
 		t.Errorf("a value that is not valid: %v", err)
 	}
-	write(t, path, "[[boards]]\nname = \"a\"\n[[boards.stops]]\nprovider = \"demo\"\nstop = \"1\"\n")
-	if _, err := a.ReadForChange(); !errors.Is(err, configedit.ErrOldFormat) {
-		t.Errorf("the old format: %v", err)
-	}
 	link := filepath.Join(t.TempDir(), "link.toml")
 	if err := os.Symlink(link+".none", link); err != nil {
 		t.Fatal(err)

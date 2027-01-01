@@ -1,7 +1,6 @@
 package configedit_test
 
 import (
-	"errors"
 	"strings"
 	"testing"
 
@@ -123,8 +122,5 @@ func TestRemoveBoardErrors(t *testing.T) {
 				t.Errorf("err = %v, want %q", err, tt.want)
 			}
 		})
-	}
-	if _, _, err := configedit.RemoveBoard("timezone = \"UTC\"\n"+b, "a", false); !errors.Is(err, configedit.ErrOldFormat) {
-		t.Errorf("old format: err = %v", err)
 	}
 }

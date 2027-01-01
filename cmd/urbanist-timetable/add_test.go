@@ -597,20 +597,6 @@ func TestConfigAddNamesAVerifiedSystemsKey(t *testing.T) {
 	}
 }
 
-func TestConfigAddRefusesTheOldFormat(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "config.toml")
-	if err := os.WriteFile(path, []byte(oldConfig), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	_, err := runAdd(t, path, "--system", "bart", "--stop", "MONT")
-	if !errors.Is(err, configedit.ErrOldFormat) || !strings.Contains(hint(err), "config tidy") {
-		t.Errorf("err = %v, hint %q", err, hint(err))
-	}
-	if readFile(t, path) != oldConfig {
-		t.Error("the file changed")
-	}
-}
-
 func TestConfigAddChecksWithTheBlocksOwnKey(t *testing.T) {
 	t.Setenv("METRO_LISBOA_CLIENT_ID", "")
 	t.Setenv("METRO_LISBOA_CLIENT_SECRET", "")

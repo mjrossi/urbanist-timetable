@@ -37,9 +37,6 @@ func Set(src string, changes ...Change) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if old.Old() {
-		return "", ErrOldFormat
-	}
 	out := src
 	for _, c := range changes {
 		if rank(strings.Split(c.Key, "."), c.Board < 0) < 0 {
