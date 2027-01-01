@@ -7,6 +7,11 @@ version may break configuration.
 
 ## [Unreleased]
 
+### Changed
+
+- Saving a stop in the browser asks for the layout on the clock only while "Show on the
+  clock" is checked.
+
 ## [0.13.0] - 2027-01-01
 
 ### Breaking
