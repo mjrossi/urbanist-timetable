@@ -2,7 +2,8 @@ name: publish
 
 # Version tags publish 1.2.3, 1.2, 1 and latest, and a GitHub release with
 # binaries; pushes to main publish main and sha-<short>, so a fix can be
-# pulled before it is released.
+# pulled before it is released. The hosted site gets version tags, and main only
+# when this workflow is started by hand.
 on:
   push:
     branches: [main]
@@ -94,15 +95,22 @@ jobs:
   # The hosted site. Without the variable FLY_APP there is none.
   deploy:
     needs: image
-    if: github.ref == 'refs/heads/main' && vars.FLY_APP != ''
+    if: vars.FLY_APP != '' && (github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
     runs-on: ubuntu-latest
+    concurrency: deploy
     # Pinned, since this job has a key to the site.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c # v4.3.0
         with:
           install_args: aqua:superfly/flyctl
-      - run: flyctl deploy --app "$FLY_APP" --image "$IMAGE:sha-${GITHUB_SHA::7}" --ha=false
+      - run: |
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            tag="${GITHUB_REF_NAME#v}"
+          else
+            tag="sha-${GITHUB_SHA::7}"
+          fi
+          flyctl deploy --app "$FLY_APP" --image "$IMAGE:$tag" --ha=false
         env:
           FLY_APP: ${{ vars.FLY_APP }}
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
