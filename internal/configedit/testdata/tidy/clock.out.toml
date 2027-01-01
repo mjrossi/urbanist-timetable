@@ -19,7 +19,7 @@ stop = "MONT"
 [boards.clock]
 poll_interval = "45s"
 active_hours = "06:30-23:30"
-max_stale = "5m"
+keep_old_for = "5m"
 timezone = "Europe/Madrid"
 layout = "grid"
 

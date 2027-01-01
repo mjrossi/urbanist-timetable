@@ -207,7 +207,7 @@ Sta Apolónia
 
 About 13 characters of destination fit, so most names need no label. The
 board shows the first line and direction, in name order, that has
-departures, so pin it to one with the stop's `lines` and `headsigns` (or
+departures, so pin it to one with the stop's `lines` and `destinations` (or
 `directions`), and add a board per direction you want:
 
 ```toml
@@ -216,7 +216,7 @@ name = "baixa-azul"
 system = "metro-lisboa"
 stop = "BC"
 lines = ["Azul"]
-headsigns = ["Santa Apolónia"]
+destinations = ["Santa Apolónia"]
 ```
 
 A departure under a minute away shows as `Due`.
@@ -246,7 +246,7 @@ layout = "rows"
 
 Each cell is one line and its next departure, with no destination, so all
 of a line's destinations share a cell. Use it where every vehicle goes the
-same way, or pin the direction with the stop's `headsigns`. It also suits
+same way, or pin the direction with the stop's `destinations`. It also suits
 agencies that publish no destinations, such as Carris in Lisbon.
 
 ```toml
@@ -322,21 +322,21 @@ All optional, in `[boards.clock]`, or for a few, on one line of the board:
 | Setting | Default | Meaning |
 |---|---|---|
 | `show` | `true` | `false` keeps the board off the clock; `departures` and the web app still show it |
-| `layout` | `departure` | `departure`, `rows` or `grid` |
-| `max_rows` | `2` | Rows in the `rows` layout: 1 or 2 |
-| `group` | `destination` | What a row stands for: `destination`, `direction`, or `train` (`rows` only); see [Busy stops](#busy-stops) |
-| `overflow` | `scroll` | `scroll` or `clip` for names too wide for their space |
-| `poll_interval` | `60s` | How often to fetch and push; at least `15s` |
 | `active_hours` | all day | When the board is shown; see [When boards are shown](#when-boards-are-shown) |
 | `timezone` | the `[clock]` one | Time zone for `active_hours` and "Next 5:42" |
-| `max_stale` | `10m` | How long the last good data is reused while a provider fails |
-| `lifetime` | 3 × `poll_interval` | How long the clock keeps the app without a fresh push |
-| `duration` | the clock's setting | Time on screen per rotation, such as `"10s"` |
+| `layout` | `departure` | `departure`, `rows` or `grid` |
+| `group` | `destination` | What a row stands for: `destination`, `direction`, or `train` (`rows` only); see [Busy stops](#busy-stops) |
+| `max_rows` | `2` | Rows in the `rows` layout: 1 or 2 |
+| `labels` | none | Shorter display names for destinations |
+| `overflow` | `scroll` | `scroll` or `clip` for names too wide for their space |
+| `next_text` | `Next` | Comes before the next departure's time when nothing departs in the window, such as `"Próxima"` |
+| `empty_text` | `No departures` | Shown when nothing departs in the window or within a day |
 | `font` | `small` | Font for the whole board |
 | `name_font` | chosen per name | Font for destinations, `empty_text` and `next_text` |
-| `empty_text` | `No departures` | Shown when nothing departs in the window or within a day |
-| `next_text` | `Next` | Comes before the next departure's time when nothing departs in the window, such as `"Próxima"` |
-| `labels` | none | Shorter display names for destinations |
+| `show_for` | the clock's setting | Time on the display in each rotation, such as `"10s"` |
+| `poll_interval` | `60s` | How often to fetch and push; at least `15s` |
+| `keep_old_for` | `10m` | How long the last times are shown while a provider fails |
+| `remove_after` | 3 × `poll_interval` | When the clock drops the board without a fresh push |
 
 The design rules behind the layouts are in [rendering.md](./rendering.md).
 
@@ -358,10 +358,10 @@ zone. The same zone is used for the time in "Next 5:42".
 
 A hidden board is not polled, and the clock skips it. When quiet hours
 begin, each board is hidden within one `poll_interval`, retried if the clock
-does not answer, until the app's `lifetime` has passed. After that the
+does not answer, until the app's `remove_after` has passed. After that the
 service uses no network at all until they end. If it is started during quiet
 hours, it sends nothing, so boards still on the clock from an earlier run
-leave when their `lifetime` ends. `clock preview` and `stops` still work. The
+leave when their `remove_after` has passed. `clock preview` and `stops` still work. The
 display stays on and shows the clock's other apps.
 
 A hidden board returns to the same place if you have arranged the rotation in
@@ -369,7 +369,7 @@ the clock's web UI, which lists it as "no data" meanwhile. Boards you have
 not arranged return at the end of the rotation.
 
 Stopping the service works the same way: its boards leave the display when
-their `lifetime` ends, and the web UI lists them as "no data" until it runs
+their `remove_after` has passed, and the web UI lists them as "no data" until it runs
 again.
 
 ## A fallback for each stop
@@ -391,7 +391,7 @@ fallback = { system = "metro-schedule", stop = "BC", lines = ["Az"] }
 ```
 
 The fallback is fetched only while the stop's own source has no good data
-newer than `max_stale`, or none yet, as at a start during an outage; until
+newer than `keep_old_for`, or none yet, as at a start during an outage; until
 then the last good data is shown, dimmed.
 Its times show as scheduled, dimmer and without the live dot, unless the
 fallback has live data itself. The first good fetch from the stop's own
@@ -400,10 +400,10 @@ answer with no departures counts as data, so a suspended line or the end
 of service is not replaced by the fallback's timetable.
 
 Sources name lines and directions differently, so the fallback's
-`lines`, `headsigns` and `directions` are its own: set them with
-`stops` and `departures` against the fallback. `min_lead` and
+`lines`, `destinations` and `directions` are its own: set them with
+`stops` and `departures` against the fallback. `walk_time` and
 `keep_canceled` come from the stop. `departures <board>` falls back too
-and says so under the board; its `--lines`, `--headsigns` and
+and says so under the board; its `--lines`, `--destinations` and
 `--directions` replace the fallback's filters as well as the stop's.
 
 ## How it behaves
@@ -411,7 +411,7 @@ and says so under the board; its `--lines`, `--headsigns` and
 - Each push sets a lifetime (three poll intervals by default), so the app
   disappears from the clock if the service stops instead of showing stale
   times.
-- If a provider fails, the last good data is reused for up to `max_stale`
+- If a provider fails, the last good data is reused for up to `keep_old_for`
   (10 minutes by default) while the provider is retried with backoff.
   Minutes are recomputed on every push. After that, a stop with a
   [fallback](#a-fallback-for-each-stop) shows the fallback.

@@ -31,8 +31,8 @@ func TestExampleConfig(t *testing.T) {
 		t.Errorf("location = %s", cfg.Location())
 	}
 	b0 := cfg.Boards[0]
-	if b0.Clock.PollInterval.D() != 45*time.Second || b0.Clock.Lifetime.D() != 135*time.Second {
-		t.Errorf("poll %s lifetime %s, want 45s and 135s", b0.Clock.PollInterval.D(), b0.Clock.Lifetime.D())
+	if b0.Clock.PollInterval.D() != 45*time.Second || b0.Clock.RemoveAfter.D() != 135*time.Second {
+		t.Errorf("poll %s lifetime %s, want 45s and 135s", b0.Clock.PollInterval.D(), b0.Clock.RemoveAfter.D())
 	}
 	if got := b0.Clock.Labels["Santa Apolónia"]; got != "Sta Apolónia" {
 		t.Errorf("label = %q, want the example's [boards.clock.labels] entry", got)
@@ -70,7 +70,7 @@ func TestDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	b := cfg.Boards[0]
-	got := []time.Duration{b.Clock.PollInterval.D(), b.Window.D(), b.Clock.Lifetime.D(), b.Clock.MaxStale.D()}
+	got := []time.Duration{b.Clock.PollInterval.D(), b.Window.D(), b.Clock.RemoveAfter.D(), b.Clock.KeepOldFor.D()}
 	want := []time.Duration{config.DefaultPollInterval, config.DefaultWindow, 3 * config.DefaultPollInterval, config.DefaultMaxStale}
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("defaults mismatch (-want +got):\n%s", diff)
@@ -156,7 +156,7 @@ func TestInvalid(t *testing.T) {
 		"unknown key":                  {minimal + "color = 1\n", "color"},
 		"bad name":                     {strings.Replace(minimal, `name = "metro"`, `name = "my board"`, 1), "name"},
 		"fast poll":                    {withClock("poll_interval = \"5s\""), "clock.poll_interval"},
-		"short life":                   {withClock("lifetime = \"20s\""), "clock.lifetime"},
+		"short life":                   {withClock("remove_after = \"20s\""), "clock.remove_after"},
 		"no provider section":          {strings.Replace(minimal, "[providers.demo]", "", 1), `(metro): no verified system or [providers] section is called "demo"`},
 		"bad hours":                    {withClock("active_hours = \"6-23\""), "clock.active_hours: "},
 		"bad quiet hours":              {inClock("quiet_hours = \"23-6\"", minimal), "clock.quiet_hours: "},
@@ -166,7 +166,7 @@ func TestInvalid(t *testing.T) {
 		"unquoted quiet num":           {inClock("quiet_hours = 6.5", minimal), "clock.quiet_hours: "},
 		"unquoted quiet bool":          {inClock("quiet_hours = true", minimal), "clock.quiet_hours: "},
 		"window without a unit":        {minimal + "window = 60\n", "window: give a time with its unit"},
-		"min_lead without a unit":      {minimal + "min_lead = 4\n", "min_lead: give a time with its unit"},
+		"walk_time without a unit":     {minimal + "walk_time = 4\n", "walk_time: give a time with its unit"},
 		"bad zone":                     {inClock("timezone = \"Mars/Olympus\"", minimal), "clock.timezone"},
 		"bad layout":                   {withClock("layout = \"columns\""), "clock: layout"},
 		"bad overflow":                 {withClock("overflow = \"wrap\""), "overflow"},
@@ -340,7 +340,7 @@ func TestLabels(t *testing.T) {
 
 func TestStopFilter(t *testing.T) {
 	src := strings.Replace(minimal, "%s", "clock.local", 1) +
-		"lines = [\"azul\"]\nheadsigns = [\"Santa\"]\nmin_lead = \"4m\"\nkeep_canceled = true\n"
+		"lines = [\"azul\"]\ndestinations = [\"Santa\"]\nwalk_time = \"4m\"\nkeep_canceled = true\n"
 	cfg, err := config.Parse([]byte(src), noEnv)
 	if err != nil {
 		t.Fatal(err)
@@ -352,7 +352,7 @@ func TestStopFilter(t *testing.T) {
 }
 
 func TestStopFallback(t *testing.T) {
-	base := strings.Replace(minimal, "%s", "clock.local", 1) + "lines = [\"azul\"]\nmin_lead = \"2m\"\n"
+	base := strings.Replace(minimal, "%s", "clock.local", 1) + "lines = [\"azul\"]\nwalk_time = \"2m\"\n"
 	tests := map[string]struct {
 		fallback   string
 		want       *config.StopFallback
@@ -536,7 +536,7 @@ stop = "y"
 // Every setting of a stop must be refused beside listed stops, as it would
 // be ignored there.
 func TestStopSettingsBesideStops(t *testing.T) {
-	values := map[string]string{"min_lead": `"4m"`, "keep_canceled": "true", "stop": `"x"`, "fallback.stop": `"x"`, "fallback.system": `"demo"`, "fallback.min_lead": `"4m"`}
+	values := map[string]string{"walk_time": `"4m"`, "keep_canceled": "true", "stop": `"x"`, "fallback.stop": `"x"`, "fallback.system": `"demo"`, "fallback.walk_time": `"4m"`}
 	for _, s := range config.Settings() {
 		if s.Scope != config.ScopeStop || s.Key == "system" {
 			continue

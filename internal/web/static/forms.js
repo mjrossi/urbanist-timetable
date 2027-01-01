@@ -9,38 +9,39 @@ const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 // worded is a value in a sentence.
 export const worded = (v) => (typeof v === 'boolean' ? yesNo(v) : text(v).replaceAll('\n', ', '));
 
-// words are a setting's name and explanation here. Without a help of its own a
-// setting has the one that the command line shows. short is a narrow field, and
-// empty stands in one that has no value.
+// words are a setting's name here. Its explanation is the one that the command
+// line shows, unless help replaces it because the field works in another way.
+// short is a narrow field, and empty stands in one that has no value.
 const words = {
+  long_waits: { label: 'Waits of an hour or more', choices: { time: 'As a time, 17:42', minutes: 'In minutes, 95' }, help: '' },
+  'clock.url': { label: 'Address' },
+  'clock.quiet_hours': { label: 'Quiet hours' },
+  'clock.timezone': { label: 'Time zone' },
+
   name: { label: 'Name', help: 'Up to 32 letters, digits, - or _. Spaces become -.' },
   lines: { label: 'Lines', help: 'None picked means all of them.' },
-  min_lead: { label: 'Walk to the stop', help: 'Hides departures sooner than this, such as 5m.', short: true },
-  per_row: { label: 'Times in a row', help: 'How many departures to show for each line.', short: true },
-  headsigns: { label: 'Destinations', help: 'For one direction, pick where it goes. None picked means all of them, and a part of a name is enough.' },
+  destinations: { label: 'Destinations', help: 'For one direction, pick where it goes. None picked means all of them, and a part of a name is enough.' },
   directions: { label: 'Directions', help: 'Only these, as the agency names them, such as Westbound. One on each line.' },
+  walk_time: { label: 'Walk to the stop', short: true },
   keep_canceled: { label: 'Show canceled trips', help: 'Struck through.' },
   window: { label: 'How far ahead to look', help: 'Such as 90m or 2h.', short: true },
+  per_row: { label: 'Times in a row', help: 'How many departures to show for each line.', short: true },
+
   'clock.show': { label: 'Show on the clock', help: 'Otherwise only these pages and the terminal have it.' },
   'clock.active_hours': { label: 'Hours on the clock', help: 'Such as 06:30-23:30.', empty: 'All day' },
   'clock.layout': { label: 'Layout on the clock', help: '' },
   'clock.group': { label: 'One row for each', choices: { destination: 'Destination', direction: 'Direction', train: 'Train' }, help: 'Direction does not go with the Grid layout, and Train goes only with Rows.' },
-  'clock.max_rows': { label: 'Rows at most', help: 'In the rows layout.', short: true },
+  'clock.max_rows': { label: 'Rows at most', help: 'In the Rows layout, 1 or 2.', short: true },
   'clock.labels': { label: 'Shorter names', help: 'One on each line, as Long name = Short name.' },
   'clock.overflow': { label: 'Names that do not fit', choices: { scroll: 'Scroll', clip: 'Cut off' }, help: '' },
-  'clock.next_text': { label: 'Text before the next departure', help: 'When there is none in the time that the board looks ahead.' },
-  'clock.empty_text': { label: 'Text without departures', help: '' },
+  'clock.next_text': { label: 'Text before the next departure' },
+  'clock.empty_text': { label: 'Text without departures' },
   'clock.font': { label: 'Font of lines and minutes', help: 'As the clock names it.' },
-  'clock.name_font': { label: 'Font of destinations', help: 'As the clock names it. Empty picks one that draws the accents well.' },
-  'clock.duration': { label: 'Time on the display', help: 'In each rotation, such as 10s. Empty means the clock\u2019s own setting.', short: true },
-  'clock.poll_interval': { label: 'How often to fetch', help: 'At least 15s.', short: true },
-  'clock.max_stale': { label: 'How long to keep old times', help: 'While the agency does not answer.', short: true },
-  'clock.lifetime': { label: 'How long the clock waits for news', help: 'Then it drops the board. Empty means three times as long as between fetches.', short: true },
-  'clock.url': { label: 'Address', help: 'Such as 192.0.2.7. Empty means that there is no clock.' },
-  'clock.quiet_hours': { label: 'Quiet hours', help: 'When to hide every board and make no requests, such as 23:30-06:30.' },
-  'clock.timezone': { label: 'Time zone', help: 'Such as Europe/Lisbon. Empty means that of the server.' },
-  'board clock.timezone': { label: 'Time zone', help: 'For this board\u2019s hours. Empty means the one of the clock.' },
-  long_waits: { label: 'Waits of an hour or more', choices: { time: 'As a time, 17:42', minutes: 'In minutes, 95' }, help: '' },
+  'clock.name_font': { label: 'Font of destinations' },
+  'clock.show_for': { label: 'Time on the display', short: true },
+  'clock.poll_interval': { label: 'How often to fetch', short: true },
+  'clock.keep_old_for': { label: 'Keep old times for', short: true },
+  'clock.remove_after': { label: 'Remove without news after', short: true },
 };
 
 const wordsFor = (s) => words[`${s.scope} ${s.key}`] ?? words[s.key] ?? { label: s.key };
@@ -117,7 +118,7 @@ const tagged = {
   // The file can have a line's ID where the offer has its name.
   lines: { another: 'Another line', draw: badge, one: true, covers: (value, line) => alike(value, line.id ?? ''), split: (typed) => typed.split(',') },
   // A part of a destination is enough, and a destination can have a comma.
-  headsigns: { another: 'Another destination', draw: (d) => el('span', '', d.name), one: false, covers: (value, d) => d.name.toLowerCase().includes(value.toLowerCase()), split: (typed) => [typed] },
+  destinations: { another: 'Another destination', draw: (d) => el('span', '', d.name), one: false, covers: (value, d) => d.name.toLowerCase().includes(value.toLowerCase()), split: (typed) => [typed] },
 };
 
 // tagsField has a tag for each value that is set or, by offer, known to leave
@@ -276,14 +277,14 @@ export function guide(board, stops) {
     const group = value(board, 'clock.group');
     for (const { fields, rows } of stops) {
       if (!rows.length) continue;
-      const [lines, headsigns] = [field(fields, 'lines'), field(fields, 'headsigns')];
+      const [lines, destinations] = [field(fields, 'lines'), field(fields, 'destinations')];
       lines?.offer?.(rows.map((r) => r.line));
       const on = rows.filter((r) => among(lines?.get(), (v) => alike(v, r.line.name) || alike(v, r.line.id ?? '')));
       const names = (list) => [...new Set(list.map((r) => r.headsign).filter(Boolean))];
-      headsigns?.offer?.(names(rows).map((name) => ({ name })));
-      headsigns?.limit?.(names(on));
+      destinations?.offer?.(names(rows).map((name) => ({ name })));
+      destinations?.limit?.(names(on));
       for (const r of on) {
-        if (!among(headsigns?.get(), (v) => r.headsign.toLowerCase().includes(v.toLowerCase()))) continue;
+        if (!among(destinations?.get(), (v) => r.headsign.toLowerCase().includes(v.toLowerCase()))) continue;
         if (!among(value(fields, 'directions'), (v) => alike(v, r.direction ?? ''))) continue;
         const way = group === 'direction' && r.direction ? [r.direction] : [r.headsign, r.direction];
         all.add(JSON.stringify(shape === 'grid' ? [r.line.name] : [r.line.name, ...way]));

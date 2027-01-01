@@ -104,7 +104,7 @@ delays or cancellations.
 - Destinations are blank where the agency publishes none, as with Carris, and
   on some trips added in realtime, as with the MBTA's. Those rows are listed
   after the others, so the `departure` layout shows one only when no named
-  destination is left, and a `headsigns` filter drops them. The `grid` layout
+  destination is left, and a `destinations` filter drops them. The `grid` layout
   needs no destinations.
 
 ## Staying within the quota

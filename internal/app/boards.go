@@ -26,7 +26,7 @@ func SchedulerBoard(cfg *config.Config, b config.Board, provs map[string]transit
 		Name:         b.Name,
 		PollInterval: b.Clock.PollInterval.D(),
 		Window:       b.Window.D(),
-		MaxStale:     b.Clock.MaxStale.D(),
+		MaxStale:     b.Clock.KeepOldFor.D(),
 		PerRow:       b.PerRow,
 		Active:       b.Active,
 		Quiet:        cfg.Quiet,

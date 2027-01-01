@@ -278,7 +278,7 @@ You can also change `config.toml` by hand, or with `config add`, `config edit` o
 it at their next refresh.
 
 - **On the clock,** only the boards that changed start again. A board that you
-  removed or renamed leaves at once, or within its `lifetime` when the clock does
+  removed or renamed leaves at once, or within its `remove_after` when the clock does
   not answer. One that you pointed at another stop leaves until that stop's times
   have loaded. Changing the `[clock]` table restarts every board, and changing or
   removing its address takes them off the old clock.

@@ -1,44 +1,143 @@
 # urbanist-timetable configuration. Copy to config.toml and edit.
 #
-# ${NAME} in the [clock] and [providers.*] settings is replaced with the
-# environment variable NAME, so secrets can stay out of the file. A missing
-# variable is an error.
+# It has up to four parts: how waits are written, your boards, the clock, and
+# [providers] sections, which most files do not need. Everything that is commented out
+# is optional. `urbanist-timetable config show BOARD` explains every setting of a
+# board.
 
-# How `departures` writes waits of an hour or more: "time", the default, gives
-# the time of departure, such as 13:04, and "minutes" gives 75. The clock's
-# layouts always show waits in minutes.
+# How the web app and `departures` write waits of an hour or more: "time", the
+# default, gives the time of departure, such as 13:04, and "minutes" gives 75. The
+# clock always shows minutes.
 # long_waits = "minutes"
 
-# Needed only for the `clock` commands; `departures` shows boards without it.
+
+# --- Boards ---
+#
+# Each [[boards]] entry is a set of stops to show. The web app and
+# `urbanist-timetable departures` show every board. On the clock each board is an app,
+# and the clock rotates through them. With the default "departure" layout that is one
+# line and direction, like a platform sign:
+#
+#   Sta Apolónia
+#   ▌ 3  8  14
+#
+# so for the clock, give each board one direction with `lines` and `destinations`, and
+# add a board for each direction you want. Without them the clock keeps to the first
+# line and direction in name order that has departures.
+[[boards]]
+# Its name, and the app's name on the clock: 1-32 letters, digits, - or _.
+name = "azul"
+# A verified system, listed by `urbanist-timetable systems`, or the name of a
+# [providers] section. `urbanist-timetable stops <system> <words...>` finds stop IDs.
+system = "demo"
+stop = "baixa-chiado"
+
+# What to show from the stop. Without these, everything.
+lines = ["azul"]                   # IDs or short names
+destinations = ["Santa Apolónia"]  # part of a name is enough
+# directions = ["Westbound"]       # as the agency names them; see docs/providers.md
+# walk_time = "4m"                 # your walk to the stop: hides departures sooner than this
+# keep_canceled = true             # show canceled trips, struck through
+
+# How far ahead to look for departures, and how many times to show in a row.
+window = "60m"
+per_row = 3
+
+# How the board runs and looks on the clock. Every setting is optional.
+[boards.clock]
+# When it shows. `show = false` keeps the board off the clock, but not off the web app
+# and `departures`. Outside active_hours the clock skips the board, and nothing is
+# fetched for it.
+# show = false
+active_hours = "06:30-23:30"
+# timezone = "Europe/Madrid"  # for active_hours and "Next 5:42", if not the clock's
+
+# Its layout: "departure", or
+# layout = "rows"        # a line and direction in each row
+# layout = "grid"        # up to four lines, next time only, no destinations
+# group = "direction"    # a row for each direction instead of each destination, or
+#                        # "train", in the rows layout only: a row for each trip
+# max_rows = 1           # in the rows layout: 1 or 2
+
+# Its texts. `urbanist-timetable clock preview` marks names that do not fit: about 13
+# characters do.
+# overflow = "clip"      # cut them off instead of scrolling
+# next_text = "Next"     # before the time of the next departure, such as "Next 5:42"
+# empty_text = "No departures"
+# font = "small"
+# name_font = "small"    # by default, one that draws the name's accents well
+
+# Its timing.
+# show_for = "10s"       # time on the display in each rotation; default: the clock's setting
+poll_interval = "45s"    # how often to fetch departures: at least 15s, default 60s
+# keep_old_for = "10m"   # how long to show the last times while the source does not answer
+# remove_after = "135s"  # when the clock drops the board without news; default: 3 × poll_interval
+
+# Shorter names for destinations.
+[boards.clock.labels]
+"Santa Apolónia" = "Sta Apolónia"
+
+# A board of several stops lists them. Each can have its own filters, and its own
+# `system` if they differ.
+[[boards]]
+name = "verde"
+system = "demo"
+clock = { poll_interval = "45s", active_hours = "06:30-23:30" }
+
+[[boards.stops]]
+stop = "baixa-chiado"
+lines = ["verde"]
+
+[[boards.stops]]
+stop = "rossio"
+lines = ["verde"]
+
+# Live Carris Metropolitana buses, regional buses around Lisbon: no key and no section
+# needed. A busy stop may suit the rows layout.
+# [[boards]]
+# name = "bus"
+# system = "carris-metropolitana"
+# stop = "060001"
+# clock = { layout = "rows" }
+#
+# A stop can name a second source, such as the schedule, to show once its own has had
+# no data for keep_old_for; see docs/clock.md. Its filters are its own, but walk_time
+# and keep_canceled come from the stop.
+# fallback = { system = "metro-schedule", stop = "BC", lines = ["Az"] }
+
+
+# --- The clock ---
+#
+# Only for an AWTRIX NG clock, used by `clock run` and `serve`. Without one, leave
+# this part out.
 [clock]
-# Your AWTRIX NG clock: its IP address or awtrixng-<last 6 MAC hex>.local.
+# Its IP address, or awtrixng-<last 6 MAC hex>.local.
 url = "http://awtrixng-a1b2c3.local"
-# Only if the clock has authEnabled:
+# Only if the clock has authEnabled. ${NAME} here and in [providers.*] is replaced with
+# the environment variable NAME, so secrets can stay out of the file. A missing
+# variable is an error.
 # username = "admin"
 # password = "${AWTRIX_PASSWORD}"
-#
-# IANA time zone for quiet_hours, active_hours and the time in "Next 5:42" on
-# the clock. Empty uses the TZ environment variable. A board's own `timezone`
-# overrides it for that board, except for quiet_hours; "Local" there means the
-# TZ zone.
-timezone = "Europe/Lisbon"
-# Optional night mode: every board is hidden, whatever its active_hours say,
-# and the service makes no requests except to hide them. The display itself
-# stays on.
+# Night mode: hides every board, whatever its active_hours say, and fetches nothing
+# for the clock. The display itself stays on.
 # quiet_hours = "23:30-06:30"
+# IANA time zone for quiet_hours, active_hours and "Next 5:42". Without it, the TZ
+# environment variable's. A board's own `timezone` replaces it for that board, except
+# for quiet_hours; "Local" there means the TZ zone.
+timezone = "Europe/Lisbon"
 
-# Boards name the system their stops belong to. A verified system, listed by
-# `urbanist-timetable systems`, needs nothing here, so most files have no
-# [providers] sections: write one only to tell the tool something it does not
-# know. A verified system's key is read from the environment, such as
-# CTA_API_KEY for `cta`; `urbanist-timetable systems cta` names it and says
-# where to get one.
+
+# --- Providers ---
+#
+# A verified system needs nothing here. Its key is read from the environment, such as
+# CTA_API_KEY for `cta`; `urbanist-timetable systems cta` names the variable and says
+# where to get a key. Write a section only for something that is not known already.
 #
 # Any other agency with a GTFS schedule, GTFS-Realtime TripUpdates, or both:
-# `urbanist-timetable config add` finds its feeds and writes the section. By
-# hand, choose a name and give the addresses. Timetabled trips show at their
-# scheduled time until a feed predicts them. A station ID covers all its
-# platforms; a platform ID (such as "127S") narrows to one direction.
+# `urbanist-timetable config add` finds its feeds and writes the section. By hand,
+# choose a name and give the addresses. Timetabled trips show at their scheduled time
+# until a feed predicts them. A station ID covers all its platforms; a platform ID
+# (such as "127S") narrows to one direction.
 # [providers.nyc]
 # static_url = "http://web.mta.info/developers/data/nyct/subway/google_transit.zip"
 # realtime_urls = ["https://api-endpoint.mta.info/Dataservice/mtagtfsfeeds/nyct%2Fgtfs"]
@@ -47,34 +146,33 @@ timezone = "Europe/Lisbon"
 # api_key_param = "key"    # added to each realtime URL as ?key=...
 # timetable = false   # realtime trips only, for feeds whose trips do not match the schedule's
 #
-# Any section can say whose data it is, for the web app to show under the
-# departures. Without these it names the publisher in the schedule, and says
-# that the license is not stated.
+# Any section can say whose data it is, for the web app to show under "Sources".
+# Without these it names the publisher in the schedule, and says that the license is
+# not stated.
 # credit = "Data from Example Bus."
 # license = "CC-BY-4.0"   # an SPDX identifier, or the address of the terms
 #
-# A verified system with a setting of your own, here a key in a variable with
-# another name:
+# A verified system with a setting of your own, here a key in a variable with another
+# name:
 # [providers.metro]
 # system = "metro-lisboa"
 # client_id = "${MY_METRO_ID}"
 # client_secret = "${MY_METRO_SECRET}"
 #
-# Transitland: thousands of agencies through one API, schedule and realtime
-# merged. Prefer the agency's own feeds above where you can, since every
-# Transitland request counts against a monthly quota.
-# Get a key at https://www.transit.land/. With `feed` set to the feed's
-# Onestop ID, stops are its GTFS stop IDs; without it, use full stop keys
-# ("f-drt-mbta:place-sstat"). `config validate` estimates requests a month.
+# Transitland: thousands of agencies through one API, schedule and realtime merged.
+# Prefer the agency's own feeds above where you can, since every Transitland request
+# counts against a monthly quota. Get a key at https://www.transit.land/. With `feed`
+# set to the feed's Onestop ID, stops are its GTFS stop IDs; without it, use full stop
+# keys ("f-drt-mbta:place-sstat"). `config validate` estimates requests a month.
 # [providers.boston]
 # type = "transitland"
 # api_key = "${TRANSITLAND_API_KEY}"
 # feed = "f-drt-mbta"
 # refresh_interval = "2m"   # one request per stop per interval, 1m to 10m; default 5m
 # monthly_quota = 50000     # your plan's: 50000 is Hobbyist/Academic; default 10000 (free plan)
-
-# The demo provider generates departures from fixed headways. Use it to see
-# the display working before configuring a real transit API.
+#
+# The demo provider makes up departures, to see the boards working before you add a
+# real system.
 [providers.demo]
 [[providers.demo.lines]]
 id = "azul"
@@ -94,95 +192,3 @@ mode = "metro"
 headsign = "Telheiras"
 headway = "8m"
 offset = "3m"
-
-# Each [[boards]] entry is a set of stops to show. `urbanist-timetable
-# departures` prints every board, and `departures NAME` one of them; its
-# filters and window apply there too.
-#
-# On the clock, each board is one app, and the clock rotates through its
-# apps. With the default "departure" layout a board shows one
-# line and direction like a platform sign:
-#
-#   Sta Apolónia
-#   ▌ 3  8  14
-#
-# so pin each board to one direction with `lines` and `headsigns`, and add a
-# board per direction you want. Unpinned, it keeps to the first line and
-# direction in name order that has departures.
-[[boards]]
-# Its name, and the app's name on the clock: 1-32 letters, digits, - or _.
-name = "azul"
-# A verified system's ID, or the name of a [providers] section. Find stop IDs
-# with `urbanist-timetable stops <system> <words...>`.
-system = "demo"
-stop = "baixa-chiado"
-# Optional filters:
-lines = ["azul"]                 # line IDs or short names
-headsigns = ["Santa Apolónia"]   # substrings of the destination
-# directions = ["Westbound"]     # as the provider names them; see docs/providers.md
-# min_lead = "4m"                # hide departures you cannot reach in time
-# keep_canceled = true           # show canceled trips struck through
-# How far ahead to look for departures.
-window = "60m"
-# Departure times to show (fewer if they do not fit).
-per_row = 3
-
-# How the board runs and looks on the clock. Every setting is optional, and
-# `departures` uses none of them.
-[boards.clock]
-# How often to fetch and push. Minimum 15s; default 60s.
-poll_interval = "45s"
-# When you want to see the board, not when the agency runs. Outside these
-# hours it is not polled, and the clock skips it but keeps its place if you
-# have arranged the rotation in the clock's web UI. Leave empty for all day.
-active_hours = "06:30-23:30"
-# show = false        # keep the board off the clock; `departures` and the web app still show it
-# timezone = "Europe/Madrid"  # IANA zone for active_hours and "Next 5:42"
-# max_stale = "10m"   # reuse the last good data this long while a provider fails
-# layout = "rows"     # one line and direction per row, two rows
-# layout = "grid"     # up to four lines, next time only, no destinations; suits busy bus stops
-# max_rows = 2        # rows layout only
-# group = "direction" # a row per line and direction, named after the next trip; or
-                      # "train", rows layout only: a row per trip, soonest first
-# overflow = "clip"   # names too wide for the display are cut off instead of scrolling
-# lifetime = "135s"   # app is removed this long after the last push (default 3 × poll_interval)
-# duration = "10s"    # time on screen per rotation (default: the clock's setting)
-# font = "small"
-# name_font = "small" # font of destination names and of empty_text. By default names with
-                      # accents above letters use matrix-light6
-# empty_text = "No departures"
-# next_text = "Next"  # before the next departure's time, such as "Next 5:42", when
-                      # nothing departs in the window but something does within a day
-
-# Shorter display names. About 13 characters fit across the display;
-# `urbanist-timetable clock preview` marks names that will scroll.
-[boards.clock.labels]
-"Santa Apolónia" = "Sta Apolónia"
-
-# A board of several stops lists them instead. Each can have its own filters,
-# and its own `system` if they differ.
-[[boards]]
-name = "verde"
-system = "demo"
-clock = { poll_interval = "45s", active_hours = "06:30-23:30" }
-
-[[boards.stops]]
-stop = "baixa-chiado"
-lines = ["verde"]
-
-[[boards.stops]]
-stop = "rossio"
-lines = ["verde"]
-
-# Live Carris Metropolitana buses, regional buses around Lisbon: no key and
-# no section needed. A busy stop may suit the rows layout.
-# [[boards]]
-# name = "bus"
-# system = "carris-metropolitana"
-# stop = "060001"
-# clock = { layout = "rows" }
-#
-# A stop can name a second source to show once its own has had no data for
-# max_stale, such as the schedule; see docs/clock.md. Its lines are its own;
-# min_lead and keep_canceled come from the stop.
-# fallback = { system = "metro-schedule", stop = "BC", lines = ["Az"] }

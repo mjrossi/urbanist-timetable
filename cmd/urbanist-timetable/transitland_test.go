@@ -42,7 +42,7 @@ func TestOneFailedTransitlandFetchKeepsTheBoard(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			b := config.Board{Name: "b", Window: config.Duration(time.Hour), Clock: config.BoardClock{PollInterval: config.Duration(poll), MaxStale: config.Duration(config.DefaultMaxStale)}}
+			b := config.Board{Name: "b", Window: config.Duration(time.Hour), Clock: config.BoardClock{PollInterval: config.Duration(poll), KeepOldFor: config.Duration(config.DefaultMaxStale)}}
 			b.Stops = []config.Stop{{System: "tl", ID: "f-x:1"}}
 			sb, err := app.SchedulerBoard(&config.Config{}, b, map[string]transit.Provider{"tl": p})
 			if err != nil {

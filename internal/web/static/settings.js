@@ -129,7 +129,11 @@ function stopID(stops, i) {
   return JSON.stringify([stops[i].system, stops[i].stop, stops.slice(0, i).filter(same).length]);
 }
 
-const first = ['lines', 'headsigns', 'min_lead', 'per_row', 'clock.show', 'clock.active_hours', 'clock.layout'];
+// timing is the clock's settings that are seldom needed, apart from those about
+// how a board looks.
+const timing = ['clock.timezone', 'clock.show_for', 'clock.poll_interval', 'clock.keep_old_for', 'clock.remove_after'];
+
+const first = ['lines', 'destinations', 'walk_time', 'per_row', 'clock.show', 'clock.active_hours', 'clock.layout'];
 
 function boardForm(b) {
   const locked = !config.writable || !b.editable;
@@ -139,6 +143,10 @@ function boardForm(b) {
       .map((s) => Object.assign(field(s, values[s.key], { at: at + s.key, locked }), { stop }));
   const usual = (list) => first.map((key) => list.find((f) => f.key === key)).filter(Boolean);
   const rest = (list, clock) => list.filter((f) => !first.includes(f.key) && f.key.startsWith('clock.') === clock);
+  const forClock = (list) => {
+    const [looks, times] = [false, true].map((timed) => rest(list, true).filter((f) => timing.includes(f.key) === timed));
+    return [...more('Rows, names and fonts on the clock', looks), ...more('Timing on the clock', times)];
+  };
   const called = field({ key: 'name', scope: 'board', kind: 'text' }, b.name, { locked });
   const of = make('board', b.values, '');
   const listed = b.stops[0].values !== undefined;
@@ -146,7 +154,7 @@ function boardForm(b) {
   const stops = [];
   if (listed) {
     fields = [called, ...of];
-    parts.push(el('section', 'part', called.node, ...nodes(usual(of)), ...more('More for this board', rest(of, false)), ...more('More for the clock', rest(of, true))));
+    parts.push(el('section', 'part', called.node, ...nodes(usual(of)), ...more('More for this board', rest(of, false)), ...forClock(of)));
     b.stops.forEach((s, i) => {
       const its = make('stop', s.values, `stops.${i}.`, stopID(b.stops, i));
       fields.push(...its);
@@ -157,7 +165,7 @@ function boardForm(b) {
     const all = [...make('stop', b.values, '', stopID(b.stops, 0)), ...of];
     fields = [called, ...all];
     stops.push({ fields: all, rows: [], at: b.stops[0] });
-    parts.push(el('section', 'part', called.node, ...nodes(usual(all)), ...more('More for this stop', rest(all, false)), ...more('More for the clock', rest(all, true))));
+    parts.push(el('section', 'part', called.node, ...nodes(usual(all)), ...more('More for this stop', rest(all, false)), ...forClock(all)));
   }
   const update = guide(fields, stops);
   if (!locked) {

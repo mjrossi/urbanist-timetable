@@ -106,7 +106,7 @@ func TestSet(t *testing.T) {
 		"no fallback":         {harvard + "fallback = { system = \"mbta\", stop = \"70067\" }\n", []configedit.Change{board("fallback", "")}, harvard},
 		"no fallback section": {harvard + "\n[boards.fallback]\n# mine\nsystem = \"mbta\"\nstop = \"70067\"\n", []configedit.Change{board("fallback", "")}, harvard},
 
-		"the second stop":       {two, []configedit.Change{stop(1, "min_lead", `"4m"`)}, strings.Replace(two, "stop = \"2\"\n", "stop = \"2\"\nmin_lead = \"4m\"\n", 1)},
+		"the second stop":       {two, []configedit.Change{stop(1, "walk_time", `"4m"`)}, strings.Replace(two, "stop = \"2\"\n", "stop = \"2\"\nwalk_time = \"4m\"\n", 1)},
 		"the first stop":        {two, []configedit.Change{stop(0, "fallback.system", `"mbta"`), stop(0, "fallback.stop", `"3"`)}, strings.Replace(two, "stop = \"1\"\n", "stop = \"1\"\nfallback = { system = \"mbta\", stop = \"3\" }\n", 1)},
 		"a board beside stops":  {two, []configedit.Change{board("window", `"60m"`)}, strings.Replace(two, "system = \"mbta\"\n", "system = \"mbta\"\nwindow = \"60m\"\n", 1)},
 		"the clock beside them": {two, []configedit.Change{board("clock.layout", `"rows"`)}, strings.Replace(two, "system = \"mbta\"\n", "system = \"mbta\"\nclock = { layout = \"rows\" }\n", 1)},
@@ -116,7 +116,7 @@ func TestSet(t *testing.T) {
 		"another for the file":   {"# Mine.\nshow_timezone = true\n\n" + harvard, []configedit.Change{file("long_waits", `"minutes"`)}, "# Mine.\nshow_timezone = true\nlong_waits = \"minutes\"\n\n" + harvard},
 		"for a file of comments": {"# Mine.\n", []configedit.Change{file("long_waits", `"minutes"`)}, "# Mine.\n\nlong_waits = \"minutes\"\n"},
 		"no [clock] yet":         {"long_waits = \"minutes\"\n\n" + harvard, []configedit.Change{file("clock.url", `"http://c"`)}, "long_waits = \"minutes\"\n\n[clock]\nurl = \"http://c\"\n\n" + harvard},
-		"in [clock]":             {harvard + "\n[clock]\nurl = \"http://c\"\nquiet_hours = \"23:00-06:00\"\n", []configedit.Change{file("clock.timezone", `"UTC"`)}, harvard + "\n[clock]\nurl = \"http://c\"\ntimezone = \"UTC\"\nquiet_hours = \"23:00-06:00\"\n"},
+		"in [clock]":             {harvard + "\n[clock]\nurl = \"http://c\"\nquiet_hours = \"23:00-06:00\"\n", []configedit.Change{file("clock.timezone", `"UTC"`)}, harvard + "\n[clock]\nurl = \"http://c\"\nquiet_hours = \"23:00-06:00\"\ntimezone = \"UTC\"\n"},
 		"a clock on one line":    {"clock = { url = \"http://c\" }\n\n" + harvard, []configedit.Change{file("clock.timezone", `"UTC"`)}, "clock = { url = \"http://c\", timezone = \"UTC\" }\n\n" + harvard},
 		"a password's variable":  {"[clock]\nurl = \"http://c\"\n", []configedit.Change{file("clock.password", `"${CLOCK_PASSWORD}"`)}, "[clock]\nurl = \"http://c\"\npassword = \"${CLOCK_PASSWORD}\"\n"},
 	}
@@ -139,11 +139,11 @@ func TestSet(t *testing.T) {
 var samples = map[string]string{
 	"long_waits": `"minutes"`,
 	"clock.url":  `"http://other"`, "clock.username": `"me"`, "clock.password": `"${P}"`, "clock.timezone": `"Europe/Lisbon"`, "clock.quiet_hours": `"23:30-06:30"`,
-	"system": `"bart"`, "stop": `"EMBR"`, "lines": `["Red", "Blue"]`, "headsigns": `["Alewife"]`, "directions": `["North"]`, "min_lead": `"4m"`, "keep_canceled": "true",
-	"fallback.system": `"bart"`, "fallback.stop": `"MONT"`, "fallback.lines": `["1"]`, "fallback.headsigns": `["x"]`, "fallback.directions": `["y"]`,
+	"system": `"bart"`, "stop": `"EMBR"`, "lines": `["Red", "Blue"]`, "destinations": `["Alewife"]`, "directions": `["North"]`, "walk_time": `"4m"`, "keep_canceled": "true",
+	"fallback.system": `"bart"`, "fallback.stop": `"MONT"`, "fallback.lines": `["1"]`, "fallback.destinations": `["x"]`, "fallback.directions": `["y"]`,
 	"window": `"60m"`, "per_row": "2", "clock.active_hours": `"06:30-23:30"`, "clock.show": "false", "clock.layout": `"rows"`, "clock.group": `"direction"`, "clock.max_rows": "1",
 	"clock.labels": `{ "Santa Apolónia" = "Sta Apolónia" }`, "clock.overflow": `"clip"`, "clock.next_text": `"Soon"`, "clock.empty_text": `"None"`,
-	"clock.font": `"big"`, "clock.name_font": `"big"`, "clock.duration": `"10s"`, "clock.poll_interval": `"30s"`, "clock.max_stale": `"5m"`, "clock.lifetime": `"5m"`,
+	"clock.font": `"big"`, "clock.name_font": `"big"`, "clock.show_for": `"10s"`, "clock.poll_interval": `"30s"`, "clock.keep_old_for": `"5m"`, "clock.remove_after": `"5m"`,
 }
 
 // Every setting can be set and taken out again, however the file around it is
@@ -230,7 +230,7 @@ func TestSetErrors(t *testing.T) {
 		"another setting inside": {src: harvard, stop: -1, key: "window", value: "\"60m\"\nper_row = 2", want: "per_row"},
 		"no such setting":        {src: harvard, stop: -1, key: "name", value: `"b"`, want: "name"},
 		"stops on one line": {
-			src: "[[boards]]\nname = \"a\"\nsystem = \"mbta\"\nstops = [{ stop = \"1\" }, { stop = \"2\" }]\n", stop: 1, key: "min_lead", value: `"4m"`, want: "[[boards.stops]]",
+			src: "[[boards]]\nname = \"a\"\nsystem = \"mbta\"\nstops = [{ stop = \"1\" }, { stop = \"2\" }]\n", stop: 1, key: "walk_time", value: `"4m"`, want: "[[boards.stops]]",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

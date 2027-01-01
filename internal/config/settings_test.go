@@ -118,7 +118,7 @@ name = "one"
 system = "mbta"
 stop = "place-harsq"
 lines = ["Red", "a\"b"]
-min_lead = "90s"
+walk_time = "90s"
 window = "2h"
 per_row = 4
 keep_canceled = true
@@ -131,7 +131,7 @@ system = "mbta"
 stop = "s1"
 [[boards.stops]]
 stop = "s2"
-min_lead = "0h5m"
+walk_time = "0h5m"
 `)
 	const file, board = -1, -1
 	for _, tt := range []struct {
@@ -144,7 +144,7 @@ min_lead = "0h5m"
 		{file, board, "boards", ""},
 		{0, board, "stop", `"place-harsq"`},
 		{0, board, "lines", `["Red", "a\"b"]`},
-		{0, board, "min_lead", `"90s"`},
+		{0, board, "walk_time", `"90s"`},
 		{0, board, "window", `"120m"`},
 		{0, board, "per_row", `4`},
 		{0, board, "keep_canceled", `true`},
@@ -160,7 +160,7 @@ min_lead = "0h5m"
 		{1, board, "fallback.stop", ""},
 		{1, 0, "system", ""},
 		{1, 0, "stop", `"s1"`},
-		{1, 1, "min_lead", `"5m"`},
+		{1, 1, "walk_time", `"5m"`},
 	} {
 		got, set := f.Value(tt.board, tt.stop, tt.key)
 		if got != tt.want || set != (tt.want != "") {
@@ -245,10 +245,10 @@ func TestSettingParse(t *testing.T) {
 		{"long_waits", "minutes", `"minutes"`},
 		{"lines", "1, 2,A", `["1", "2", "A"]`},
 		{"lines", `["1", "2"]`, `["1", "2"]`},
-		{"headsigns", `["Wakefield, 241 St"]`, `["Wakefield, 241 St"]`},
-		{"headsigns", `"Alewife, Inbound", Braintree`, `["Alewife, Inbound", "Braintree"]`},
-		{"headsigns", `'Alewife'`, `["Alewife"]`},
-		{"headsigns", `St. John's, 's-Hertogenbosch, 't Loo`, `["St. John's", "'s-Hertogenbosch", "'t Loo"]`},
+		{"destinations", `["Wakefield, 241 St"]`, `["Wakefield, 241 St"]`},
+		{"destinations", `"Alewife, Inbound", Braintree`, `["Alewife, Inbound", "Braintree"]`},
+		{"destinations", `'Alewife'`, `["Alewife"]`},
+		{"destinations", `St. John's, 's-Hertogenbosch, 't Loo`, `["St. John's", "'s-Hertogenbosch", "'t Loo"]`},
 		{"clock.next_text", `'Soon'`, `"Soon"`},
 		{"clock.labels", `"Foo, Bar" = "F=B", Baz = B`, `{ Baz = "B", "Foo, Bar" = "F=B" }`},
 		{"per_row", "4", "4"},
@@ -259,7 +259,7 @@ func TestSettingParse(t *testing.T) {
 		{"clock.show", "yes", ""},
 		{"window", "1h30m", `"1h30m"`},
 		{"window", `"45m"`, `"45m"`},
-		{"min_lead", "0s", ""},
+		{"walk_time", "0s", ""},
 		{"clock.active_hours", "06:30-23:30", `"06:30-23:30"`},
 		{"clock.labels", "Santa Apolónia = Sta Apolónia, Reboleira=Reb", `{ Reboleira = "Reb", "Santa Apolónia" = "Sta Apolónia" }`},
 		{"clock.labels", `{ "A, B" = "AB" }`, `{ "A, B" = "AB" }`},
@@ -271,7 +271,7 @@ func TestSettingParse(t *testing.T) {
 	}
 	for key, answer := range map[string]string{
 		"directions": `"North`, "clock.next_text": `"Soon`, "fallback.lines": `"1" x, 2`,
-		"clock.layout": "columns", "per_row": "three", "keep_canceled": "perhaps", "window": "90", "clock.labels": "Alewife", "lines": `["1"`, "headsigns": " , ",
+		"clock.layout": "columns", "per_row": "three", "keep_canceled": "perhaps", "window": "90", "clock.labels": "Alewife", "lines": `["1"`, "destinations": " , ",
 	} {
 		if got, err := settingNamed(t, key).Parse(answer); err == nil || strings.Contains(err.Error(), "\n") {
 			t.Errorf("%s: %q = %s, %v; want an error on one line", key, answer, got, err)
@@ -406,7 +406,7 @@ func TestSettingCheck(t *testing.T) {
 		}
 	}
 	// These are only right or wrong beside other settings.
-	for key, value := range map[string]string{"clock.group": `"train"`, "clock.lifetime": `"20s"`, "clock.poll_interval": `"5m"`} {
+	for key, value := range map[string]string{"clock.group": `"train"`, "clock.remove_after": `"20s"`, "clock.poll_interval": `"5m"`} {
 		if err := settingNamed(t, key).Check(value); err != nil {
 			t.Errorf("%s = %s: %v", key, value, err)
 		}

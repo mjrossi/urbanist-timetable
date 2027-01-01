@@ -53,7 +53,7 @@ type SourceResult struct {
 	// departures, or empty for a complete result.
 	Partial string
 	// Usable reports whether Departures are fresh enough to show: fetched,
-	// and no older than the board's max_stale.
+	// and no older than the board's keep_old_for.
 	Usable bool
 	// Departures are the cached, unfiltered departures; nil when not
 	// Usable.

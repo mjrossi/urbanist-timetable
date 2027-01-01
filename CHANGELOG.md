@@ -7,6 +7,22 @@ version may break configuration.
 
 ## [Unreleased]
 
+### Breaking
+
+- Five settings have clearer names, and the old ones are refused as unknown. Change them
+  in `config.toml` before you upgrade:
+
+  | Was | Is now |
+  |---|---|
+  | `headsigns` | `destinations` |
+  | `min_lead` | `walk_time` |
+  | `duration`, under `clock` | `show_for` |
+  | `max_stale`, under `clock` | `keep_old_for` |
+  | `lifetime`, under `clock` | `remove_after` |
+
+  The flags `--headsigns` and `--min-lead` of `departures` are now `--destinations` and
+  `--walk-time`, and adding a board through the API takes `destinations`.
+
 ### Added
 
 - The web app says how departures and stops are obtained: under "Sources" at the foot
@@ -15,6 +31,9 @@ version may break configuration.
 
 ### Changed
 
+- The settings have the same order and explanations in `config show`, the web app and the
+  example file, which starts with the boards. In the web app, the clock's seldom-used
+  settings are in two groups: how the board looks, and its timing.
 - Saving a stop in the browser asks for the layout on the clock only while "Show on the
   clock" is checked.
 
