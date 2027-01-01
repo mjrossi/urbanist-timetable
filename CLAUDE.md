@@ -45,6 +45,10 @@ Part of the Urbanist family with *The Urbanist Lexicon* (mjrossi.com) and
   service stops.
 - **Credit every source shown in a browser** (`App.Credits`), and ship no
   agency logo or route symbol. See [`docs/data.md`](./docs/data.md).
+- **Saved documents outlive a release.** Renaming or removing a setting that members of
+  a hosted site can save, or a catalog ID that accounts use, needs a migration of the
+  saved documents in `internal/accounts`. The release before must still be able to read
+  the database after any migration, since going back does not undo one.
 - **AWTRIX NG rejects unknown keys.** Payload structs in `pkg/awtrix` use
   `omitempty` everywhere and only fields documented in the firmware's
   payload reference.
@@ -81,7 +85,7 @@ Part of the Urbanist family with *The Urbanist Lexicon* (mjrossi.com) and
   host, origin and password checks. Responses never hold a secret, text of the
   configuration file or an error's own text (`explain`).
 - `internal/web/` — the pages, as plain files in `static/`. The masthead, nav and
-  footer are copied in each page: change all three. No build step, no
+  footer are copied in each page: change all six. No build step, no
   inline script or style, and feed text only as text (`el` in `parts.js`).
 - `internal/config/` — TOML loading and validation.
 - `internal/render/` — departure rows to TC002 layouts.

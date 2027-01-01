@@ -43,7 +43,7 @@ Feed and API contents. They are decoded defensively:
 
 | Input | Bound |
 |---|---|
-| GTFS schedule zip | 512 MB download; staged in a temporary file, or kept in the cache directory when one is set, with routes, stops, trips and the calendar held in memory, and stop times only for the stops asked for |
+| GTFS schedule zip | 512 MB download; staged in a temporary file, or kept in the cache directory when one is set, with routes, stops, trips and the calendar held in memory, and stop times only for the stops asked for. The size once decompressed is not bounded |
 | Mobility Database feed list | 64 MB; `encoding/csv`, unknown columns ignored |
 | GTFS-Realtime feed | 64 MB; hand-written protobuf decoder that skips unknown fields and rejects malformed lengths |
 | Carris Metropolitana JSON | 32 MB |
@@ -135,9 +135,10 @@ promises above holds, with these differences.
   minute. An address has 20 attempts to sign in a minute. The operator names the header
   that gives a visitor's address, and it must be one that the proxy always sets.
 - **The log** has no names, tokens, boards or stops (`hosting.PrivateLog`).
-- **What is stored:** a name, the boards, and for each device its kind and when it was
-  last used. Boards say which stops someone uses. Backups have the same, and the
-  bucket's rule deletes them after 30 days. Fly.io's daily snapshots of the volume are
+- **What is stored:** a name, when it was invited, the boards, for each device its kind,
+  when it signed in and when it was last used, and for each unused link when it ends.
+  Boards say which stops someone uses. Backups have the same, and the bucket's rule
+  deletes them within 30 days. Fly.io's daily snapshots of the volume are
   kept for 5.
 - **The operator can see all of it,** and so can whoever has the accounts at Fly.io,
   Cloudflare or GitHub that run it. A merge to `main` changes the site.
@@ -206,7 +207,8 @@ promises above holds, with these differences.
 
 - A static binary on Alpine, running as a non-root user.
 - The default command publishes no ports; `serve` and `host` need one. The only writes are the state file in `/data`, which
-  holds the clock's host and board names, never credentials, and GTFS
+  holds the clock's host and board names, never credentials, for `host` the accounts
+  (`/data/accounts.db` with `fly.toml`), and GTFS
   schedules in `/data/cache` (`--cache-dir`), named by a hash of their URL,
   with the stop times read from them, the Mobility Database's feed list and
   Transitland lookups of directory IDs.
