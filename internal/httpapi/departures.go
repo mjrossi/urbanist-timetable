@@ -56,7 +56,9 @@ type rowBody struct {
 }
 
 type lineBody struct {
-	Name  string `json:"name"`
+	Name string `json:"name"`
+	// ID is set where it is not the name, since a board's lines can hold either.
+	ID    string `json:"id,omitempty"`
 	Color string `json:"color,omitempty"`
 	Mode  string `json:"mode,omitempty"`
 }
@@ -245,5 +247,9 @@ func rowFor(r transit.Row, loc *time.Location) rowBody {
 }
 
 func lineFor(l transit.Line) lineBody {
-	return lineBody{Name: termout.Clean(cmp.Or(l.ShortName, l.ID)), Color: transit.NormalizeColor(l.Color), Mode: string(l.Mode)}
+	out := lineBody{Name: termout.Clean(cmp.Or(l.ShortName, l.ID)), Color: transit.NormalizeColor(l.Color), Mode: string(l.Mode)}
+	if id := termout.Clean(l.ID); id != out.Name {
+		out.ID = id
+	}
+	return out
 }

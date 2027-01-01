@@ -212,12 +212,13 @@ func removeBoard(_ *api, r *http.Request) (change, []string, error) {
 
 func addBoard(a *api, r *http.Request) (change, []string, error) {
 	var in struct {
-		System  string   `json:"system"`
-		Stop    string   `json:"stop"`
-		Name    string   `json:"name"`
-		Lines   []string `json:"lines"`
-		Layout  string   `json:"layout"`
-		OnClock *bool    `json:"on_clock"`
+		System    string   `json:"system"`
+		Stop      string   `json:"stop"`
+		Name      string   `json:"name"`
+		Lines     []string `json:"lines"`
+		Headsigns []string `json:"headsigns"`
+		Layout    string   `json:"layout"`
+		OnClock   *bool    `json:"on_clock"`
 	}
 	if err := read(r, &in); err != nil {
 		return nil, nil, err
@@ -228,17 +229,9 @@ func addBoard(a *api, r *http.Request) (change, []string, error) {
 	if err := checkID(in.Stop, "stop"); err != nil {
 		return nil, nil, err
 	}
-	var lines []string
-	var list []any
-	for _, l := range in.Lines {
-		if l = strings.TrimSpace(l); l != "" {
-			lines, list = append(lines, l), append(list, l)
-		}
-	}
 	values := app.Values{}
-	if len(list) > 0 {
-		values["lines"] = list
-	}
+	lines := given(values, "lines", in.Lines)
+	given(values, "headsigns", in.Headsigns)
 	if in.Layout != "" {
 		values["clock.layout"] = in.Layout
 	}
@@ -260,6 +253,22 @@ func addBoard(a *api, r *http.Request) (change, []string, error) {
 	}
 	b.Stop = stop
 	return func(f app.File) (app.Edited, error) { return app.AddBoard(f, b) }, notes, nil
+}
+
+// given sets key in values to the words of list that are not blank, if any, and
+// returns them.
+func given(values app.Values, key string, list []string) []string {
+	var words []string
+	var set []any
+	for _, w := range list {
+		if w = strings.TrimSpace(w); w != "" {
+			words, set = append(words, w), append(set, w)
+		}
+	}
+	if len(set) > 0 {
+		values[key] = set
+	}
+	return words
 }
 
 // checkStop names a stop to add. It refuses one that the system does not know;

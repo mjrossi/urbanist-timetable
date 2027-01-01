@@ -217,6 +217,8 @@ nav a:focus-visible { outline-offset: -4px; }
 .bad input[aria-invalid] { border-color: var(--amber); border-bottom-width: 3px; }
 .error { margin-top: 7px; font: 600 14px/1.4 var(--sans); color: var(--amber); }
 .other-value { color: var(--amber); }
+.room { clear: both; margin-top: 16px; color: var(--amber); }
+.room:empty { display: none; }
 /* A fieldset cannot be a grid in every browser, and its legend only flows
    when it floats. */
 fieldset.field { display: block; }
@@ -231,7 +233,7 @@ fieldset > .help { clear: both; margin: -7px 0 12px; }
 .picks label:has(:checked) { box-shadow: inset 0 0 0 2px var(--amber); background: var(--amber-tint); }
 .picks label:has(:focus-visible) { outline: 2px solid var(--amber); outline-offset: 3px; }
 .picks .badge { justify-self: center; }
-.picks .other[type=text] { width: 9em; }
+.picks .other[type=text] { width: 11em; }
 .layouts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 26px; padding: 6px 4px 0; }
 .layouts label { position: relative; display: block; cursor: pointer; font: italic 400 15px/1.35 var(--serif); color: var(--muted); }
 .layouts input { position: absolute; opacity: 0; }

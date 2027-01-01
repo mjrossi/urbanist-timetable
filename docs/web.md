@@ -4,7 +4,7 @@
 stops, and changes boards and settings. It also runs the clock if you have one. It
 is part of the same program as the terminal commands.
 
-You host it yourself, and choose the stops, lines and order. That makes it a
+You host it yourself, and choose the stops and lines. That makes it a
 departure board for a phone by the door, a spare tablet, or
 [a monitor on the wall](#on-a-wall-screen).
 
@@ -190,8 +190,8 @@ computer, leave out `--listen`, or write `"127.0.0.1:8080:8080"` under `ports` i
   several open pages cost the agencies little more than one.
 - **Find a stop** searches by agency or city, then by stop, and shows the stop's
   departures. If it is the right one, "Keep this stop" saves it as a board, with the
-  lines you want. The systems that this project checks itself are listed beside the
-  search.
+  lines and destinations you want: for one direction, pick where it goes. The systems
+  that this project checks itself are listed beside the search.
 - **Settings** has each board's settings, the clock's, and a button to remove a
   board. A change is saved whole or not at all, and comments in the file stay, but
   for those inside a list or a table of short names that you change. If the
@@ -200,7 +200,8 @@ computer, leave out `--listen`, or write `"127.0.0.1:8080:8080"` under `ports` i
 A few things are changed only in the file or with `config edit`: the addresses of
 feeds, `[providers]` sections, a board's stop and its fallback, and the clock's login.
 While the clock has a login, its address is one of them. [The security
-model](../SECURITY.md#the-web-app) says why.
+model](../SECURITY.md#the-web-app) says why. Boards show in the order that the file has
+them.
 
 A time in italics with `*` is from the schedule, without a live prediction. A
 canceled trip is struck through. A line shows as many times as its board's "Times in
@@ -259,9 +260,13 @@ When the configuration has a `[clock]` address, `serve` also does what
 [`clock run`](./clock.md) does. Run one or the other, not both, or each fetches the
 departures and pushes them.
 
-A board goes on the clock unless you clear "Show on the clock". If the clock cannot
-start, for example because its password's variable is not set, the pages still work,
-and Settings says what is missing.
+A board goes on the clock unless you clear "Show on the clock". The clock has room for
+fewer lines and destinations than the pages: one, two or four, by
+[layout](./clock.md#layouts). Where you choose the layout, a note says when a board has
+more than that.
+
+If the clock cannot start, for example because its password's variable is not set, the
+pages still work, and Settings says what is missing.
 
 ## Changing the file yourself
 

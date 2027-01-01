@@ -17,6 +17,10 @@ version may break configuration.
 - Add, change and remove boards in the browser, and change the clock's settings. A
   change reaches the clock in seconds. The clock's login, feed addresses and
   `[providers]` sections are edited only in the file. The [API](docs/api.md) does the same.
+- Where a board is added or changed in the browser, its destinations can be picked like
+  its lines, and a note says when the clock has no room for all of them.
+- `agencies` finds the MTA subway by "NYC" and BART by "SF". A catalog entry can list such
+  names in `aliases`.
 - `compose.yaml` runs the web app and the clock on a NAS or home server, without
   editing anything first.
 - `serve` follows changes to the configuration file, on the pages and on the
@@ -47,7 +51,7 @@ version may break configuration.
 
 - `show_timezone`, `--show-timezone` and `TIMETABLE_SHOW_TIMEZONE`, now that the
   time zone always shows. A file with the setting still works, and `config tidy`
-  removes it. Take the flag out of any script that passes it.
+  removes it. The flag still passes, with a warning, until the next version.
 
 ### Fixed
 

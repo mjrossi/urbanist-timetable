@@ -1,5 +1,5 @@
 import { $, aftermath, arrive, block, button, crumbs, el, leave, link, load, notice, numeral, Refusal, send, show } from './parts.js';
-import { field, more, offerLines, place, unreachable, worded } from './forms.js';
+import { field, guide, leaving, more, place, unreachable, worded } from './forms.js';
 
 const root = $('settings');
 let name = new URLSearchParams(location.search).get('board');
@@ -102,7 +102,7 @@ function stopID(stops, i) {
   return JSON.stringify([stops[i].system, stops[i].stop, stops.slice(0, i).filter(same).length]);
 }
 
-const first = ['lines', 'min_lead', 'per_row', 'clock.show', 'clock.active_hours', 'clock.layout'];
+const first = ['lines', 'headsigns', 'min_lead', 'per_row', 'clock.show', 'clock.active_hours', 'clock.layout'];
 
 function boardForm(b) {
   const locked = !config.writable || !b.editable;
@@ -116,28 +116,36 @@ function boardForm(b) {
   const of = make('board', b.values, '');
   const listed = b.stops[0].values !== undefined;
   const parts = [];
-  const offers = [];
+  const stops = [];
   if (listed) {
     fields = [called, ...of];
     parts.push(el('section', 'part', called.node, ...nodes(usual(of)), ...more('More for this board', rest(of, false)), ...more('More for the clock', rest(of, true))));
     b.stops.forEach((s, i) => {
       const its = make('stop', s.values, `stops.${i}.`, stopID(b.stops, i));
       fields.push(...its);
-      offers.push([its, s]);
+      stops.push({ fields: its, rows: [], at: s });
       parts.push(part(i + 1, `Stop ${s.stop}, ${s.system_title}`, ...nodes(usual(its)), ...more('More for this stop', rest(its, false))));
     });
   } else {
     const all = [...make('stop', b.values, '', stopID(b.stops, 0)), ...of];
     fields = [called, ...all];
-    offers.push([all, b.stops[0]]);
+    stops.push({ fields: all, rows: [], at: b.stops[0] });
     parts.push(el('section', 'part', called.node, ...nodes(usual(all)), ...more('More for this stop', rest(all, false)), ...more('More for the clock', rest(all, true))));
   }
-  if (!locked) for (const [list, s] of offers) offerLines(list.find((f) => f.key === 'lines'), s.system, s.stop);
+  const update = guide(fields, stops);
+  if (!locked) {
+    for (const s of stops) {
+      leaving(s.at.system, s.at.stop).then((rows) => {
+        s.rows = rows;
+        update();
+      });
+    }
+  }
   const where = el('span', '', whereOf(b));
   where.dataset.board = b.name;
   titles([b]);
   const other = el('p', '', 'For another stop, ', link('/find', 'add a new board'), ' and remove this one.');
-  return { parts, beside: [block('The stop', el('p', '', where), other)] };
+  return { parts, update, beside: [block('The stop', el('p', '', where), other)] };
 }
 
 function removal(b) {
@@ -181,7 +189,10 @@ function draw() {
   const b = config.boards.find((b) => b.name === name);
   problem.replaceChildren();
   const form = Object.assign(el('form', 'form'), { id: 'form', noValidate: true });
-  form.addEventListener('input', () => count());
+  form.addEventListener('input', () => {
+    made.update?.();
+    count();
+  });
   form.addEventListener('submit', save);
   const page = [];
   let made = { parts: [], beside: [] };

@@ -68,6 +68,7 @@ section. Searches take 2 to 100 characters.
 - `schedule_only` lists systems read without live times, and the variables to set.
 - `error` says that the configuration file has a mistake. With `notice_error` the
   boards are those from before a mistake, or before the file was deleted.
+- A `line` has an `id` where it is not the `name`. A board's `lines` can hold either.
 - `configured` is false until there is a board.
 - Show `credits` and `notice` beside the departures. See [data.md](./data.md).
 
@@ -96,7 +97,7 @@ mean few more requests to the agencies.
 
 | Request | Does |
 |---|---|
-| `POST /api/v1/boards` | Adds a board: `system` and `stop`, and if you like `name`, `lines`, `layout` and `on_clock` |
+| `POST /api/v1/boards` | Adds a board: `system` and `stop`, and if you like `name`, `lines`, `headsigns`, `layout` and `on_clock` |
 | `PATCH /api/v1/boards/NAME` | Changes a board: `values`, `stops` for a board that lists several, and `name` for a new name |
 | `DELETE /api/v1/boards/NAME` | Removes a board; with `?sections=true`, also the `[providers]` sections that only it used |
 | `PATCH /api/v1/settings` | Changes `values` for the whole file and the clock |
