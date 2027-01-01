@@ -10,8 +10,6 @@ import (
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
-
-	"github.com/mjrossi/urbanist-timetable/internal/configedit"
 )
 
 const (
@@ -119,7 +117,6 @@ func TestConfigRemoveErrors(t *testing.T) {
 		"without a terminal": {src, []string{"home"}, "--yes", "--help"},
 		"a syntax error":     {"x = = 1\n" + src, []string{"home", "--yes"}, "fix ", ""},
 		"an unknown setting": {src + "tint = \"x\"\n", []string{"home", "--yes"}, "unknown setting boards.tint", ""},
-		"the old format":     {"timezone = \"UTC\"\n" + src, []string{"home", "--yes"}, configedit.ErrOldFormat.Error(), "config tidy"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			path := tempConfig(t, tt.src)

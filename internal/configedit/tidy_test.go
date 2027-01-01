@@ -33,8 +33,7 @@ func tidyFixtures(tb testing.TB) map[string][2]string {
 	return out
 }
 
-// checkTidied fails unless out means what in does, in the new format, with
-// its comments, and is itself tidy.
+// checkTidied fails unless out means what in does and is itself tidy.
 func checkTidied(t *testing.T, in, out string) {
 	t.Helper()
 	a, err := config.Decode([]byte(in))
@@ -42,8 +41,8 @@ func checkTidied(t *testing.T, in, out string) {
 		t.Fatal(err)
 	}
 	b, err := config.Decode([]byte(out))
-	if err != nil || b.Old() {
-		t.Fatalf("not in the new format (%v):\n%s", err, out)
+	if err != nil {
+		t.Fatalf("%v:\n%s", err, out)
 	}
 	if err := configedit.SameMeaning(a, b); err != nil {
 		t.Errorf("%v:\n%s", err, out)
@@ -94,15 +93,12 @@ func TestTidyUnusualFiles(t *testing.T) {
 	tests := map[string]struct{ in, want string }{
 		"empty":         {"", ""},
 		"comments only": {"# nothing yet\n", "# nothing yet\n"},
-		"no clock section": {
-			"timezone = \"UTC\"\n", "[clock]\ntimezone = \"UTC\"\n",
-		},
 		"stops in one list": {
-			"[providers.b]\nsystem = \"bart\"\n[[boards]]\nname = \"a\"\nstops = [{ provider = \"b\", stop = \"EMBR\", fallback = { provider = \"b\", stop = \"MONT\" } }]\n",
+			"[providers.b]\nsystem = \"bart\"\n[[boards]]\nname = \"a\"\nstops = [{ system = \"b\", stop = \"EMBR\", fallback = { system = \"b\", stop = \"MONT\" } }]\n",
 			"[[boards]]\nname = \"a\"\nstops = [{ system = \"bart\", stop = \"EMBR\", fallback = { system = \"bart\", stop = \"MONT\" } }]\n",
 		},
 		"dotted clock settings": {
-			"[[boards]]\nname = \"a\"\nsystem = \"bart\"\nstop = \"EMBR\"\nactive_hours = \"07:00-09:00\"\nclock.layout = \"rows\"\nclock.labels.\"A b\" = \"A\"\n",
+			"[[boards]]\nname = \"a\"\nsystem = \"bart\"\nstop = \"EMBR\"\nclock.active_hours = \"07:00-09:00\"\nclock.layout = \"rows\"\nclock.labels.\"A b\" = \"A\"\n",
 			"[[boards]]\nname = \"a\"\nsystem = \"bart\"\nstop = \"EMBR\"\n\n[boards.clock]\nactive_hours = \"07:00-09:00\"\nlayout = \"rows\"\nlabels.\"A b\" = \"A\"\n",
 		},
 		"a section header in a string": {
@@ -110,8 +106,8 @@ func TestTidyUnusualFiles(t *testing.T) {
 			"[[boards]]\nname = \"a\"\nsystem = \"bart\"\nstop = \"EMBR\"\n\n[boards.clock]\nempty_text = \"\"\"\n[providers.bart]\n# no comment\"\"\"\n",
 		},
 		"keys in capitals": {
-			"Timezone = \"UTC\"\n[Providers.Bart]\nsystem = \"bart\"\n[Clock]\nurl = \"http://192.168.1.50\"\n[[Boards]]\nName = \"a\"\n[[Boards.Stops]]\nProvider = \"Bart\"\nstop = \"EMBR\"\n",
-			"[Clock]\nurl = \"http://192.168.1.50\"\nTimezone = \"UTC\"\n\n[[Boards]]\nName = \"a\"\nsystem = \"bart\"\nstop = \"EMBR\"\n",
+			"[Providers.Bart]\nsystem = \"bart\"\n[Clock]\nTimezone = \"UTC\"\n[[Boards]]\nName = \"a\"\n[[Boards.Stops]]\nSystem = \"Bart\"\nstop = \"EMBR\"\n",
+			"[Clock]\nTimezone = \"UTC\"\n\n[[Boards]]\nName = \"a\"\nSystem = \"bart\"\nstop = \"EMBR\"\n",
 		},
 		"a system on the board and the stop": {
 			"[[boards]]\nname = \"a\"\nsystem = \"bart\"\n\n[[boards.stops]]\nsystem = \"mbta\"\nstop = \"x\"\n",
@@ -131,13 +127,9 @@ func TestTidyUnusualFiles(t *testing.T) {
 
 func TestTidyRefuses(t *testing.T) {
 	tests := map[string]struct{ in, want string }{
-		"a broken file":      {"timezone = \n", "config: "},
+		"a broken file":      {"long_waits = \n", "config: "},
 		"an unknown key":     {"brightness = 1\n", "brightness"},
-		"an invalid setting": {"timezone = \"Mars/Olympus\"\n", "clock.timezone"},
-		"boards in one list": {
-			"boards = [{ name = \"a\", active_hours = \"07:00-09:00\", system = \"bart\", stop = \"EMBR\" }]\n",
-			"write them as [[boards]]",
-		},
+		"an invalid setting": {"[clock]\ntimezone = \"Mars/Olympus\"\n", "clock.timezone"},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -154,13 +146,11 @@ func FuzzTidy(f *testing.F) {
 		f.Add(pair[0])
 		f.Add(pair[1])
 	}
-	for _, p := range []string{"../../config.example.toml", "../config/testdata/old.toml"} {
-		b, err := os.ReadFile(p)
-		if err != nil {
-			f.Fatal(err)
-		}
-		f.Add(string(b))
+	b, err := os.ReadFile("../../config.example.toml")
+	if err != nil {
+		f.Fatal(err)
 	}
+	f.Add(string(b))
 	f.Fuzz(func(t *testing.T, in string) {
 		out, err := configedit.Tidy(in)
 		if err != nil {

@@ -28,8 +28,8 @@ type File struct {
 // no file can be created.
 var ErrDanglingLink = errors.New("a link to a file that does not exist")
 
-// ReadForChange reads the configuration file, which must be valid and in the
-// format that changes are written in. One that does not exist is no error.
+// ReadForChange reads the configuration file, which must be valid. One that
+// does not exist is no error.
 func (a *App) ReadForChange() (File, error) {
 	f := File{Path: a.ConfigPath, Text: configedit.Header}
 	b, err := os.ReadFile(f.Path)
@@ -43,15 +43,11 @@ func (a *App) ReadForChange() (File, error) {
 			return File{}, fmt.Errorf("%s: %w", f.Path, ErrDanglingLink)
 		}
 	}
-	file, err := config.Decode([]byte(f.Text))
-	if err == nil && file.Old() {
-		return File{}, fmt.Errorf("%s: %w", f.Path, configedit.ErrOldFormat)
-	}
 	if err := configedit.Check(f.Text); err != nil {
 		return File{}, fmt.Errorf("fix %s first: %w", f.Path, err)
 	}
-	f.File = file
-	return f, nil
+	f.File, err = config.Decode([]byte(f.Text))
+	return f, err
 }
 
 // Save writes text to the file, or creates it. If the file is no longer as f

@@ -8,13 +8,7 @@ You host it yourself, and choose the stops and lines. That makes it a
 departure board for a phone by the door, a spare tablet, or
 [a monitor on the wall](#on-a-wall-screen).
 
-It is new since version 0.12. Until the next release, `latest` does not have it: with
-Docker, [build it yourself](#from-a-clone), or use the image of the main branch by
-putting this in a file called `.env` beside `compose.yaml`:
-
-```bash
-TIMETABLE_IMAGE=ghcr.io/mjrossi/urbanist-timetable:main
-```
+It needs version 0.13 or later.
 
 - [On a laptop](#on-a-laptop)
 - [On a NAS or home server](#on-a-nas-or-home-server), with Docker

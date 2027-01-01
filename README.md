@@ -165,8 +165,7 @@ docker compose up -d
 ```
 
 [docs/web.md](./docs/web.md) covers that, a password, a proxy and access from
-outside. The web app is new since version 0.12, and until the next release the image
-needs [one more setting](./docs/web.md).
+outside.
 
 ## On a pixel clock
 
@@ -232,7 +231,7 @@ urbanist-timetable config add                   # add a board to the configurati
 urbanist-timetable config show [BOARD]          # list the settings, their values and what they do
 urbanist-timetable config edit [BOARD]          # change settings by answering questions
 urbanist-timetable config remove BOARD          # take a board out
-urbanist-timetable config tidy                  # put it in order, and in the current format
+urbanist-timetable config tidy                  # put it in order
 urbanist-timetable config validate              # check the configuration
 urbanist-timetable config example               # print an example that explains every setting
 urbanist-timetable cache clear                  # delete cached GTFS schedules, the feed list and remembered searches
@@ -269,8 +268,7 @@ Commands manage the file, `~/.config/urbanist-timetable/config.toml` unless
   each answer, and searches for stops as `add` does.
 - `config remove BOARD` takes a board out, and offers to take out a
   `[providers]` section that no other board uses.
-- `config tidy` puts the file in order without changing what it means, and
-  converts one written for v0.11 or earlier.
+- `config tidy` puts the file in order without changing what it means.
 
 `edit`, `remove` and `tidy` show the difference and ask before saving. `edit` and
 `remove` leave the rest of the file as it is, and `tidy` keeps every comment.

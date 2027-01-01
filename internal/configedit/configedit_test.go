@@ -183,13 +183,6 @@ func TestAppendNeverNamesASectionLikeAVerifiedSystem(t *testing.T) {
 	}
 }
 
-func TestAppendRefusesTheOldFormat(t *testing.T) {
-	_, _, err := Append("timezone = \"UTC\"\n", boardIn(t, "mbta", "harvard", transit.Stop{ID: "place-harsq"}))
-	if !errors.Is(err, ErrOldFormat) {
-		t.Errorf("err = %v, want ErrOldFormat", err)
-	}
-}
-
 func TestBoardName(t *testing.T) {
 	tests := map[string]string{
 		"Times Sq-42 St":          "times-sq-42-st",

@@ -161,9 +161,6 @@ func (f *follower) open(ctx context.Context, b []byte, readErr error) httpapi.St
 	if err != nil {
 		return httpapi.State{File: file, OpenErr: err}
 	}
-	if file.Old() {
-		f.log.WarnContext(ctx, "the configuration is written for v0.11 or earlier, which the next version will no longer read: convert it with `urbanist-timetable config tidy`")
-	}
 	saved, err := f.app.OpenSaved(file, f.saved)
 	if err == nil {
 		f.saved = saved

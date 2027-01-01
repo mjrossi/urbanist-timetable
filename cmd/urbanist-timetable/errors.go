@@ -230,8 +230,6 @@ func hint(err error) string {
 		return fmt.Sprintf("run `%s --help`", usage.command)
 	case errors.As(err, &noConfig):
 		return "create one with `urbanist-timetable config add`, or see `urbanist-timetable config example`"
-	case errors.Is(err, configedit.ErrOldFormat):
-		return "convert it with `urbanist-timetable config tidy`, then try again"
 	case errors.Is(err, configedit.ErrSecret):
 		return "set it as an environment variable, and write ${NAME} in its place"
 	case errors.As(err, &keys):

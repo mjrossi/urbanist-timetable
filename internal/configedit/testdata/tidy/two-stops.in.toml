@@ -5,13 +5,13 @@ system = "mta-subway"
 name = "home"
 
 [[boards.stops]]
-provider = "nyc"
+system = "nyc"
 stop = "127N"
 
 [boards.stops.fallback]
-provider = "nyc"
+system = "nyc"
 stop = "128N"
 
 [[boards.stops]]
-provider = "nyc"
+system = "nyc"
 stop = "725N"

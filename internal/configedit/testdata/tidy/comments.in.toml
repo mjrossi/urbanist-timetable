@@ -1,12 +1,11 @@
 # top
 
-# zone above
-timezone = "UTC"  # zone beside
-
 # clock above
 [clock]  # clock beside
 # url above
 url = "http://192.168.1.50"  # url beside
+# zone above
+timezone = "UTC"  # zone beside
 # url below
 
 # clock end
@@ -21,20 +20,20 @@ system = "bart"  # system beside
 [[boards]]  # board beside
 # name above
 name = "a"  # name beside
-# hours above
-active_hours = "06:30-23:30"  # hours beside
 
 # board end
 
 # board clock above
 [boards.clock]  # board clock beside
+# hours above
+active_hours = "06:30-23:30"  # hours beside
 layout = "rows"  # layout beside
 
 # board clock end
 
 # stop above
 [[boards.stops]]  # stop beside
-provider = "bart"  # provider beside
+system = "bart"  # provider beside
 stop = "EMBR"  # stop id beside
 lines = [
   "Red-S",  # line beside
@@ -47,7 +46,7 @@ lines = [
 
 # fallback above
 [boards.stops.fallback]  # fallback beside
-provider = "bart"
+system = "bart"
 stop = "MONT"
 
 # [[boards]]

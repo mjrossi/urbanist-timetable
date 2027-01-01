@@ -240,9 +240,6 @@ func TestSetErrors(t *testing.T) {
 			}
 		})
 	}
-	if _, err := configedit.Set("timezone = \"UTC\"\n"+harvard, configedit.Change{Stop: -1, Key: "window", Value: `"60m"`}); !errors.Is(err, configedit.ErrOldFormat) {
-		t.Errorf("old format: err = %v", err)
-	}
 	for _, secret := range [][2]string{{"clock.password", `"hunter2"`}, {"clock.url", `"http://me:hunter2@c"`}, {"clock.url", `"me:hunter2@c/x"`}, {"clock.url", `"me:hunter\u0032@c"`}} {
 		_, err := configedit.Set(harvard, configedit.Change{Board: -1, Stop: -1, Key: secret[0], Value: secret[1]})
 		if !errors.Is(err, configedit.ErrSecret) || strings.Contains(err.Error(), "hunter2") {

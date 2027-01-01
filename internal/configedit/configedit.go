@@ -51,10 +51,6 @@ const Header = "# Written by `urbanist-timetable config add`.\n" +
 	"# [clock]\n" +
 	"# url = \"http://192.168.1.50\"\n"
 
-// ErrOldFormat reports a file in the format of v0.11 and earlier, which only
-// Tidy changes.
-var ErrOldFormat = errors.New("the file is written for v0.11 or earlier")
-
 // ErrOneLine reports a file whose boards or stops are in one list, which only a
 // person can change.
 var ErrOneLine = errors.New("the file has its boards or stops on one line")
@@ -66,9 +62,6 @@ func Append(old string, b Board) (src, added string, err error) {
 	file, err := config.Decode([]byte(old))
 	if err != nil {
 		return "", "", err
-	}
-	if file.Old() {
-		return "", "", ErrOldFormat
 	}
 	if len(file.Boards()) > 0 {
 		if err := CanSet(old, 0, -1); errors.Is(err, ErrOneLine) {
@@ -133,9 +126,6 @@ func RemoveBoard(src, name string, sections bool) (out string, unused []string, 
 	file, err := config.Decode([]byte(src))
 	if err != nil {
 		return "", nil, err
-	}
-	if file.Old() {
-		return "", nil, ErrOldFormat
 	}
 	board := -1
 	n := 0

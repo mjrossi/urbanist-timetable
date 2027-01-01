@@ -32,7 +32,7 @@ var (
 // keys and credentials written in it are hidden, and ${NAME} references
 // kept. It returns "" when src cannot be read.
 func Mask(src string) string {
-	out, err := rewriteKeys(src, func(key []string, _, value edit, text string) []edit {
+	out, err := rewriteKeys(src, func(key []string, value edit, text string) []edit {
 		if slices.Equal(key, []string{"clock", "url"}) && !strings.Contains(text, "://") {
 			// The clock's address works without a scheme.
 			host := text

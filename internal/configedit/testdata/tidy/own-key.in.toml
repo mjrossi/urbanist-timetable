@@ -16,5 +16,5 @@ X-Api-Key = "${BOSTON_KEY}"
 [[boards]]
 name = "clark"
 [[boards.stops]]
-provider = "chicago"
+system = "chicago"
 stop = "40380"

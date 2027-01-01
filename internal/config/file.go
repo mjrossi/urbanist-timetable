@@ -20,15 +20,10 @@ import (
 // expanded, and nothing is validated. The zero value is an empty file.
 type File struct {
 	cfg     Config
-	old     bool
 	ignored []string
 	// credits holds what the [providers] sections say about their data.
 	credits map[string]SourceCredit
 }
-
-// Old reports whether the file is in the format of v0.11 and earlier. The
-// File holds it as the new one.
-func (f *File) Old() bool { return f.old }
 
 // Read decodes the file at path. The File is never nil: with an error it
 // holds what could be decoded, so completion and suggestions work on a file
@@ -59,12 +54,7 @@ func decode(b []byte) (*File, error) {
 	var f File
 	dec := toml.NewDecoder(bytes.NewReader(b))
 	dec.DisallowUnknownFields()
-	if dec.Decode(&f.cfg) != nil {
-		var err error
-		if f.cfg, err = decodeLegacy(b); err == nil {
-			f.old = true
-			return &f, nil
-		}
+	if err := dec.Decode(&f.cfg); err != nil {
 		var strict *toml.StrictMissingError
 		if errors.As(err, &strict) {
 			return &f, unknownSettings(strict)

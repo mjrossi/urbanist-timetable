@@ -26,7 +26,7 @@ import (
 func tidyCommand() *cli.Command {
 	return &cli.Command{
 		Name:  "tidy",
-		Usage: "put the configuration file in order, and in the current format",
+		Usage: "put the configuration file in order",
 		Description: "Orders the file: settings for everything, the clock, provider sections,\n" +
 			"and boards. Shortens boards with one stop, and leaves out sections that\n" +
 			"verified systems do not need. Comments stay, and so does what the file\n" +
@@ -56,12 +56,8 @@ func tidyConfig(ctx context.Context, c *cli.Command) error {
 		return err
 	}
 	noteRenamed(c.Root().ErrWriter, file, src)
-	const newFormat = "v0.11 and earlier cannot read the new format: update the clock's container first, if you use one."
 	w := c.Root().Writer
 	if c.Bool("stdout") {
-		if file.Old() {
-			fmt.Fprintln(c.Root().ErrWriter, newFormat)
-		}
 		_, err := io.WriteString(w, src)
 		return err
 	}
@@ -78,9 +74,6 @@ func tidyConfig(ctx context.Context, c *cli.Command) error {
 	}
 
 	showChange(w, old, src)
-	if file.Old() {
-		fmt.Fprintln(w, newFormat)
-	}
 	if !c.Bool("yes") {
 		ok, err := newPrompter(c).confirm(ctx, "Save this to "+path+"?")
 		if err != nil {

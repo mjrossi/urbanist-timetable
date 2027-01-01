@@ -184,8 +184,6 @@ func notSaved(err error) string {
 func fileProblem(err error) *problem {
 	var path *fs.PathError
 	switch {
-	case errors.Is(err, configedit.ErrOldFormat):
-		return newProblem(http.StatusConflict, "The configuration file is written for version 0.11 or earlier. Convert it with `urbanist-timetable config tidy`, then it can be changed here.")
 	case errors.Is(err, configedit.ErrOneLine):
 		return newProblem(http.StatusConflict, "The configuration file has its boards or stops on one line. Write each under its own [[boards]] or [[boards.stops]], then they can be changed here.")
 	case errors.Is(err, app.ErrDanglingLink):
