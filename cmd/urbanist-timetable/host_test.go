@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/go-cmp/cmp"
 )
@@ -183,6 +184,12 @@ func TestHost(t *testing.T) {
 	}
 	if err := stop(); err == nil || err.Error() != "context canceled" {
 		t.Errorf("stopped with %v", err)
+	}
+	// CTA does not answer here, which the log says once BART is loaded.
+	for end := time.Now().Add(10 * time.Second); !strings.Contains(log.String(), "could not be loaded"); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("the systems are not loaded at the start:\n%s", log)
+		}
 	}
 	said := log.String()
 

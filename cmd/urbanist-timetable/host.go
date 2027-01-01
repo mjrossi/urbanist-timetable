@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"text/tabwriter"
 	"time"
 
@@ -109,13 +110,13 @@ func host(ctx context.Context, c *cli.Command) error {
 
 	log := newLogger(c)
 	private := hosting.PrivateLog(log)
+	shared := &app.App{
+		Dir: &directory.Directory{}, Now: clock, Pool: &source.Pool{}, Env: keys,
+		Options: []providers.Option{providers.WithScheduleCache(cacheDir(c)), providers.WithLogger(private)},
+		Rules:   app.Rules{Only: systems, NoSections: true, NoClock: true},
+	}
 	site, err := hosting.New(hosting.Config{
-		App: &app.App{
-			Dir: &directory.Directory{}, Now: clock, Pool: &source.Pool{}, Env: keys,
-			Options: []providers.Option{providers.WithScheduleCache(cacheDir(c)), providers.WithLogger(private)},
-			Rules:   app.Rules{Only: systems, NoSections: true, NoClock: true},
-		},
-		Store: store, PublicURL: address, Pages: web.Hosted(), Log: log, Address: visitorAddress(c.String("client-address")),
+		App: shared, Store: store, PublicURL: address, Pages: web.Hosted(), Log: log, Address: visitorAddress(c.String("client-address")),
 	})
 	if err != nil {
 		return err
@@ -130,6 +131,12 @@ func host(ctx context.Context, c *cli.Command) error {
 	}
 	at, _ := browserAddress(listener.Addr())
 	log.InfoContext(ctx, "serving", slog.String("site", address), slog.String("listening", at), slog.Any("systems", systems), slog.String("version", version))
+	// Not before it answers, so that a health check does not wait for the agencies.
+	loading, stop := context.WithCancel(ctx)
+	var loads sync.WaitGroup
+	loads.Go(func() { shared.Preload(loading, systems, log) })
+	defer loads.Wait()
+	defer stop()
 	return serveUntilDone(ctx, listener, &http.Server{Handler: site, ReadTimeout: bodyWait}, private)
 }
 
