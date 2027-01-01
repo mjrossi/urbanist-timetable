@@ -23,6 +23,9 @@ type Access struct {
 	PublicURLs []string
 	// Password is asked for on every page, unless it is empty.
 	Password string
+	// OnlyPublic answers to the hosts of PublicURLs alone, which must be HTTPS,
+	// and not to IP addresses or localhost. /healthz answers to any.
+	OnlyPublic bool
 	// Log is told of wrong passwords. It may be nil.
 	Log *slog.Logger
 }
@@ -50,12 +53,18 @@ const otherOrigin = "Changes from another address are refused. If this is your o
 // so only known ones are answered.
 func Secure(h http.Handler, a Access) (http.Handler, error) {
 	cross := http.NewCrossOriginProtection()
-	hosts := map[string]bool{"localhost": true}
+	hosts := map[string]bool{"localhost": !a.OnlyPublic}
+	if a.OnlyPublic && len(a.PublicURLs) == 0 {
+		return nil, errors.New("a public site needs its address")
+	}
 	for _, raw := range a.PublicURLs {
 		u, err := url.Parse(strings.TrimSpace(raw))
 		if err != nil || u.Scheme != "http" && u.Scheme != "https" || u.Hostname() == "" ||
 			strings.Trim(u.Path, "/") != "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
 			return nil, errors.New("the public URL must be an address such as https://timetable.example.org, without a path")
+		}
+		if a.OnlyPublic && u.Scheme != "https" {
+			return nil, errors.New("the address of a public site must start with https://")
 		}
 		if err := cross.AddTrustedOrigin(u.Scheme + "://" + u.Host); err != nil {
 			return nil, err
@@ -63,7 +72,11 @@ func Secure(h http.Handler, a Access) (http.Handler, error) {
 		hosts[strings.ToLower(u.Hostname())] = true
 	}
 	cross.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		writeProblem(w, newProblem(http.StatusForbidden, otherOrigin))
+		text := otherOrigin
+		if a.OnlyPublic {
+			text = "Changes from another address are refused."
+		}
+		writeProblem(w, newProblem(http.StatusForbidden, text))
 	}))
 	next := cross.Handler(h)
 	want := sha256.Sum256([]byte(a.Password))
@@ -73,7 +86,14 @@ func Secure(h http.Handler, a Access) (http.Handler, error) {
 		head.Set("Content-Security-Policy", contentPolicy)
 		head.Set("X-Content-Type-Options", "nosniff")
 		head.Set("Referrer-Policy", "no-referrer")
-		if !allowed(r.Host, hosts) {
+		if a.OnlyPublic {
+			head.Set("Strict-Transport-Security", "max-age=31536000")
+			// A host checks a machine by its IP address.
+			if r.URL.Path != "/healthz" && !hosts[strings.ToLower(hostname(r.Host))] {
+				http.Error(w, "There is no site with this name here.", http.StatusMisdirectedRequest)
+				return
+			}
+		} else if !allowed(r.Host, hosts) {
 			http.Error(w, wrongHost, http.StatusMisdirectedRequest)
 			return
 		}
@@ -104,15 +124,18 @@ func Secure(h http.Handler, a Access) (http.Handler, error) {
 // allowed reports whether host, with or without a port, is an IP address or
 // one of names.
 func allowed(host string, names map[string]bool) bool {
-	name := host
-	if h, _, err := net.SplitHostPort(host); err == nil {
-		name = h
-	}
-	name = strings.TrimSuffix(strings.TrimPrefix(name, "["), "]")
+	name := hostname(host)
 	if _, err := netip.ParseAddr(name); err == nil {
 		return true
 	}
 	return names[strings.ToLower(name)]
+}
+
+func hostname(host string) string {
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	return strings.TrimSuffix(strings.TrimPrefix(host, "["), "]")
 }
 
 // wrongEvery is how often wrong passwords are logged at most, so that guessing

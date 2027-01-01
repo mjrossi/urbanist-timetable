@@ -11,8 +11,10 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"mime"
 	"net/http"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -77,7 +79,7 @@ func (s *Server) save(r *http.Request, do change) (changedBody, error) {
 	if given == "" {
 		return changedBody{}, newProblem(http.StatusPreconditionRequired, "Give the version that you change, from /api/v1/config, in If-Match.")
 	}
-	f, err := s.config.App.ReadForChange()
+	f, err := s.read(r.Context())
 	if err != nil {
 		return changedBody{}, err
 	}
@@ -113,7 +115,7 @@ func (s *Server) save(r *http.Request, do change) (changedBody, error) {
 
 // versionOf tells one text of the file from another, and nothing about it.
 func (s *Server) versionOf(f app.File) string {
-	m := hmac.New(sha256.New, s.key[:])
+	m := hmac.New(sha256.New, s.key)
 	_, _ = io.WriteString(m, f.Text)
 	return `"` + hex.EncodeToString(m.Sum(nil)[:16]) + `"`
 }
@@ -140,6 +142,9 @@ func (s *Server) refuse(w http.ResponseWriter, r *http.Request, err error) {
 	default:
 		s.config.Log.WarnContext(r.Context(), "the configuration was not changed", slog.String("path", r.URL.Path), logs.Err(err))
 		p = fileProblem(err)
+		if s.config.Read != nil {
+			p = newProblem(http.StatusServiceUnavailable, "Your boards cannot be reached now. Try again in a moment.")
+		}
 		if errors.As(err, &failed) {
 			p = newProblem(http.StatusForbidden, notSaved(failed))
 		}
@@ -179,23 +184,29 @@ func read(r *http.Request, into any) error {
 	return nil
 }
 
-func changeSettings(_ *api, r *http.Request) (change, []string, error) {
+func changeSettings(a *api, r *http.Request) (change, []string, error) {
 	var in struct {
 		Values app.Values `json:"values"`
 	}
 	if err := read(r, &in); err != nil {
 		return nil, nil, err
 	}
+	if err := a.App.Rules.Allows(in.Values); err != nil {
+		return nil, nil, err
+	}
 	return func(f app.File) (app.Edited, error) { return app.ChangeSettings(f, in.Values) }, nil, nil
 }
 
-func changeBoard(_ *api, r *http.Request) (change, []string, error) {
+func changeBoard(a *api, r *http.Request) (change, []string, error) {
 	var in struct {
 		Name   *string            `json:"name"`
 		Values app.Values         `json:"values"`
 		Stops  map[int]app.Values `json:"stops"`
 	}
 	if err := read(r, &in); err != nil {
+		return nil, nil, err
+	}
+	if err := a.App.Rules.Allows(append(slices.Collect(maps.Values(in.Stops)), in.Values)...); err != nil {
 		return nil, nil, err
 	}
 	c := app.BoardChange{Name: r.PathValue("name"), Values: in.Values, Stops: in.Stops}
@@ -248,6 +259,9 @@ func addBoard(a *api, r *http.Request) (change, []string, error) {
 	}
 	if in.OnClock != nil && !*in.OnClock {
 		values["clock.show"] = false
+	}
+	if err := a.App.Rules.Allows(values); err != nil {
+		return nil, nil, err
 	}
 	b := app.NewBoard{Name: in.Name, Values: values}
 	if _, ok := a.File.Blocks()[in.System]; ok {

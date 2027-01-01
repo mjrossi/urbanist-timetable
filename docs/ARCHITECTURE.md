@@ -80,6 +80,8 @@ directory IDs.
 | `internal/app` | what a user interface does, without showing it: opening systems (`App.OpenSource`, `OpenNew`), what to fetch for boards (`App.Boards`), helping stop searches (`RankStops`, `SuggestStops`), checking a new board's stops (`App.CheckStops`), and changing the configuration file: a change as data (`BoardChange`, `NewBoard`), what a page may not change (`Locked`), and reading and saving (`App.ReadForChange`, `File.Save`) | `transit`, `catalog`, `providers`, `atomicfile`, `awtrix`, `config`, `configedit`, `directory`, `fetch`, `fold`, `scheduler`, `source`, `suggest`, `tomlout` |
 | `internal/service` | running the boards of a configuration on its clock (`Clock`), also as it changes (`Live`) | `transit`, `awtrix`, `app`, `clockout`, `config`, `scheduler`, `logs` |
 | `internal/httpapi` | the API that `serve` answers, its caches (`memo`, `pool`), the changes it saves (`Server.write`), and who may use it (`Secure`) | `transit`, `catalog`, `app`, `atomicfile`, `config`, `configedit`, `directory`, `fetch`, `display` (`Clean`, `NextText`), `logs` |
+| `internal/accounts` | the accounts of a hosted site in SQLite, with their links, sessions and boards; no command uses it yet | nothing of ours |
+| `internal/hosting` | a site with accounts: signing in with a link, devices, and one `httpapi.Server` for each account in use; no command runs it yet | `accounts`, `app`, `config`, `configedit`, `httpapi`, `logs` |
 | `internal/reload` | noticing that a file changed, once two reads agree, or at once after a save (`Watcher`) | none |
 | `internal/web` | the embedded pages, which use the API. There is no template: each page holds a copy of the masthead, nav and footer, and a test keeps them equal | none |
 | `internal/configedit` | changing the configuration file as text, so comments stay: adding or removing a board (`Append`, `RemoveBoard`), changing settings (`Set`), ordering the file (`Tidy`), comparing what two files mean (`SameMeaning`), and hiding secrets in one for showing (`Mask`) | `transit`, `catalog`, `atomicfile`, `config`, `directory`, `fold`, `render`, `display`, `tomlout` |
@@ -134,8 +136,14 @@ Rules, from [CLAUDE.md](../CLAUDE.md):
   search of the last 15 minutes (`App.Holding`).
 - Every system opened by name or from a configuration goes through `app.App`. What
   may differ between places that run it is data there: `App.Env` finds the agencies'
-  keys, and `App.Rules` limits the systems and refuses a file's own sections. Every
+  keys, and `App.Rules` limits the systems and refuses a file's own sections and clock settings. Every
   command uses the environment and no rules, and the clock cannot be run with any.
+- On a hosted site, a request passes `httpapi.Secure` (the site's own name, other
+  websites), then the session check, then its account's limit, and reaches the
+  `httpapi.Server` of that account. Accounts share the `App`, and with it open
+  systems and their caches. Each has its own boards, answers and searches, which are
+  dropped 30 minutes after its last request. What it saves must pass
+  `app.CheckDocument`, and replaces only the text that was read.
 - Shared caches inside providers let boards on the same feed share one
   download:
 

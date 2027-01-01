@@ -4,15 +4,16 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/mjrossi/urbanist-timetable/internal/config"
 	"github.com/mjrossi/urbanist-timetable/internal/directory"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit/catalog"
 )
 
-// Rules limit which systems an App uses. The zero value allows all there are.
-// A file that is not trusted needs both: Only does not look at the addresses in
-// its sections.
+// Rules limit what an App does. The zero value allows all there is. A file that
+// is not trusted needs every one: Only does not look at the addresses in its
+// sections.
 type Rules struct {
 	// Only, unless nil, lists the verified systems that may be used. Systems
 	// from a directory are then refused.
@@ -20,6 +21,20 @@ type Rules struct {
 	// NoSections refuses the [providers] sections of a file, whose addresses
 	// this computer would fetch.
 	NoSections bool
+	// NoClock refuses the settings of a clock.
+	NoClock bool
+}
+
+// Allows refuses values that set what the rules leave out.
+func (r Rules) Allows(values ...Values) error {
+	for _, v := range values {
+		for key := range v {
+			if r.NoClock && strings.HasPrefix(key, "clock.") {
+				return notHere("clock")
+			}
+		}
+	}
+	return nil
 }
 
 // NotOfferedError is a system that the rules do not allow.
