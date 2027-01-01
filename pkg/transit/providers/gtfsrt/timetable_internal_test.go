@@ -756,19 +756,23 @@ func TestStopTimesAfterRefresh(t *testing.T) {
 	}
 }
 
-func TestTripHeadsign(t *testing.T) {
+func TestHeadsignAt(t *testing.T) {
 	s := &static{
 		trips: map[string]tripInfo{"named": {headsign: "Harbor"}, "bare": {}},
 		stops: map[string]stopInfo{"P": {name: "Central"}, "P1": {name: "Central A", parent: "P"}},
 	}
-	tests := []struct{ trip, last, want string }{
-		{"named", "P1", "Harbor"},
-		{"bare", "P1", "Central"}, // the last stop's station
-		{"bare", "", ""},          // nothing to go by
+	tests := []struct {
+		at   stopTime
+		want string
+	}{
+		{stopTime{trip: "named", last: "P1", headsign: "Loop"}, "Loop"},
+		{stopTime{trip: "named", last: "P1"}, "Harbor"},
+		{stopTime{trip: "bare", last: "P1"}, "Central"}, // the last stop's station
+		{stopTime{trip: "bare"}, ""},                    // nothing to go by
 	}
 	for _, tt := range tests {
-		if got := s.tripHeadsign(tt.trip, tt.last); got != tt.want {
-			t.Errorf("tripHeadsign(%q, %q) = %q, want %q", tt.trip, tt.last, got, tt.want)
+		if got := s.headsignAt(tt.at); got != tt.want {
+			t.Errorf("headsignAt(%+v) = %q, want %q", tt.at, got, tt.want)
 		}
 	}
 }
@@ -1040,5 +1044,81 @@ func TestUnknownStopIsNotScanned(t *testing.T) {
 	}
 	if kept := p.currentStatic().tt.stops; len(kept) != 0 {
 		t.Errorf("stop times kept for stops the schedule lacks: %v", kept)
+	}
+}
+
+// Chicago's trips have no trip_headsign: stop_headsign says where a train goes,
+// and changes along the way of one that goes around the Loop and back.
+func TestStopHeadsign(t *testing.T) {
+	s := newTown(t, townWith(map[string]string{
+		"stop_times.txt": `trip_id,arrival_time,departure_time,stop_id,stop_sequence,stop_headsign
+t1,08:00:00,08:00:00,T,1,
+t1,08:10:00,08:10:00,S1,2,Express
+t1,08:20:00,08:20:00,U,3,Express
+nohead,08:30:00,08:30:00,T,1,Loop
+nohead,08:40:00,08:40:00,S1,2,Loop
+nohead,08:45:00,08:45:00,S2,3,Market
+nohead,08:55:00,08:55:00,S1,4,Market
+nohead,09:00:00,09:00:00,T,5,Market
+`,
+		"frequencies.txt": "",
+	}))
+	// Yesterday's run of a trip that the timetable plans only for today, and a
+	// second vehicle on a trip.
+	s.setFeed(
+		tripEntity("nohead", "20260329", "", 0, stopUpdate(2, "S1", 0, timeOf(at(2026, 3, 30, 8, 5))), stopUpdate(5, "T", 0, timeOf(at(2026, 3, 30, 8, 50)))),
+		tripEntity("t1", "20260330", "", 0, stopUpdate(2, "S1", 0, timeOf(at(2026, 3, 30, 8, 10))), stopUpdate(3, "U", 0, timeOf(at(2026, 3, 30, 8, 20)))),
+		tripEntity("t1", "20260330", "", 0, stopUpdate(0, "S1", 0, timeOf(at(2026, 3, 30, 8, 12))), stopUpdate(0, "U", 0, timeOf(at(2026, 3, 30, 8, 22)))),
+	)
+	dir := t.TempDir()
+	for _, process := range []string{"read from stop_times.txt", "read from the saved index"} {
+		t.Run(process, func(t *testing.T) {
+			p := s.provider(t, true, WithCacheDir(dir))
+			deps, err := p.Departures(t.Context(), transit.Query{StopID: "S1", Now: monday8, Window: time.Hour})
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := []plannedRow{
+				{"Mon 08:05", "08:05", "2", "Loop", true, "scheduled"},
+				{"Mon 08:10", "08:10", "1", "Express", true, "scheduled"},
+				{"Mon 08:12", "08:12", "1", "Express", true, "scheduled"},
+				{"Mon 08:40", "08:40", "2", "Loop", false, "scheduled"},
+				{"Mon 08:55", "08:55", "2", "Market", false, "scheduled"},
+			}
+			if diff := cmp.Diff(want, rows(deps)); diff != "" {
+				t.Errorf("departures (-want +got):\n%s", diff)
+			}
+			lines, err := p.StopLines(t.Context(), []string{"S1", "T"}, monday8)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := map[string][]string{}
+			for id, ls := range lines {
+				for _, l := range ls {
+					got[id] = append(got[id], l.Line.ShortName+" to "+strings.Join(l.Headsigns, "|"))
+				}
+			}
+			wantLines := map[string][]string{"S1": {"1 to Express", "2 to Loop|Market"}, "T": {"1 to Harbor", "2 to Loop"}}
+			if diff := cmp.Diff(wantLines, got); diff != "" {
+				t.Errorf("lines (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// An index in an earlier format is read again from the schedule.
+func TestOldStopIndexIsReplaced(t *testing.T) {
+	dir := t.TempDir()
+	s := newTown(t, town)
+	scans(t, s, dir, 1)
+	index := mustGlob(t, filepath.Join(dir, "*.stops"))[0]
+	if err := os.WriteFile(index, []byte("v2,S\nt1,29400,2,28800,U\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := scans(t, s, dir, 2); got != 1 {
+		t.Errorf("%d scans for two processes, want 1", got)
+	}
+	if b, err := os.ReadFile(index); err != nil || !strings.HasPrefix(string(b), indexVersion+",S\n") {
+		t.Errorf("index = %.20q, err %v; want it in format %s", b, err, indexVersion)
 	}
 }

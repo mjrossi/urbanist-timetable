@@ -26,7 +26,7 @@ import (
 const scanGather = 100 * time.Millisecond
 
 // indexVersion names the format of persisted stop indexes.
-const indexVersion = "v2"
+const indexVersion = "v3"
 
 // stopTime is one boardable timetabled departure from a stop: not the trip's
 // last stop, and not one with pickup_type 1.
@@ -43,6 +43,9 @@ type stopTime struct {
 	// last is the stop_id of the trip's last stop, for trips without a
 	// headsign, or empty when unknown.
 	last string
+	// headsign is where the trip says it goes at this stop, which can change
+	// along the way, or empty when the schedule gives one for the whole trip.
+	headsign string
 }
 
 // timetable reads stop times from the schedule zip for the stops that are
@@ -310,6 +313,7 @@ func (tt *timetable) scan(want map[string]bool) (map[string][]stopTime, error) {
 		prevTrip string
 		prevInfo tripInfo
 		prevOK   bool
+		in       = interner{}
 	)
 	for i := range maxSeq {
 		maxSeq[i], minSeq[i], lastStop[i] = -1, -1, -1
@@ -355,7 +359,7 @@ func (tt *timetable) scan(want map[string]bool) (map[string][]stopTime, error) {
 			}
 			found = append(found, candidate{
 				stop:     target,
-				stopTime: stopTime{trip: prevTrip, dep: dep, seq: uint32(seq)},
+				stopTime: stopTime{trip: prevTrip, dep: dep, seq: uint32(seq), headsign: in.get(r.get("stop_headsign"))},
 				pickup:   strings.Clone(r.get("pickup_type")),
 			})
 		}
@@ -408,13 +412,13 @@ func (tt *timetable) loadIndex(stop string) ([]stopTime, bool) {
 	if err != nil || len(head) != 2 || head[0] != indexVersion || head[1] != stop {
 		return nil, false
 	}
-	sts := []stopTime{}
+	sts, in := []stopTime{}, interner{}
 	for {
 		rec, err := cr.Read()
 		if errors.Is(err, io.EOF) {
 			return sts, true
 		}
-		if err != nil || len(rec) != 5 {
+		if err != nil || len(rec) != 6 {
 			return nil, false
 		}
 		dep, err1 := strconv.ParseInt(rec[1], 10, 32)
@@ -426,7 +430,7 @@ func (tt *timetable) loadIndex(stop string) ([]stopTime, bool) {
 		if _, ok := tt.st.trips[rec[0]]; !ok {
 			return nil, false
 		}
-		sts = append(sts, stopTime{trip: rec[0], dep: int32(dep), seq: uint32(seq), start: int32(start), last: rec[4]})
+		sts = append(sts, stopTime{trip: strings.Clone(rec[0]), dep: int32(dep), seq: uint32(seq), start: int32(start), last: in.get(rec[4]), headsign: in.get(rec[5])})
 	}
 }
 
@@ -448,7 +452,7 @@ func (tt *timetable) saveIndex(stop string, sts []stopTime) {
 	cw := csv.NewWriter(w)
 	_ = cw.Write([]string{indexVersion, stop})
 	for _, s := range sts {
-		_ = cw.Write([]string{s.trip, strconv.Itoa(int(s.dep)), strconv.FormatUint(uint64(s.seq), 10), strconv.Itoa(int(s.start)), s.last})
+		_ = cw.Write([]string{s.trip, strconv.Itoa(int(s.dep)), strconv.FormatUint(uint64(s.seq), 10), strconv.Itoa(int(s.start)), s.last, s.headsign})
 	}
 	cw.Flush()
 	if cw.Error() != nil || w.Flush() != nil || tmp.Close() != nil {
@@ -468,8 +472,8 @@ type planned struct {
 	// start is the trip's first departure, as seconds of the service day.
 	start int32
 	// freq marks a run of a frequency trip.
-	freq bool
-	last string
+	freq     bool
+	headsign string
 }
 
 // planned expands stop times into departures between from and to on the
@@ -492,6 +496,7 @@ func (s *static) planned(sts []stopTime, from, to time.Time) []planned {
 			continue
 		}
 		freqs := s.freqs[st.trip]
+		headsign := s.headsignAt(st)
 		for _, d := range days {
 			if !svc.runsOn(d) {
 				continue
@@ -502,7 +507,7 @@ func (s *static) planned(sts []stopTime, from, to time.Time) []planned {
 				if !at.Before(from) && !at.After(to) {
 					out = append(out, planned{
 						trip: st.trip, day: d, at: at, seq: st.seq, route: info.routeID,
-						dir: info.direction, start: start, freq: len(freqs) > 0, last: st.last,
+						dir: info.direction, start: start, freq: len(freqs) > 0, headsign: headsign,
 					})
 				}
 			}

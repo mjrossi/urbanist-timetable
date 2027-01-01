@@ -199,14 +199,14 @@ func (p *Provider) Departures(ctx context.Context, q transit.Query) ([]transit.D
 	if err != nil {
 		return nil, err
 	}
-	st, plans, hasTimes, ttErr := p.timetabled(ctx, st, q)
+	st, sts, plans, ttErr := p.timetabled(ctx, st, q)
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	o := outcome{
 		realtime: len(p.cfg.RealtimeURLs) > 0, schedule: st != nil, scheduleErr: staticErr,
 		feedsLoaded: len(feeds), feedProblems: problems, servedByOK: servedByOK, servedByFailed: servedByFailed,
-		hasTimes: hasTimes, planned: len(plans), timetableErr: ttErr,
+		hasTimes: len(sts) > 0, planned: len(plans), timetableErr: ttErr,
 	}
 	if st != nil {
 		_, o.stopKnown = st.stops[q.StopID]
@@ -220,7 +220,7 @@ func (p *Provider) Departures(ctx context.Context, q transit.Query) ([]transit.D
 	out, used, shown := merge(st, plans, feeds, q)
 	var live []transit.Departure
 	for _, f := range feeds {
-		live = append(live, departures(st, f, q, used, shown)...)
+		live = append(live, departures(st, f, q, sts, used, shown)...)
 	}
 	if dup := duplicatedLines(out, live); len(dup) > 0 {
 		out = slices.DeleteFunc(out, func(d transit.Departure) bool { return dup[d.Line.ID] && !d.Realtime() })
@@ -312,22 +312,22 @@ func (p *Provider) readFeeds(ctx context.Context, st *static, q transit.Query) (
 	return feeds, problems, servedByOK, servedByFailed, nil
 }
 
-// timetabled returns the trips the timetable plans at q.StopID, with the
-// schedule they came from, which a refresh may have replaced, and whether
-// the stop has any stop times at all.
-func (p *Provider) timetabled(ctx context.Context, st *static, q transit.Query) (_ *static, plans []planned, hasTimes bool, err error) {
+// timetabled returns all stop times at q.StopID and the trips they plan around
+// the query's window, with the schedule they came from, which a refresh may
+// have replaced.
+func (p *Provider) timetabled(ctx context.Context, st *static, q transit.Query) (*static, []stopTime, []planned, error) {
 	if st == nil || st.tt == nil || !p.timetableOn() {
-		return st, nil, false, nil
+		return st, nil, nil, nil
 	}
 	// Trips are looked for from a while before q.Now, since a late one can
 	// still be ahead, and a little after the window for early ones.
 	from, to := q.Now.Add(-maxDelay), q.Now.Add(q.Window+maxEarly)
 	st, sts, err := p.stopTimes(ctx, st, q.StopID)
 	if err != nil {
-		return st, nil, false, fmt.Errorf("timetable: %w", err)
+		return st, nil, nil, fmt.Errorf("timetable: %w", err)
 	}
-	plans = st.planned(sts, from, to)
-	return st, plans, len(sts) > 0, nil
+	plans := st.planned(sts, from, to)
+	return st, sts, plans, nil
 }
 
 // stopTimes reads id's stop times from st's timetable, or from the current
@@ -522,7 +522,7 @@ func (s *static) stopLines(sts []stopTime) []transit.StopLine {
 	var lines []transit.StopLine
 	for _, t := range sts {
 		if routeID := s.trips[t.trip].routeID; routeID != "" {
-			lines = transit.AddStopLine(lines, s.routeLine(routeID), s.tripHeadsign(t.trip, t.last))
+			lines = transit.AddStopLine(lines, s.routeLine(routeID), s.headsignAt(t))
 		}
 	}
 	slices.SortFunc(lines, func(a, b transit.StopLine) int { return transit.CompareLines(a.Line, b.Line) })

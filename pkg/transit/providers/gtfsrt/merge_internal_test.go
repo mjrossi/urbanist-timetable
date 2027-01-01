@@ -15,7 +15,7 @@ func TestEachFeedKeepsItsTime(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	st, plans, _, err := p.timetabled(t.Context(), st, q)
+	st, sts, plans, err := p.timetabled(t.Context(), st, q)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,7 +33,7 @@ func TestEachFeedKeepsItsTime(t *testing.T) {
 	}
 	deps, used, shown := merge(st, plans, feeds, q)
 	for _, f := range feeds {
-		deps = append(deps, departures(st, f, q, used, shown)...)
+		deps = append(deps, departures(st, f, q, sts, used, shown)...)
 	}
 	got := map[string]int64{}
 	for _, d := range deps {

@@ -49,6 +49,9 @@ version may break configuration.
 - Wrong passwords for the web app are logged, at most once a minute.
 - In the web app, the letter beside a board's name points to its fallback while the
   times are from there. The API marks the sources in use with `used`.
+- Destinations come from `stop_headsign` where a schedule gives it, so a Brown Line train
+  into the Loop says "Loop", not "Kimball". A destination filter that named the old text
+  needs the new one.
 - Asking for a stop that an agency does not have no longer reads its whole timetable, or
   leaves a file in the cache directory.
 

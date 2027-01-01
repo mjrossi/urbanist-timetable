@@ -1,6 +1,7 @@
 package gtfsrt
 
 import (
+	"cmp"
 	"strconv"
 
 	"github.com/mjrossi/urbanist-timetable/pkg/transit"
@@ -69,10 +70,14 @@ func directionLabel(dir int) string {
 	return strconv.Itoa(dir)
 }
 
-// headsign uses the schedule's trip headsign, or the name of the last stop
-// in the update. Some agencies, like the New York subway, use realtime trip
-// IDs that do not match their schedule.
-func (s *static) headsign(tu tripUpdate) string {
+// headsign is where tu's trip goes from the stop at stu: the headsign in sts,
+// the stop times there, or the schedule's for the trip, or the name of the last
+// stop in the update. Some agencies, like the New York subway, use realtime
+// trip IDs that do not match their schedule.
+func (s *static) headsign(tu tripUpdate, stu stopTimeUpdate, sts []stopTime) string {
+	if h := stopHeadsign(sts, tu.tripID, stu); h != "" {
+		return h
+	}
 	if s != nil {
 		if h := s.trips[tu.tripID].headsign; h != "" {
 			return h
@@ -88,12 +93,29 @@ func (s *static) headsign(tu tripUpdate) string {
 	return s.stopTitle(last)
 }
 
-// tripHeadsign is a trip's headsign, or the name of last, its last stop.
-func (s *static) tripHeadsign(trip, last string) string {
-	if h := s.trips[trip].headsign; h != "" {
+// stopHeadsign is the headsign that sts gives the trip at stu. A trip can stop
+// at a station twice, and stop_sequence tells which time it is.
+func stopHeadsign(sts []stopTime, trip string, stu stopTimeUpdate) string {
+	first := ""
+	for _, t := range sts {
+		if t.trip != trip {
+			continue
+		}
+		if !stu.hasSeq || t.seq == stu.seq {
+			return t.headsign
+		}
+		first = cmp.Or(first, t.headsign)
+	}
+	return first
+}
+
+// headsignAt is where t's trip goes from the stop: the headsign there, the
+// trip's own, or the name of its last stop.
+func (s *static) headsignAt(t stopTime) string {
+	if h := cmp.Or(t.headsign, s.trips[t.trip].headsign); h != "" {
 		return h
 	}
-	return s.stopTitle(last)
+	return s.stopTitle(t.last)
 }
 
 // stopTitle names a stop after its parent station when it has one.
