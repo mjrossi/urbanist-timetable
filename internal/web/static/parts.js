@@ -62,10 +62,12 @@ export function show(root, kids) {
 }
 
 export class Refusal extends Error {
-  constructor({ detail, field }, status) {
+  constructor({ detail, field }, status, wait) {
     super(detail);
     this.status = status;
     this.field = field;
+    // The milliseconds to wait before asking again, if the server said.
+    this.wait = wait;
   }
 }
 
@@ -117,7 +119,7 @@ async function ask(path, { headers, ...options }) {
     throw new Refusal({ detail: signedOut }, 401);
   }
   if (r.status === 204) return null;
-  if (!r.ok) throw new Refusal(type.includes('json') ? await r.json() : { detail: `The server answered ${r.status}.` }, r.status);
+  if (!r.ok) throw new Refusal(type.includes('json') ? await r.json() : { detail: `The server answered ${r.status}.` }, r.status, Number(r.headers.get('Retry-After')) * 1000 || undefined);
   if (!type.includes('json')) throw new Error('not the API');
   return r.json();
 }
@@ -439,6 +441,7 @@ export function follow(path, { after, empty, patience = 20_000 }) {
   let got = 0;
   let asked = 0;
   let timer;
+  let held = 0; // until when the server wants no requests
   let trouble = '';
   let done = false;
 
@@ -462,7 +465,7 @@ export function follow(path, { after, empty, patience = 20_000 }) {
     $('live').classList.toggle('off', !!trouble);
     put('live', trouble ? 'Not connected' : 'Connected');
     dateline();
-    $('connection-age').textContent = `${data ? `These times are ${ageOf(age)} old. ` : ''}Trying again every 30 seconds.`;
+    $('connection-age').textContent = `${data ? `These times are ${ageOf(age)} old. ` : ''}${held > Date.now() ? 'The page tries again by itself.' : 'Trying again every 30 seconds.'}`;
   };
 
   // keep gives each board the time of its answer, and puts back what it had
@@ -496,7 +499,7 @@ export function follow(path, { after, empty, patience = 20_000 }) {
       trouble = '';
     } catch (e) {
       if (mine !== asked) return;
-      if (!data && e instanceof Refusal && e.status < 500) {
+      if (!data && e instanceof Refusal && e.status < 500 && e.status !== 429) {
         // Asking again gets the same answer.
         clearInterval(ticking);
         done = true;
@@ -504,6 +507,10 @@ export function follow(path, { after, empty, patience = 20_000 }) {
         return;
       }
       trouble = e instanceof Refusal ? e.message : 'Can\u2019t reach Urbanist Timetable.';
+      if (e.wait) {
+        pause = e.wait;
+        held = Date.now() + pause;
+      }
     }
     draw();
     timer = setTimeout(refresh, pause);
@@ -513,7 +520,7 @@ export function follow(path, { after, empty, patience = 20_000 }) {
     if (document.hidden || done) return;
     draw();
     clearTimeout(timer);
-    timer = setTimeout(refresh, Math.max(0, asked + refreshEvery / 2 - Date.now()));
+    timer = setTimeout(refresh, Math.max(0, Math.max(held, asked + refreshEvery / 2) - Date.now()));
   });
   wide.addEventListener('change', () => data && draw());
   const ticking = setInterval(() => document.hidden || (!data && !trouble) || draw(), 1000);
