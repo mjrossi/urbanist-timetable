@@ -22,6 +22,9 @@ type Opener struct {
 	Dir *directory.Directory
 	// Options configure every provider opened.
 	Options []providers.Option
+	// Hold shares what is opened with the others of its Pool. Nil opens anew
+	// each time.
+	Hold *Hold
 }
 
 // TypeError is a name that is neither a block nor a system, and could not
@@ -49,6 +52,21 @@ func (e *MissingKeysError) Error() string {
 }
 func (e *MissingKeysError) Unwrap() error { return e.Err }
 
+// build builds every provider that an Opener opens. name and settings are as
+// for catalog.Resolve.
+func (o Opener) build(name string, settings map[string]any) (transit.Provider, error) {
+	if o.Hold == nil {
+		return providers.Open(name, settings, o.Options...)
+	}
+	typ, options, err := catalog.Resolve(name, settings)
+	if err != nil {
+		return nil, err
+	}
+	return o.Hold.open(typ, options, func() (transit.Provider, error) {
+		return providers.Registry(o.Options...).Build(typ, options)
+	})
+}
+
 // Open builds the provider name refers to: a [providers.NAME] block in file,
 // else a catalog or directory system, with its settings read from the
 // environment, else a provider type that needs no settings. Only that block
@@ -59,10 +77,10 @@ func (o Opener) Open(ctx context.Context, file *config.File, name string) (trans
 		return nil, err
 	}
 	if found {
-		return providers.Open(name, settings, o.Options...)
+		return o.build(name, settings)
 	}
 	if sys, ok := catalog.Get(name); ok {
-		p, err := providers.Open(name, envSettings(sys), o.Options...)
+		p, err := o.build(name, envSettings(sys))
 		var missing *catalog.MissingOptionsError
 		if errors.As(err, &missing) {
 			vars := make([]string, len(missing.Options))
@@ -76,7 +94,7 @@ func (o Opener) Open(ctx context.Context, file *config.File, name string) (trans
 	if directory.IsID(name) {
 		return o.openDirectory(ctx, name)
 	}
-	p, err := providers.Open(name, nil, o.Options...)
+	p, err := o.build(name, nil)
 	if err != nil {
 		return nil, &TypeError{Name: name, Err: err}
 	}
@@ -133,7 +151,7 @@ func (o Opener) openSchedule(typ string, settings map[string]any) (transit.Provi
 	if static == "" {
 		return nil, nil
 	}
-	return providers.Open("schedule", map[string]any{"type": typ, "static_url": static}, o.Options...)
+	return o.build("schedule", map[string]any{"type": typ, "static_url": static})
 }
 
 // OpenWithoutKeys opens what works of a block, as written, without vars, the
@@ -165,14 +183,9 @@ func (p *failing) SearchStops(context.Context, string) ([]transit.Stop, error) {
 // OpenBlocks builds every provider block once, so boards that share a
 // provider share its caches and connections.
 func (o Opener) OpenBlocks(blocks map[string]map[string]any) (map[string]transit.Provider, error) {
-	reg := providers.Registry(o.Options...)
 	out := make(map[string]transit.Provider, len(blocks))
 	for name, raw := range blocks {
-		typ, opts, err := catalog.Resolve(name, raw)
-		if err != nil {
-			return nil, fmt.Errorf("providers.%s: %w", name, err)
-		}
-		p, err := reg.Build(typ, opts)
+		p, err := o.build(name, raw)
 		if err != nil {
 			return nil, fmt.Errorf("providers.%s: %w", name, err)
 		}
@@ -199,7 +212,7 @@ func (o Opener) openBlock(sys directory.System, b directory.Block) (transit.Prov
 		}
 		return nil, err
 	}
-	return providers.Open(sys.ID, settings, o.Options...)
+	return o.build(sys.ID, settings)
 }
 
 // envSettings is the settings block for sys, with each required or
