@@ -11,12 +11,14 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/mjrossi/urbanist-timetable/internal/config"
 	"github.com/mjrossi/urbanist-timetable/internal/source"
 	"github.com/mjrossi/urbanist-timetable/pkg/awtrix"
+	"github.com/mjrossi/urbanist-timetable/pkg/transit"
 )
 
 func parse(t *testing.T, src string) *config.Config {
@@ -116,5 +118,31 @@ func TestCleanupFollowsQuietHours(t *testing.T) {
 	c := newCleanup(cfg, "", clock, nil)
 	if night := time.Date(2026, 11, 24, 0, 30, 0, 0, cfg.Location()); c.Quiet == nil || !c.Quiet(night) {
 		t.Error("cleanup is not paused in quiet hours")
+	}
+}
+
+// counting is a provider that counts its requests.
+type counting struct{ calls atomic.Int32 }
+
+func (c *counting) Departures(context.Context, transit.Query) ([]transit.Departure, error) {
+	c.calls.Add(1)
+	return nil, nil
+}
+
+func TestNewWithUsesTheProvidersItIsGiven(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { cancel() }))
+	defer srv.Close()
+	p := &counting{}
+	c, err := NewWith(parse(t, "[clock]\nurl = \""+srv.URL+"\"\n"+demoBoard), map[string]transit.Provider{"demo": p}, Options{Log: slog.New(slog.DiscardHandler)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Run(ctx); !errors.Is(err, context.Canceled) {
+		t.Errorf("err = %v, want canceled", err)
+	}
+	if p.calls.Load() == 0 {
+		t.Error("the clock did not read the provider it was given")
 	}
 }

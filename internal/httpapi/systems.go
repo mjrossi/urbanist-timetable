@@ -1,0 +1,248 @@
+package httpapi
+
+import (
+	"cmp"
+	"context"
+	"log/slog"
+	"net/http"
+	"slices"
+	"strings"
+
+	"github.com/mjrossi/urbanist-timetable/internal/app"
+	"github.com/mjrossi/urbanist-timetable/internal/directory"
+	"github.com/mjrossi/urbanist-timetable/internal/termout"
+	"github.com/mjrossi/urbanist-timetable/pkg/transit"
+	"github.com/mjrossi/urbanist-timetable/pkg/transit/catalog"
+)
+
+// system is one that is open.
+type system struct {
+	id       string
+	provider transit.Provider
+	notes    []app.ScheduleOnly
+	// credits is worked out for each answer, since a provider names its
+	// publisher only once it has loaded its data.
+	credits func() []app.Credit
+}
+
+// system finds the system called id: a section of the file, a verified system
+// or one in a directory. The boards' own are used where they can be.
+func (a *api) system(ctx context.Context, id string) (*system, error) {
+	if err := checkID(id, "system"); err != nil {
+		return nil, err
+	}
+	name := id
+	if _, verified := catalog.Get(id); verified {
+		if n, ok := a.File.BlockFor(map[string]any{"system": id}, false); ok {
+			name = n
+		}
+	}
+	if p, ok := a.Saved.Providers[name]; ok {
+		var notes []app.ScheduleOnly
+		for _, n := range a.Saved.Notes {
+			if n.System == name {
+				notes = append(notes, n)
+			}
+		}
+		return &system{id: name, provider: p, notes: notes, credits: a.fileCredits(name, p)}, nil
+	}
+	return a.systems.get(ctx, id)
+}
+
+func (a *api) fileCredits(name string, p transit.Provider) func() []app.Credit {
+	return func() []app.Credit {
+		return a.App.Credits(a.File, map[string]transit.Provider{name: p}, []string{name})
+	}
+}
+
+func (a *api) openSystem(ctx context.Context, id string) (*system, error) {
+	if _, ok := a.File.Blocks()[id]; ok {
+		p, only, err := a.App.OpenSource(ctx, a.File, id)
+		if err != nil {
+			return nil, err
+		}
+		s := &system{id: id, provider: p, credits: a.fileCredits(id, p)}
+		if only != nil {
+			s.notes = []app.ScheduleOnly{*only}
+		}
+		return s, nil
+	}
+	sys, b, err := a.resolve(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	p, missing, err := a.App.OpenNew(ctx, a.File, sys, b)
+	if err != nil {
+		return nil, err
+	}
+	if p == nil {
+		return nil, newProblem(http.StatusUnprocessableEntity, notSet(missing))
+	}
+	s := &system{id: id, provider: p, credits: func() []app.Credit { return a.App.SystemCredits(sys, b) }}
+	if len(missing) > 0 {
+		s.notes = []app.ScheduleOnly{{System: id, Vars: missing}}
+	}
+	return s, nil
+}
+
+func (a *api) resolve(ctx context.Context, id string) (directory.System, directory.Block, error) {
+	if strings.HasPrefix(id, "f-") && a.App.Dir != nil && a.App.Dir.TransitlandKey == "" {
+		return directory.System{}, directory.Block{}, newProblem(http.StatusUnprocessableEntity, notSet([]string{directory.TransitlandKeyVar}))
+	}
+	return a.App.ResolveSystem(ctx, id)
+}
+
+type systemBody struct {
+	directory.System
+	Title string `json:"title"`
+	// Unset and OptionalUnset are variables that are not in the environment.
+	Unset         []string     `json:"unset,omitempty"`
+	OptionalUnset []string     `json:"optional_unset,omitempty"`
+	InfoURL       string       `json:"info_url,omitempty"`
+	Credits       []app.Credit `json:"credits,omitempty"`
+}
+
+func (a *api) systemBody(sys directory.System, b directory.Block) systemBody {
+	return systemBody{
+		System: sys, Title: termout.Clean(sys.Title()), InfoURL: sys.InfoURL,
+		Unset: app.MissingFor(a.File, sys, b), OptionalUnset: app.UnsetOptional(b),
+	}
+}
+
+func (a *api) listSystems(r *http.Request) (any, error) {
+	all, err := catalog.All()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]systemBody, 0, len(all))
+	for _, s := range all {
+		sys, b, err := a.App.ResolveSystem(r.Context(), s.ID)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, a.systemBody(sys, b))
+	}
+	return map[string]any{"systems": out}, nil
+}
+
+func (a *api) showSystem(r *http.Request) (any, error) {
+	id := r.PathValue("id")
+	if err := checkID(id, "system"); err != nil {
+		return nil, err
+	}
+	if settings, ok := a.File.Blocks()[id]; ok {
+		title := id
+		if verified, _ := catalog.Identify(id, settings); verified != "" {
+			if s, ok := catalog.Get(verified); ok {
+				title = s.Title()
+			}
+		}
+		return systemBody{
+			System: directory.System{ID: id, Agency: title, Source: directory.SourceGiven},
+			Title:  title, Credits: a.App.Credits(a.File, a.Saved.Providers, []string{id}),
+		}, nil
+	}
+	sys, b, err := a.resolve(r.Context(), id)
+	if err != nil {
+		return nil, err
+	}
+	body := a.systemBody(sys, b)
+	body.Credits = a.App.SystemCredits(sys, b)
+	return body, nil
+}
+
+type agenciesBody struct {
+	Systems    []systemBody `json:"systems"`
+	More       int          `json:"more"`
+	Suggestion string       `json:"suggestion,omitempty"`
+	Problems   []string     `json:"problems,omitempty"`
+	// Transitland is false when it was not searched for want of a key.
+	Transitland bool         `json:"transitland"`
+	Credits     []app.Credit `json:"credits,omitempty"`
+}
+
+func (a *api) searchAgencies(r *http.Request) (any, error) {
+	q, err := query(r)
+	if err != nil {
+		return nil, err
+	}
+	key := strings.ToLower(q)
+	res, err := a.agencies.get(r.Context(), key, func(ctx context.Context) (directory.Results, error) {
+		return a.App.Dir.Search(ctx, q)
+	})
+	if err != nil {
+		return nil, err
+	}
+	body := agenciesBody{Systems: make([]systemBody, len(res.Systems)), More: res.More, Suggestion: res.Suggestion, Transitland: !res.NoTransitland}
+	for i, s := range res.Systems {
+		body.Systems[i] = systemBody{System: s, Title: termout.Clean(s.Title()), InfoURL: s.InfoURL}
+	}
+	if slices.ContainsFunc(res.Systems, func(s directory.System) bool { return s.Source == directory.SourceTransitland }) {
+		body.Credits = []app.Credit{app.SearchCredit}
+	}
+	if len(res.Problems) > 0 {
+		// The next search tries the directory again.
+		a.agencies.forget(key)
+		for _, err := range res.Problems {
+			a.Log.WarnContext(r.Context(), "directory not searched", slog.Any("err", err))
+			body.Problems = append(body.Problems, explain(err, "Some agencies may be missing: a directory did not answer."))
+		}
+	}
+	return body, nil
+}
+
+type stopsBody struct {
+	Stops      []stopBody `json:"stops"`
+	More       int        `json:"more"`
+	Suggestion string     `json:"suggestion,omitempty"`
+}
+
+type stopBody struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// Station is set when the stop covers several platforms.
+	Station bool           `json:"station,omitempty"`
+	Lines   []stopLineBody `json:"lines,omitempty"`
+}
+
+type stopLineBody struct {
+	lineBody
+	Headsigns []string `json:"headsigns,omitempty"`
+}
+
+func (a *api) searchStops(r *http.Request) (any, error) {
+	q, err := query(r)
+	if err != nil {
+		return nil, err
+	}
+	sys, err := a.system(r.Context(), r.PathValue("id"))
+	if err != nil {
+		return nil, err
+	}
+	searcher, ok := sys.provider.(transit.StopSearcher)
+	if !ok {
+		return nil, newProblem(http.StatusUnprocessableEntity, "This system's stops cannot be searched.")
+	}
+	return a.stops.get(r.Context(), r.PathValue("id")+"\x00"+strings.ToLower(q), func(ctx context.Context) (stopsBody, error) {
+		stops, err := searcher.SearchStops(ctx, q)
+		if err != nil {
+			return stopsBody{}, err
+		}
+		stops = slices.Clone(stops)
+		app.RankStops(stops, q)
+		body := stopsBody{Stops: []stopBody{}, More: max(len(stops)-maxStops, 0)}
+		if len(stops) == 0 {
+			body.Suggestion = app.SuggestStops(ctx, sys.provider, q)
+		}
+		stops = stops[:min(len(stops), maxStops)]
+		lines := app.SharedNameLines(ctx, sys.provider, stops, a.App.Now())
+		for _, s := range stops {
+			sb := stopBody{ID: s.ID, Name: termout.Clean(cmp.Or(s.Name, s.ID)), Station: s.Station}
+			for _, l := range lines[s.ID] {
+				sb.Lines = append(sb.Lines, stopLineBody{lineFor(l.Line), l.Headsigns})
+			}
+			body.Stops = append(body.Stops, sb)
+		}
+		return body, nil
+	})
+}

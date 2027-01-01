@@ -14,6 +14,7 @@ import (
 	"github.com/mjrossi/urbanist-timetable/internal/config"
 	"github.com/mjrossi/urbanist-timetable/internal/fetch"
 	"github.com/mjrossi/urbanist-timetable/internal/scheduler"
+	"github.com/mjrossi/urbanist-timetable/internal/source"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit"
 )
 
@@ -30,7 +31,7 @@ func SchedulerBoard(cfg *config.Config, b config.Board, provs map[string]transit
 		Quiet:        cfg.Quiet,
 		Location:     b.Location(),
 	}
-	source := func(provider, stop string, f transit.Filter) (scheduler.Source, error) {
+	sourceFor := func(provider, stop string, f transit.Filter) (scheduler.Source, error) {
 		p, ok := provs[provider]
 		if !ok {
 			return scheduler.Source{}, fmt.Errorf("board %s: provider %q not built", b.Name, provider)
@@ -38,12 +39,12 @@ func SchedulerBoard(cfg *config.Config, b config.Board, provs map[string]transit
 		return scheduler.Source{Name: provider + ":" + stop, Provider: p, StopID: stop, Filter: f}, nil
 	}
 	for _, s := range b.Stops {
-		src, err := source(s.System, s.ID, s.Filter())
+		src, err := sourceFor(s.System, s.ID, s.Filter())
 		if err != nil {
 			return scheduler.Board{}, err
 		}
 		if fb := s.Fallback; fb != nil {
-			fsrc, err := source(fb.System, fb.ID, s.FallbackFilter())
+			fsrc, err := sourceFor(fb.System, fb.ID, s.FallbackFilter())
 			if err != nil {
 				return scheduler.Board{}, err
 			}
@@ -79,13 +80,33 @@ type UnknownBoardError struct {
 
 func (e *UnknownBoardError) Error() string { return fmt.Sprintf("no board named %q", e.Name) }
 
+// Saved is a configuration's boards with their providers open, for a program
+// that keeps running.
+type Saved struct {
+	Boards []SavedBoard
+	// Providers are by section name, shared by the boards that read them.
+	Providers map[string]transit.Provider
+	Notes     []ScheduleOnly
+}
+
+// OpenSaved opens every board of file. A source that cannot be opened fails
+// only the boards that read it.
+func (a *App) OpenSaved(file *config.File) (Saved, error) { return a.open(file, nil, true) }
+
 // Boards returns the boards of file called names, or every board when names is
 // nil. It builds only the providers they use, and systems whose keys are not
 // set stop no other. notes are set with an error too.
 func (a *App) Boards(file *config.File, names []string) (boards []SavedBoard, notes []ScheduleOnly, err error) {
+	s, err := a.open(file, names, false)
+	return s.Boards, s.Notes, err
+}
+
+// open opens the boards called names, or all of them when names is nil. With
+// tolerant, a source that cannot be opened becomes one that always fails.
+func (a *App) open(file *config.File, names []string, tolerant bool) (Saved, error) {
 	cfg, missing, err := file.ConfigWithoutKeys(os.LookupEnv)
 	if err != nil {
-		return nil, nil, err
+		return Saved{}, err
 	}
 	saved := cfg.Boards
 	if names != nil {
@@ -94,30 +115,31 @@ func (a *App) Boards(file *config.File, names []string) (boards []SavedBoard, no
 	for _, name := range names {
 		i := slices.IndexFunc(cfg.Boards, func(b config.Board) bool { return b.Name == name })
 		if i < 0 {
-			return nil, nil, &UnknownBoardError{Name: name, Names: file.BoardNames()}
+			return Saved{}, &UnknownBoardError{Name: name, Names: file.BoardNames()}
 		}
 		saved = append(saved, cfg.Boards[i])
 	}
 	if len(saved) == 0 {
-		return nil, nil, ErrNoBoards
+		return Saved{}, ErrNoBoards
 	}
-	provs, notes, err := a.openWithoutKeys(blocksFor(cfg, saved), missing)
+	provs, notes, err := a.openWithoutKeys(blocksFor(cfg, saved), missing, tolerant)
+	out := Saved{Providers: provs, Notes: notes}
 	if err != nil {
-		return nil, notes, err
+		return out, err
 	}
 	for _, b := range saved {
 		sb, err := SchedulerBoard(cfg, b, provs)
 		if err != nil {
-			return nil, notes, err
+			return out, err
 		}
-		boards = append(boards, savedBoard(b, sb))
+		out.Boards = append(out.Boards, savedBoard(b, sb))
 	}
-	return boards, notes, nil
+	return out, nil
 }
 
 // openWithoutKeys opens blocks. One whose keys are missing gives its schedule,
 // or fails only the boards that read it.
-func (a *App) openWithoutKeys(blocks map[string]map[string]any, missing map[string][]string) (map[string]transit.Provider, []ScheduleOnly, error) {
+func (a *App) openWithoutKeys(blocks map[string]map[string]any, missing map[string][]string, tolerant bool) (map[string]transit.Provider, []ScheduleOnly, error) {
 	o := a.Opener()
 	var notes []ScheduleOnly
 	keyless := map[string]transit.Provider{}
@@ -127,6 +149,9 @@ func (a *App) openWithoutKeys(blocks map[string]map[string]any, missing map[stri
 			continue
 		}
 		p, hasSchedule, err := o.OpenWithoutKeys(name, blocks[name], vars)
+		if err != nil && tolerant {
+			p, err = source.Failing(err), nil
+		}
 		if err != nil {
 			return nil, notes, err
 		}
@@ -135,6 +160,16 @@ func (a *App) openWithoutKeys(blocks map[string]map[string]any, missing map[stri
 		}
 		keyless[name] = p
 		delete(blocks, name)
+	}
+	if tolerant {
+		for name, settings := range blocks {
+			one, err := o.OpenBlocks(map[string]map[string]any{name: settings})
+			if err != nil {
+				one = map[string]transit.Provider{name: source.Failing(err)}
+			}
+			maps.Copy(keyless, one)
+		}
+		return keyless, notes, nil
 	}
 	provs, err := o.OpenBlocks(blocks)
 	if err != nil {
@@ -149,11 +184,8 @@ func (a *App) openWithoutKeys(blocks map[string]map[string]any, missing map[stri
 func blocksFor(cfg *config.Config, boards []config.Board) map[string]map[string]any {
 	used := map[string]map[string]any{}
 	for _, b := range boards {
-		for _, s := range b.Stops {
-			used[s.System] = cfg.Providers[s.System]
-			if fb := s.Fallback; fb != nil {
-				used[fb.System] = cfg.Providers[fb.System]
-			}
+		for _, name := range b.Systems() {
+			used[name] = cfg.Providers[name]
 		}
 	}
 	return used

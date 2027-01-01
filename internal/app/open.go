@@ -20,7 +20,7 @@ import (
 func (a *App) OpenSource(ctx context.Context, file *config.File, name string) (p transit.Provider, only *ScheduleOnly, err error) {
 	o := a.Opener()
 	p, err = o.Open(ctx, file, name)
-	if vars := missingVars(err); len(vars) > 0 {
+	if vars := MissingVars(err); len(vars) > 0 {
 		settings, written := file.Blocks()[name]
 		if !written {
 			settings = map[string]any{"system": name}
@@ -32,8 +32,8 @@ func (a *App) OpenSource(ctx context.Context, file *config.File, name string) (p
 	return p, nil, err
 }
 
-// missingVars lists the variables that err says are not set.
-func missingVars(err error) []string {
+// MissingVars lists the variables that err says are not set.
+func MissingVars(err error) []string {
 	var keys *source.MissingKeysError
 	var vars *config.MissingEnvError
 	switch {
@@ -94,7 +94,7 @@ func unset(vars []string) []string {
 // UnsetIn lists the variables that file reads and the environment lacks.
 func UnsetIn(file *config.File) []string {
 	_, err := file.Config(os.LookupEnv)
-	return missingVars(err)
+	return MissingVars(err)
 }
 
 // UnknownSystemError is an ID that is no system's. At most one of Renamed, its

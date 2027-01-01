@@ -23,6 +23,11 @@ departures command, through internal/app, once or every --interval:
                       else a directory ID (internal/directory.Resolve), else a type
   no source: the config's [[boards]] (App.Boards), building only the providers they use
   fetch.All, for each board, each stop:  Provider.Departures ──▶ transit.Filter ──▶ termout (transit.Group) ──▶ stdout
+
+serve, which opens each provider once (App.OpenSaved) for the pages and the clock:
+  browser ──▶ httpapi.Secure ──▶ internal/web (pages)
+                             └─▶ internal/httpapi ──▶ 15 s cache ──▶ fetch.All, as above ──▶ JSON
+  clock, if [clock] has an address ──▶ internal/service, as above
 ```
 
 The `departures` command does not use the scheduler: it has no last-good
@@ -38,8 +43,9 @@ cached departures unfiltered, together with its health (`FetchedAt`,
 data. `Snapshot.Rows(now)` filters and groups them, and drops the
 predictions of a failing source, which are as old as its last good fetch.
 
-The program makes outgoing requests only: to transit APIs and to the clock.
-It listens on no ports. Besides the state file and the configuration
+Only `serve` listens on a port, on this computer unless `--listen` says
+otherwise. Everything else makes outgoing requests only: to transit APIs and to
+the clock. Besides the state file and the configuration
 file, which only `config add`, `edit`, `remove` and `tidy` write, it writes only to the cache directory (`--cache-dir`): GTFS
 schedules, the stop times read from them for configured stops, the
 Mobility Database's feed list, and Transitland lookups of directory IDs.
@@ -66,6 +72,8 @@ Mobility Database's feed list, and Transitland lookups of directory IDs.
 | `internal/source` | opening providers by name: a configuration block, a system, or a type (`Opener`) | `transit`, `config`, `directory`, `catalog`, `providers` |
 | `internal/app` | what a user interface does, without showing it: opening systems (`App.OpenSource`, `OpenNew`), what to fetch for boards (`App.Boards`), helping stop searches (`RankStops`, `SuggestStops`), checking a new board's stops (`App.CheckStops`), and reading and saving the configuration file (`App.ReadForChange`, `File.Save`) | `transit`, `catalog`, `providers`, `awtrix`, `config`, `configedit`, `directory`, `fetch`, `fold`, `scheduler`, `source`, `suggest`, `tomlout` |
 | `internal/service` | running the boards of a configuration on its clock (`Clock`) | `transit`, `awtrix`, `app`, `clockout`, `config`, `scheduler`, `source` |
+| `internal/httpapi` | the API that `serve` answers, its caches (`memo`, `pool`), and who may use it (`Secure`) | `transit`, `catalog`, `app`, `config`, `directory`, `fetch`, `termout` (`Clean`, `NextText`) |
+| `internal/web` | the embedded pages, which use the API | none |
 | `internal/configedit` | changing the configuration file as text, so comments stay: adding or removing a board (`Append`, `RemoveBoard`), changing settings (`Set`), converting and ordering the file (`Tidy`), comparing what two files mean (`SameMeaning`), and hiding secrets in one for showing (`Mask`) | `transit`, `catalog`, `atomicfile`, `config`, `directory`, `fold`, `render`, `termout`, `tomlout` |
 | `internal/fetch` | one fetch of each board for the terminal, with fallbacks and warnings, and checking the stops of a new board (`CheckStops`) | `scheduler` (`Source`), `termout`, `transit` |
 | `internal/atomicfile` | replacing a file in one step | none |

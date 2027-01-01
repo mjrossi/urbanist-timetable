@@ -8,14 +8,13 @@ rather than in a public issue.
 
 ## Model
 
-Urbanist Timetable runs in two ways: as a service for the clock on a home
-network, usually in Docker on a NAS, and as a command in a user's terminal.
-Either way it reads at most one configuration file, which only `config add`,
+Urbanist Timetable runs in three ways: as a command in a user's terminal, as a
+service for the clock on a home network, usually in Docker on a NAS, and as a web
+app for one household (`serve`), on a laptop or beside the clock. Each way it reads at most one configuration file, which only `config add`,
 `edit`, `remove` and `tidy` write, calls transit APIs, the Mobility Database and
 Transitland (for `agencies` and directory system IDs) and, for the
 clock, the clock itself, caches GTFS schedules, the Mobility Database's
-public feed list and Transitland lookups on disk, and listens on no
-ports.
+public feed list and Transitland lookups on disk. Only `serve` listens on a port.
 
 ### What it trusts
 
@@ -54,6 +53,41 @@ terminal without control or format characters, so it cannot drive the
 terminal. Every request has a timeout. Line colors are normalized to `#RRGGBB`
 before they reach the clock, and text is sent as JSON strings, never
 interpreted.
+
+## The web app
+
+`serve` only reads: no request changes the configuration or the clock. It is
+meant for one household, not the public internet.
+
+- **Who can open it.** By default only this computer (`127.0.0.1:8080`). With
+  `--listen` on another address, anyone on that network can, and `serve` warns
+  unless a password is set. They see your boards, which say which stops you use,
+  and can search, which sends requests to agencies and directories and can use a
+  Transitland quota. Never forward its port on a router.
+- **The password** (`TIMETABLE_WEB_PASSWORD`) is optional HTTP basic
+  authentication, for everything but `/healthz`. There is no limit on attempts, so
+  use a long one, and it is sent in the clear without HTTPS. For access from
+  outside, use a proxy or VPN that adds HTTPS and its own login.
+- **A proxy's access control** covers only what goes through the proxy. A port
+  published on the home network too is open to everyone there.
+- **Other websites** cannot read it by pointing a name of their own at it (DNS
+  rebinding): only IP addresses, `localhost` and the hosts in
+  `TIMETABLE_PUBLIC_URL` are answered. Requests from other sites that would change
+  something are refused (`http.CrossOriginProtection`), ready for when some do.
+  Their requests to the API, which could spend a quota or start a download, are
+  refused only over HTTPS and on `localhost`: over plain HTTP, as at
+  `http://192.0.2.7:8080`, browsers do not say which site a request comes from.
+- **Feed text** reaches the page only as text, and the content security policy
+  allows no inline script or style and nothing from another site.
+- **Answers hold no secrets.** They name variables, never values. An error that is
+  not known to be safe is told as "The log says why", and a server's own message
+  is left out, since it could repeat a key (`explain` in `internal/httpapi`).
+- **The web app takes no feed addresses**, only the IDs of systems, so a visitor
+  cannot have it fetch an address of their choosing. A directory ID does fetch the
+  address that the directory lists.
+- At most four searched systems stay open, for 15 minutes, and answers are kept
+  briefly. Schedules that are still downloading do not count, so many searches at
+  once can use much memory.
 
 ## Secrets
 
@@ -118,7 +152,7 @@ interpreted.
 ## Container
 
 - A static binary on Alpine, running as a non-root user.
-- No published ports. The only writes are the state file in `/data`, which
+- The default command publishes no ports; `serve` needs one. The only writes are the state file in `/data`, which
   holds the clock's host and board names, never credentials, and GTFS
   schedules in `/data/cache` (`--cache-dir`), named by a hash of their URL,
   with the stop times read from them, the Mobility Database's feed list and

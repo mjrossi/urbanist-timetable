@@ -18,6 +18,8 @@ import (
 	"time"
 
 	"github.com/mjrossi/urbanist-timetable/internal/atomicfile"
+
+	"github.com/mjrossi/urbanist-timetable/pkg/transit/catalog"
 )
 
 // DefaultMobilityDBURL is the Mobility Database's list of every feed,
@@ -390,10 +392,12 @@ func (s *mdbSystem) block() Block {
 	if hosts := s.headerHosts(); hosts != nil {
 		comment += " The key header is sent to every feed: " + strings.Join(hosts, ", ") + "."
 	}
-	if s.sys.License != "" {
+	license := s.sys.License
+	if license != "" && !catalog.ValidLicense(license) {
+		license = ""
 		comment += " Data license: " + s.sys.License
 	}
-	return Block{Type: "gtfsrt", Options: opts, Comment: comment}
+	return Block{Type: "gtfsrt", Options: opts, Comment: comment, License: license}
 }
 
 // authType reads urls.authentication_type, where anything but a number

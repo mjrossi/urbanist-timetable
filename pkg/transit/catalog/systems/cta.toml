@@ -8,6 +8,8 @@ verified = "2026-12-25"
 sample_stop = "40380"
 info_url = "https://www.transitchicago.com/developers/gtfs/"
 data_license = "CTA Developer License Agreement & Terms of Use"
+credit = "Data provided by Chicago Transit Authority."
+credit_url = "https://www.transitchicago.com/developers/terms"
 required_options = ["api_key"]
 notes = """
 'L' trains and buses in one feed. Needs a free GTFS-Realtime key from the

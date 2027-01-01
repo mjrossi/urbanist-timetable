@@ -1,11 +1,12 @@
 // Command urbanist-timetable shows upcoming public transit departures in a
-// terminal or on an AWTRIX NG clock.
+// terminal, in a web browser or on an AWTRIX NG clock.
 //
 //	urbanist-timetable departures mta-subway 127N
 //	urbanist-timetable agencies lisbon
 //	urbanist-timetable stops carris-metropolitana cais sodre
 //	urbanist-timetable systems mta-subway
 //	urbanist-timetable config validate
+//	urbanist-timetable serve
 //	urbanist-timetable clock run
 //	urbanist-timetable clock preview --board metro
 package main
@@ -57,7 +58,7 @@ func run() int {
 func newRootCommand() *cli.Command {
 	return withUsageHandling(&cli.Command{
 		Name:    "urbanist-timetable",
-		Usage:   "show public transit departures in a terminal or on a pixel clock",
+		Usage:   "show public transit departures in a terminal, a web browser or on a pixel clock",
 		Version: version,
 		Description: "Getting started:\n\n" +
 			"   urbanist-timetable agencies mta                # find your agency's system\n" +
@@ -111,6 +112,7 @@ func newRootCommand() *cli.Command {
 			agenciesCommand(),
 			configCommand(),
 			cacheCommand(),
+			serveCommand(),
 			clockCommand(),
 		},
 	})

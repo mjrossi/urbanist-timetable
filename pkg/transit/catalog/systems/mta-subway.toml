@@ -9,6 +9,8 @@ verified = "2026-12-25"
 sample_stop = "127"
 info_url = "https://www.mta.info/developers"
 data_license = "MTA data feed terms"
+credit = "Data from the MTA, New York."
+credit_url = "https://www.mta.info/developers/terms-and-conditions"
 notes = """
 A station ID such as "127" covers both directions; "127N" or "127S" is one
 direction. Some complexes have a station per group of lines."""

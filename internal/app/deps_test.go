@@ -14,6 +14,7 @@ func TestDependencies(t *testing.T) {
 	for pkg, banned := range map[string][]string{
 		".":          {cli, clockout},
 		"../service": {cli},
+		"../httpapi": {cli, clockout},
 	} {
 		out, err := exec.CommandContext(t.Context(), "go", "list", "-deps", pkg).Output() //nolint:gosec // the packages are the ones above
 		if err != nil {

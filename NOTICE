@@ -43,5 +43,15 @@ This repository includes recorded transit data used as test fixtures:
   BART retains title to the data, which is provided "as is". This project
   is not affiliated with or endorsed by BART.
 
+The web app includes these fonts, each licensed under the SIL Open Font
+License 1.1, whose text is beside them in internal/web/static/fonts/:
+
+- Fraunces, Copyright 2020 The Fraunces Project Authors
+  (https://github.com/undercasetype/Fraunces)
+- Source Serif 4, Copyright 2014-2023 Adobe (https://www.adobe.com/), with
+  Reserved Font Name 'Source'
+- Inter, Copyright 2016 The Inter Project Authors
+  (https://github.com/rsms/inter)
+
 Transit data fetched by the software at runtime remains subject to each
 provider's own license and terms.

@@ -1,0 +1,357 @@
+package httpapi_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/google/go-cmp/cmp"
+
+	"github.com/mjrossi/urbanist-timetable/internal/app"
+	"github.com/mjrossi/urbanist-timetable/internal/config"
+	"github.com/mjrossi/urbanist-timetable/internal/directory"
+	"github.com/mjrossi/urbanist-timetable/internal/httpapi"
+	"github.com/mjrossi/urbanist-timetable/pkg/transit"
+)
+
+var now = time.Date(2026, 12, 31, 11, 45, 0, 0, time.UTC)
+
+// town answers with one live, one timetabled and one canceled trip.
+type town struct{ err error }
+
+func (p town) Departures(_ context.Context, q transit.Query) ([]transit.Departure, error) {
+	if p.err != nil {
+		return nil, p.err
+	}
+	line := transit.Line{ID: "1", ShortName: "1", Color: "#D82233", Mode: transit.ModeMetro}
+	live := q.Now.Add(4 * time.Minute)
+	return []transit.Departure{
+		{StopID: q.StopID, Line: line, Headsign: "<b>Harbor</b>", Scheduled: q.Now.Add(3 * time.Minute), Predicted: &live, Status: transit.StatusScheduled},
+		{StopID: q.StopID, Line: line, Headsign: "<b>Harbor</b>", Scheduled: q.Now.Add(9 * time.Minute), Status: transit.StatusScheduled},
+		{StopID: q.StopID, Line: line, Headsign: "<b>Harbor</b>", Scheduled: q.Now.Add(15 * time.Minute), Status: transit.StatusCanceled},
+	}, nil
+}
+
+func (town) SearchStops(_ context.Context, search string) ([]transit.Stop, error) {
+	if search != "central" {
+		return nil, nil
+	}
+	return []transit.Stop{{ID: "S", Name: "Central"}}, nil
+}
+
+const src = `[clock]
+url = "http://admin:clock-secret@clock.local"
+password = "other-secret"
+[providers.town]
+static_url = "https://example.org/g.zip"
+headers = { "X-Key" = "header-secret" }
+[providers.down]
+static_url = "https://example.org/d.zip"
+[[boards]]
+name = "home"
+system = "town"
+stop = "S"
+keep_canceled = true
+[[boards]]
+name = "work"
+system = "down"
+stop = "W"
+`
+
+func handler(t *testing.T, src string, provs map[string]transit.Provider, openErr error) (http.Handler, *bytes.Buffer) {
+	t.Helper()
+	file, err := config.Decode([]byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &app.App{Now: func() time.Time { return now }}
+	saved := app.Saved{Providers: provs}
+	for _, b := range file.Boards() {
+		b.PerRow = 3
+		b.Stops = []config.Stop{b.Stop}
+		fb := app.StopsBoard(b.System, provs[b.System], []string{b.ID}, b.Filter(), time.Hour)
+		fb.Name = b.Name
+		saved.Boards = append(saved.Boards, app.SavedBoard{Config: b, Fetch: fb})
+	}
+	var log bytes.Buffer
+	return httpapi.New(httpapi.Config{App: a, File: file, Saved: saved, OpenErr: openErr, Log: slog.New(slog.NewTextHandler(&log, nil))}), &log
+}
+
+func get(t *testing.T, h http.Handler, path string) (int, string, string) {
+	t.Helper()
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil))
+	return w.Code, w.Header().Get("Content-Type"), w.Body.String()
+}
+
+func parsed(t *testing.T, body string) any {
+	t.Helper()
+	var v any
+	if err := json.Unmarshal([]byte(body), &v); err != nil {
+		t.Fatalf("%v in %s", err, body)
+	}
+	return v
+}
+
+func TestDepartures(t *testing.T) {
+	h, log := handler(t, src, map[string]transit.Provider{"town": town{}, "down": town{errors.New("dial header-secret: refused")}}, nil)
+	code, typ, body := get(t, h, "/api/v1/departures")
+	if code != http.StatusOK || typ != "application/json" {
+		t.Fatalf("%d %s: %s", code, typ, body)
+	}
+	want := parsed(t, `{
+		"at": "2026-12-31T11:45:00Z", "configured": true, "long_waits": "time",
+		"boards": [
+			{"name": "home", "title": "S", "clock": "11:45 UTC", "window_minutes": 60, "rows": [
+				{"line": {"name": "1", "color": "#D82233", "mode": "metro"}, "headsign": "<b>Harbor</b>", "departures": [
+					{"at": "2026-12-31T11:49:00Z", "live": true}, {"at": "2026-12-31T11:54:00Z", "live": false},
+					{"at": "2026-12-31T12:00:00Z", "live": false, "canceled": true}]}]},
+			{"name": "work", "title": "W", "window_minutes": 60, "rows": [], "error": "These departures could not be loaded. The log says why."}],
+		"credits": [
+			{"text": "Data from town. License not stated: ask the agency before reusing it."},
+			{"text": "Data from down. License not stated: ask the agency before reusing it."}],
+		"notice": "Urbanist Timetable is not affiliated with or endorsed by these agencies. Times can be late, wrong or missing."}`)
+	if diff := cmp.Diff(want, parsed(t, body)); diff != "" {
+		t.Errorf("body (-want +got):\n%s", diff)
+	}
+	if !strings.Contains(log.String(), "refused") {
+		t.Errorf("the log does not say why: %s", log)
+	}
+}
+
+func TestOneBoard(t *testing.T) {
+	h, _ := handler(t, src, map[string]transit.Provider{"town": town{}, "down": town{}}, nil)
+	_, _, body := get(t, h, "/api/v1/departures?board=home")
+	if strings.Contains(body, "work") || !strings.Contains(body, `"home"`) {
+		t.Errorf("body %s", body)
+	}
+}
+
+func TestErrorsSayWhatToDo(t *testing.T) {
+	for name, tc := range map[string]struct {
+		err  error
+		want string
+	}{
+		"an unknown stop": {transit.ErrUnknownStop, "The agency does not know this stop."},
+		"missing keys":    {&config.MissingEnvError{Names: []string{"TOWN_KEY"}}, "TOWN_KEY is not set where Urbanist Timetable runs."},
+		"no answer":       {context.DeadlineExceeded, "The agency did not answer in time."},
+		"unreachable":     {&net.OpError{Op: "dial", Err: errors.New("connection refused to header-secret")}, "The agency's server could not be reached."},
+		"refused":         {&transit.Problem{Status: 403, Title: "Forbidden", Instance: "https://rt.example.org/feed"}, "rt.example.org"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, _ := handler(t, src, map[string]transit.Provider{"town": town{tc.err}, "down": town{}}, nil)
+			if _, _, body := get(t, h, "/api/v1/departures?board=home"); !strings.Contains(body, tc.want) {
+				t.Errorf("body %s, want %q", body, tc.want)
+			}
+		})
+	}
+}
+
+func TestWithoutBoards(t *testing.T) {
+	h, _ := handler(t, "", nil, app.ErrNoBoards)
+	code, _, body := get(t, h, "/api/v1/departures")
+	if code != http.StatusOK || !strings.Contains(body, `"boards":[]`) || !strings.Contains(body, `"configured":false`) {
+		t.Errorf("%d %s", code, body)
+	}
+	h, log := handler(t, "", nil, errors.New("config: boards[0]: header-secret"))
+	_, _, body = get(t, h, "/api/v1/departures")
+	if !strings.Contains(body, "The configuration file has a mistake") || strings.Contains(body, "secret") {
+		t.Errorf("body %s", body)
+	}
+	if !strings.Contains(log.String(), "boards[0]") {
+		t.Errorf("log %s", log)
+	}
+}
+
+func TestSystems(t *testing.T) {
+	h, _ := handler(t, src, map[string]transit.Provider{"town": town{}, "down": town{}}, nil)
+	for path, want := range map[string]string{
+		"/healthz":                                  "ok",
+		"/api/v1/systems":                           `"id":"bart"`,
+		"/api/v1/systems/bart":                      `"agency":"BART"`,
+		"/api/v1/systems/town/stops?q=central":      `{"stops":[{"id":"S","name":"Central"}],"more":0}`,
+		"/api/v1/systems/town/stops?q=nowhere":      `{"stops":[],"more":0}`,
+		"/api/v1/systems/town/departures?stop=S":    `"title":"S"`,
+		"/api/v1/systems/town/departures?stop=S&x=": `"credits":[{"text":"Data from town.`,
+	} {
+		if code, _, body := get(t, h, path); code != http.StatusOK || !strings.Contains(body, want) {
+			t.Errorf("%s: %d %s, want %s", path, code, body, want)
+		}
+	}
+}
+
+func TestProblems(t *testing.T) {
+	h, _ := handler(t, src, map[string]transit.Provider{"town": town{}, "down": town{}}, nil)
+	for path, want := range map[string]int{
+		"/api/v1/departures?board=tram":                  http.StatusNotFound,
+		"/api/v1/nothing":                                http.StatusNotFound,
+		"/api/v1/systems/atlantis":                       http.StatusNotFound,
+		"/api/v1/systems/atlantis/stops?q=central":       http.StatusNotFound,
+		"/api/v1/systems/gtfsrt/departures?stop=1":       http.StatusNotFound,
+		"/api/v1/systems/town/departures":                http.StatusBadRequest,
+		"/api/v1/systems/town/stops?q=c":                 http.StatusBadRequest,
+		"/api/v1/agencies?q=+":                           http.StatusBadRequest,
+		"/api/v1/agencies?q=" + strings.Repeat("a", 101): http.StatusBadRequest,
+	} {
+		code, typ, body := get(t, h, path)
+		var p struct {
+			Title, Detail string
+			Status        int
+		}
+		if code != want || typ != "application/problem+json" || json.Unmarshal([]byte(body), &p) != nil || p.Status != want || p.Detail == "" {
+			t.Errorf("%s: %d %s %s, want %d", path, code, typ, body, want)
+		}
+	}
+}
+
+func TestNoSecrets(t *testing.T) {
+	leak := errors.New("get https://x/?key=header-secret with clock-secret and other-secret")
+	h, _ := handler(t, src, map[string]transit.Provider{"town": town{leak}, "down": town{&transit.PartialError{Err: leak}}}, nil)
+	for _, path := range []string{
+		"/api/v1/departures", "/api/v1/systems", "/api/v1/systems/town", "/api/v1/systems/town/stops?q=central", "/api/v1/systems/town/departures?stop=S",
+		"/api/v1/systems/" + url.PathEscape("header-secret"), "/api/v1/departures?board=x",
+	} {
+		if _, _, body := get(t, h, path); strings.Contains(body, "-secret") && !strings.Contains(path, "-secret") {
+			t.Errorf("%s: %s", path, body)
+		}
+	}
+}
+
+// A search costs a request against a quota, so repeating it must not.
+func TestAgencySearchIsShared(t *testing.T) {
+	var calls atomic.Int32
+	var down atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls.Add(1)
+		if down.Load() {
+			http.Error(w, "down", http.StatusBadGateway)
+			return
+		}
+		_, _ = w.Write([]byte("id,data_type,entity_type,location.country_code,location.municipality,provider,is_official,name,note,static_reference,urls.direct_download,status\nmdb-1,gtfs,,US,Exampleville,Example Transit,,,,,https://example.org/g.zip,active\n"))
+	}))
+	defer srv.Close()
+	file, err := config.Decode(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &app.App{Now: func() time.Time { return now }, Dir: &directory.Directory{MobilityDBURL: srv.URL, HTTP: srv.Client()}}
+	h := httpapi.New(httpapi.Config{App: a, File: file, OpenErr: app.ErrNoBoards, Log: slog.New(slog.DiscardHandler)})
+	for _, q := range []string{"example", "Example", "+example+"} {
+		if code, _, body := get(t, h, "/api/v1/agencies?q="+q); code != http.StatusOK || !strings.Contains(body, `"id":"mdb-1"`) || !strings.Contains(body, `"transitland":false`) {
+			t.Errorf("%s: %d %s", q, code, body)
+		}
+	}
+	if calls.Load() != 1 {
+		t.Errorf("%d requests for one search, want 1", calls.Load())
+	}
+	down.Store(true)
+	for range 2 {
+		if _, _, body := get(t, h, "/api/v1/agencies?q=bart"); !strings.Contains(body, `"id":"bart"`) || !strings.Contains(body, "problems") {
+			t.Errorf("with the directory down: %s", body)
+		}
+	}
+	if calls.Load() < 3 {
+		t.Error("an incomplete search was kept")
+	}
+}
+
+// The other tests put their own providers in; this one reads the file as serve
+// does.
+func TestOpenedFromAFile(t *testing.T) {
+	file, err := config.Decode([]byte("[providers.demo]\n[[providers.demo.lines]]\nid = \"azul\"\nheadway = \"6m\"\n" + src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &app.App{Now: func() time.Time { return now }}
+	saved, err := a.OpenSaved(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := httpapi.New(httpapi.Config{App: a, File: file, Saved: saved, Log: slog.New(slog.DiscardHandler)})
+	if _, _, body := get(t, h, "/api/v1/systems/demo/departures?stop=s1"); !strings.Contains(body, "azul") {
+		t.Errorf("body %s", body)
+	}
+	var body struct{ Credits []app.Credit }
+	if _, _, b := get(t, h, "/api/v1/systems/town"); json.Unmarshal([]byte(b), &body) != nil || len(body.Credits) != 1 {
+		t.Errorf("credits %v", body.Credits)
+	}
+	for _, b := range saved.Boards {
+		if len(b.Config.Stops) != 1 {
+			t.Errorf("%s has %d stops, want its own", b.Config.Name, len(b.Config.Stops))
+		}
+	}
+}
+
+// slow answers after a minute, as a first schedule download can.
+type slow struct{}
+
+func (slow) Departures(ctx context.Context, q transit.Query) ([]transit.Departure, error) {
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-time.After(time.Minute):
+		return town{}.Departures(ctx, q)
+	}
+}
+
+func TestSlowBoardDoesNotHoldBackTheOthers(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h, _ := handler(t, src, map[string]transit.Provider{"town": town{}, "down": slow{}}, nil)
+		start := time.Now()
+		_, _, body := get(t, h, "/api/v1/departures")
+		if waited := time.Since(start); waited > 10*time.Second {
+			t.Errorf("waited %v", waited)
+		}
+		if !strings.Contains(body, "Harbor") || !strings.Contains(body, `"name":"work","title":"W","window_minutes":60,"rows":[],"loading":true`) {
+			t.Errorf("body %s", body)
+		}
+		time.Sleep(time.Minute)
+		if _, _, body := get(t, h, "/api/v1/departures"); strings.Contains(body, "loading") {
+			t.Errorf("later: %s", body)
+		}
+	})
+}
+
+func TestStopSearchSaysWhyASavedSystemIsClosed(t *testing.T) {
+	file, err := config.Decode([]byte(`
+[providers.keyed]
+type = "transitland"
+feed = "f-x"
+api_key = "${TT_UNSET_KEY}"
+[providers.broken]
+static_url = "ftp://example.org/header-secret.zip"
+[[boards]]
+name = "a"
+system = "keyed"
+stop = "1"
+[[boards]]
+name = "b"
+system = "broken"
+stop = "1"
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &app.App{Now: func() time.Time { return now }}
+	saved, err := a.OpenSaved(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := httpapi.New(httpapi.Config{App: a, File: file, Saved: saved, Log: slog.New(slog.DiscardHandler)})
+	for id, want := range map[string]string{"keyed": "TT_UNSET_KEY is not set", "broken": "The log says why"} {
+		if code, _, body := get(t, h, "/api/v1/systems/"+id+"/stops?q=central"); code == http.StatusOK || !strings.Contains(body, want) || strings.Contains(body, "secret") {
+			t.Errorf("%s: %d %s, want %q", id, code, body, want)
+		}
+	}
+}

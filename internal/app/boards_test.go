@@ -2,6 +2,7 @@ package app
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -117,6 +118,40 @@ func TestBoardsKeepsNotesWithAnError(t *testing.T) {
 	}
 	if diff := cmp.Diff([]ScheduleOnly{{System: "town", Vars: []string{"TT_UNSET"}}}, notes); diff != "" {
 		t.Errorf("notes (-want +got):\n%s", diff)
+	}
+}
+
+func TestOpenSaved(t *testing.T) {
+	src := townBlock + demoBoards + "[providers.broken]\nstatic_url = \"ftp://127.0.0.1/gtfs.zip\"\n" + townBoard +
+		"[[boards]]\nname = \"broken\"\nsystem = \"broken\"\nstop = \"1\"\n"
+	saved, err := (&App{}).OpenSaved(decode(t, src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(saved.Boards) != 4 {
+		t.Fatalf("%d boards, want 4", len(saved.Boards))
+	}
+	for _, b := range saved.Boards {
+		for i, s := range b.Fetch.Stops {
+			if s.Provider != saved.Providers[b.Fetch.Sources[i]] {
+				t.Errorf("%s does not read the shared provider", b.Fetch.Name)
+			}
+		}
+	}
+	if diff := cmp.Diff([]ScheduleOnly{{System: "town", Vars: []string{"TT_UNSET"}}}, saved.Notes); diff != "" {
+		t.Errorf("notes (-want +got):\n%s", diff)
+	}
+	if _, err := saved.Providers["broken"].Departures(t.Context(), transit.Query{}); err == nil || !strings.Contains(err.Error(), "static_url") {
+		t.Errorf("a source that cannot be opened answers %v, want its mistake", err)
+	}
+	if _, _, err := (&App{}).Boards(decode(t, src), nil); err == nil {
+		t.Error("Boards hides a source that cannot be opened")
+	}
+}
+
+func TestOpenSavedWithoutBoards(t *testing.T) {
+	if _, err := (&App{}).OpenSaved(decode(t, "")); !errors.Is(err, ErrNoBoards) {
+		t.Errorf("err = %v, want ErrNoBoards", err)
 	}
 }
 

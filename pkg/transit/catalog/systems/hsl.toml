@@ -8,6 +8,8 @@ verified = "2026-12-25"
 sample_stop = "1000103"
 info_url = "https://www.hsl.fi/en/opendata"
 data_license = "CC BY 4.0"
+credit = "© HSL {year}."
+credit_url = "https://www.hsl.fi/en/opendata"
 notes = """
 All HSL modes in one feed. The timetable is a 90 MB download, staged in a
 temporary file once a day; with it loaded the process uses about 145 MB

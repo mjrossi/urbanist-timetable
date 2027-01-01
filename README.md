@@ -7,12 +7,14 @@
 
 > Your next departure, wherever you look.
 
-Live public transit departures in your terminal, or on an
+Live public transit departures in your terminal, in a web browser, or on an
 [AWTRIX NG](https://github.com/Blueforcer/awtrix-ng) pixel clock (Ulanzi
 TC002), for any agency that publishes a GTFS schedule.
 
 - **Terminal:** one binary for Linux, macOS or Windows. No account, and no
   configuration file for most agencies. [Start here](#in-your-terminal).
+- **Web browser:** the same program shows your boards on any screen in the
+  house, and finds stops. [Start here](#in-a-web-browser).
 - **Clock:** a Ulanzi TC002 (52 × 16) with AWTRIX NG 1.2.2 or later, and
   Docker on a machine that stays on. It needs no Home Assistant, MQTT or
   open ports. [Start here](#on-a-pixel-clock).
@@ -143,6 +145,19 @@ It also offers the systems and stop IDs that `agencies` and
 looked up there; they are kept in the cache directory.
 `urbanist-timetable config example` prints a configuration that explains
 every setting.
+
+## In a web browser
+
+```bash
+urbanist-timetable serve
+```
+
+Then open <http://127.0.0.1:8080>. It shows the boards you saved with
+`config add`, and "Find a stop" shows any other. For now, add boards in the
+terminal and restart it.
+
+Only the computer it runs on can open it. [docs/web.md](./docs/web.md) covers
+other devices, a password, a proxy, and running it with a clock.
 
 ## On a pixel clock
 
@@ -370,13 +385,14 @@ just ci          # lint, test, validate the example config
 | Command | Does |
 |---|---|
 | `just run [config]` / `just preview [config]` | `clock run` or `clock preview` against `config.toml` with text logs |
+| `just serve [config]` | The web app at <http://127.0.0.1:8080>, and the clock if the file has one. `just serve config.example.toml` tries it with generated departures |
 | `just build` | Builds `bin/urbanist-timetable` |
 | `just test` / `just lint` / `just fmt` | Tests with the race detector; lint; format |
 | `just golden` | Rewrites the renderer's golden files after an intended layout change |
 | `just catalog-check` | Checks every verified system against its live feeds |
 | `just example` | Builds the example importer, a module of its own |
 | `just release-check` | Validates the GoReleaser config and builds a snapshot |
-| `just docker-build` / `just docker-run [config]` | Builds the image; runs it against `config.toml` |
+| `just docker-build` / `just docker-run [config]` / `just docker-serve [config]` | Builds the image; runs the clock, or the web app, in it against `config.toml` |
 
 Secrets for local runs go in `mise.local.toml` (gitignored); copy
 [`mise.local.toml.example`](./mise.local.toml.example). `just
@@ -392,5 +408,6 @@ together, [`CLAUDE.md`](./CLAUDE.md) for conventions,
 ## License
 
 Code is licensed under the [Apache License 2.0](./LICENSE). Transit data
-belongs to its publishers and keeps their licenses; see
+belongs to its publishers and keeps their licenses: see
+[`docs/data.md`](./docs/data.md) for what that asks of you, and
 [`NOTICE`](./NOTICE) for data included in this repository.
