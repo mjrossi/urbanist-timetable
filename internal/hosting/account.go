@@ -43,6 +43,9 @@ func (s *Site) showAccount(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Site) newLink(w http.ResponseWriter, r *http.Request) {
+	if !s.mayAsk(w, sessionOf(r).Account.ID) {
+		return
+	}
 	token, err := s.config.Store.NewLink(r.Context(), sessionOf(r).Account.ID, accounts.DeviceLasts)
 	if err != nil {
 		s.failed(w, r, err)
@@ -111,6 +114,7 @@ func (s *Site) deleteAccount(w http.ResponseWriter, r *http.Request) {
 		s.failed(w, r, err)
 		return
 	}
+	s.members.drop(a.ID)
 	setCookie(w, "")
 	w.WriteHeader(http.StatusNoContent)
 }

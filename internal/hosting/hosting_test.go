@@ -176,6 +176,13 @@ func newSite(t *testing.T) *site {
 	return s
 }
 
+// end closes the site within a synctest bubble, and lets its timers run out.
+func (s *site) end() {
+	s.Close()
+	_ = s.store.Close()
+	time.Sleep(time.Hour)
+}
+
 // device is a browser.
 type device struct {
 	*site
@@ -433,8 +440,7 @@ func TestSessionIsRenewed(t *testing.T) {
 				t.Errorf("%d, cookies %v", w.Code, w.Result().Cookies())
 			}
 		}
-		s.Close()
-		_ = s.store.Close()
+		s.end()
 	})
 }
 
@@ -480,8 +486,7 @@ func TestSignInLimit(t *testing.T) {
 		if w := d.signIn("x"); w.Code != http.StatusForbidden {
 			t.Errorf("a minute later: %d", w.Code)
 		}
-		s.Close()
-		_ = s.store.Close()
+		s.end()
 	})
 }
 

@@ -43,11 +43,16 @@ type Site struct {
 	routes  chi.Router
 	handler http.Handler
 	signIns *limiter
+	asks    *limiter
+	members *members
 }
 
 // signInsPerMinute is for one address. Links cannot be guessed, so it only keeps
 // the database from being kept busy.
 const signInsPerMinute = 20
+
+// asksPerMinute is for one account: searches, system pages and changes.
+const asksPerMinute = 60
 
 // New returns a site. It refuses an App that would let an account use any
 // system, address or variable.
@@ -55,7 +60,7 @@ func New(c Config) (*Site, error) {
 	if c.App.Pool == nil || c.App.Env == nil || c.App.Rules.Only == nil || !c.App.Rules.NoSections {
 		return nil, errors.New("hosting: the App needs a Pool, an Env and both Rules")
 	}
-	s := &Site{config: c, url: strings.TrimSuffix(c.PublicURL, "/"), signIns: newLimiter(signInsPerMinute)}
+	s := &Site{config: c, url: strings.TrimSuffix(c.PublicURL, "/"), signIns: newLimiter(signInsPerMinute), asks: newLimiter(asksPerMinute), members: newMembers(c)}
 	r := chi.NewRouter()
 	r.Get("/healthz", s.health)
 	r.Post("/api/v1/session", s.signIn)
@@ -81,11 +86,7 @@ func New(c Config) (*Site, error) {
 func (s *Site) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.handler.ServeHTTP(w, r) }
 
 // Close lets go of every account's systems.
-func (s *Site) Close() {}
-
-func (s *Site) boards(w http.ResponseWriter, _ *http.Request) {
-	httpapi.WriteProblem(w, http.StatusNotImplemented, "There are no boards yet.")
-}
+func (s *Site) Close() { s.members.close() }
 
 func (s *Site) health(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
