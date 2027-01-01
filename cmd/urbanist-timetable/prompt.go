@@ -15,6 +15,7 @@ import (
 	"github.com/mjrossi/urbanist-timetable/internal/config"
 	"github.com/mjrossi/urbanist-timetable/internal/configedit"
 	"github.com/mjrossi/urbanist-timetable/internal/directory"
+	"github.com/mjrossi/urbanist-timetable/internal/display"
 	"github.com/mjrossi/urbanist-timetable/internal/fetch"
 	"github.com/mjrossi/urbanist-timetable/internal/render"
 	"github.com/mjrossi/urbanist-timetable/internal/termout"
@@ -61,7 +62,7 @@ func (p prompter) ask(ctx context.Context) (configedit.Board, error) {
 
 	prov, missing, err := p.open(sys, block)
 	if err != nil {
-		fmt.Fprintf(p.out, "\nCould not open %s: %s\n", termout.Clean(sys.ID), oneLine(err))
+		fmt.Fprintf(p.out, "\nCould not open %s: %s\n", display.Clean(sys.ID), oneLine(err))
 	}
 	if len(missing) > 0 {
 		p.noteMissing(sys.ID, missing, prov != nil)
@@ -177,7 +178,7 @@ func (p prompter) pickSystem(ctx context.Context, systems []directory.System) (s
 			return sys, block, "", ctx.Err()
 		}
 		if err != nil {
-			fmt.Fprintf(p.out, "Could not use %s: %s\n", termout.Clean(row.ID), oneLine(err))
+			fmt.Fprintf(p.out, "Could not use %s: %s\n", display.Clean(row.ID), oneLine(err))
 			continue
 		}
 		return found.As(row), block, "", nil
@@ -187,7 +188,7 @@ func (p prompter) pickSystem(ctx context.Context, systems []directory.System) (s
 // noteMissing says which variables a system needs, when only its schedule can
 // be used without them or, unless hasSchedule, nothing.
 func (p prompter) noteMissing(system string, missing []string, hasSchedule bool) {
-	id, vars := termout.Clean(system), strings.Join(missing, " and ")
+	id, vars := display.Clean(system), strings.Join(missing, " and ")
 	if hasSchedule {
 		fmt.Fprintf(p.out, "\n%s needs %s for live times, read from the environment. Until then, this uses its schedule.\n", id, vars)
 	} else {
@@ -348,7 +349,7 @@ func (p prompter) nameLines(ctx context.Context, prov transit.Provider, stop str
 	}
 	// A failed fetch only loses the hint, so its error is ignored.
 	deps, _ := prov.Departures(ctx, transit.Query{StopID: stop, Now: clock(), Window: config.DefaultWindow})
-	if names := termout.LineNames(deps); len(names) > 0 {
+	if names := display.LineNames(deps); len(names) > 0 {
 		fmt.Fprintf(p.out, "Lines in the next %d minutes: %s.\n", int(config.DefaultWindow.Minutes()), strings.Join(names, ", "))
 	}
 	return deps

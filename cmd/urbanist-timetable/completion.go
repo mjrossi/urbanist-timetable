@@ -14,9 +14,9 @@ import (
 
 	"github.com/mjrossi/urbanist-timetable/internal/config"
 	"github.com/mjrossi/urbanist-timetable/internal/directory"
+	"github.com/mjrossi/urbanist-timetable/internal/display"
 	"github.com/mjrossi/urbanist-timetable/internal/logs"
 	"github.com/mjrossi/urbanist-timetable/internal/recent"
-	"github.com/mjrossi/urbanist-timetable/internal/termout"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit/catalog"
 )
@@ -41,7 +41,7 @@ func writeCandidates(w io.Writer, cs []recent.Entry) {
 			continue
 		}
 		seen[c.ID] = true
-		if d := shorten(strings.TrimSpace(termout.Clean(c.Name)), maxDesc); d != "" {
+		if d := shorten(strings.TrimSpace(display.Clean(c.Name)), maxDesc); d != "" {
 			fmt.Fprintf(w, "%s:%s\n", c.ID, d)
 		} else {
 			fmt.Fprintln(w, c.ID)
@@ -50,7 +50,7 @@ func writeCandidates(w io.Writer, cs []recent.Entry) {
 }
 
 func completable(id string) bool {
-	return id != "" && !strings.ContainsRune(id, ':') && !strings.ContainsFunc(id, unicode.IsSpace) && termout.Clean(id) == id
+	return id != "" && !strings.ContainsRune(id, ':') && !strings.ContainsFunc(id, unicode.IsSpace) && display.Clean(id) == id
 }
 
 // completeFirst completes a command's first argument from list, and a

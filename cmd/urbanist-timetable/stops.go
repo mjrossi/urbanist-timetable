@@ -10,6 +10,7 @@ import (
 	"github.com/urfave/cli/v3"
 
 	"github.com/mjrossi/urbanist-timetable/internal/app"
+	"github.com/mjrossi/urbanist-timetable/internal/display"
 	"github.com/mjrossi/urbanist-timetable/internal/termout"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit"
 )
@@ -74,6 +75,6 @@ func writeStops(ctx context.Context, c *cli.Command, source, search string, p tr
 func writeNextSteps(w io.Writer, source, search string, stops []transit.Stop) {
 	fmt.Fprintf(w, "\nnext: urbanist-timetable departures %s <ID>\n", source)
 	if i := slices.IndexFunc(stops, func(s transit.Stop) bool { return s.Station }); i >= 0 && !strings.EqualFold(stops[i].ID, search) {
-		fmt.Fprintf(w, "for one direction: urbanist-timetable stops %s %s lists that station's platforms, often one each way\n", source, termout.Clean(stops[i].ID))
+		fmt.Fprintf(w, "for one direction: urbanist-timetable stops %s %s lists that station's platforms, often one each way\n", source, display.Clean(stops[i].ID))
 	}
 }

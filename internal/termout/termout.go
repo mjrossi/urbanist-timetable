@@ -12,38 +12,10 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
 
+	"github.com/mjrossi/urbanist-timetable/internal/display"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit"
 )
-
-// Board is what one query shows: the departures at one or more stops.
-type Board struct {
-	// Name is the configured board shown, or empty for stops given on the
-	// command line.
-	Name string
-	// Source is the provider block, system or type that was queried, or a
-	// comma-separated list of them, including fallbacks that answered.
-	Source string
-	// Title names the stops, or gives their IDs.
-	Title string
-	// At is when the board was fetched. Every time is shown in its zone.
-	At     time.Time
-	Window time.Duration
-	// Departures are already filtered.
-	Departures []transit.Departure
-	// Partial is set when part of the data could not be loaded.
-	Partial bool
-	// Problems are the errors behind Partial and Fallbacks, for the footer
-	// to name.
-	Problems []error
-	// Fallbacks name the fallback sources shown for stops whose own source
-	// failed, such as "sched:BC".
-	Fallbacks []string
-	// Next is the first departure past Window, for a board with none in
-	// it; zero if unknown.
-	Next time.Time
-}
 
 // Options shape the text output.
 type Options struct {
@@ -59,14 +31,14 @@ type Options struct {
 // Text writes b as a title line, then one row per line and destination,
 // soonest first, with minutes until each departure, or its time when it is
 // an hour or more away.
-func Text(w io.Writer, b Board, o Options) error {
-	title := Clean(b.Title)
+func Text(w io.Writer, b display.Board, o Options) error {
+	title := display.Clean(b.Title)
 	clock := b.At.Format("15:04 MST")
 	rows := transit.Group(b.Departures, o.Limit, o.PerRow)
 	if len(rows) == 0 {
 		next := ""
 		if !b.Next.IsZero() {
-			next = "; next at " + NextText(b.Next, b.At)
+			next = "; next at " + display.NextText(b.Next, b.At)
 		}
 		_, err := fmt.Fprintf(w, "%s  %s\nNo departures in the next %s%s\n%s", title, clock, windowText(b.Window), next, footer(b))
 		return err
@@ -139,11 +111,11 @@ func newTextTable(rows []transit.Row, at time.Time, minutesOnly bool) textTable 
 		ways[route{r.Line.GroupKey(), r.Headsign}]++
 	}
 	for _, r := range rows {
-		c := textCells{line: Clean(cmp.Or(r.Line.ShortName, r.Line.ID)), headsign: Clean(r.Headsign)}
+		c := textCells{line: display.Clean(cmp.Or(r.Line.ShortName, r.Line.ID)), headsign: display.Clean(r.Headsign)}
 		if r.Direction != "" && ways[route{r.Line.GroupKey(), r.Headsign}] > 1 {
-			c.headsign = strings.TrimSpace(c.headsign + " (" + Clean(r.Direction) + ")")
+			c.headsign = strings.TrimSpace(c.headsign + " (" + display.Clean(r.Direction) + ")")
 		}
-		day := date(at)
+		day := display.Day(at)
 		for i, d := range r.Departures {
 			m := waitText(d, at, &day, minutesOnly)
 			switch {
@@ -179,33 +151,14 @@ func waitText(d transit.Departure, at time.Time, day *time.Time, minutesOnly boo
 	if minutesOnly || m < 60 || m+(after-before)/60 < 60 {
 		return strconv.Itoa(m)
 	}
-	if date(t).Equal(*day) {
+	if display.Day(t).Equal(*day) {
 		return t.Format("15:04")
 	}
-	*day = date(t)
-	if day.Sub(date(at)) < 7*24*time.Hour {
+	*day = display.Day(t)
+	if day.Sub(display.Day(at)) < 7*24*time.Hour {
 		return t.Format("Mon 15:04")
 	}
 	return t.Format("Jan 2 15:04")
-}
-
-// NextText is next's time, with its day unless that is at's.
-func NextText(next, at time.Time) string {
-	next = next.In(at.Location())
-	clock := next.Format("15:04")
-	switch date(next).Sub(date(at)) {
-	case 0:
-		return clock
-	case 24 * time.Hour:
-		return clock + " tomorrow"
-	}
-	return clock + " on " + next.Format("Monday")
-}
-
-// date is t's calendar date as a time in UTC, where every day has 24 hours.
-func date(t time.Time) time.Time {
-	y, m, d := t.Date()
-	return time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
 }
 
 // colored draws name on color with a readable foreground, or returns it
@@ -227,7 +180,7 @@ func colored(name, color string) string {
 
 // footer says on screen that data is missing and why, since warnings
 // printed elsewhere can scroll away or be cleared by a redraw.
-func footer(b Board) string {
+func footer(b display.Board) string {
 	var sb strings.Builder
 	problems := Sentences(b.Problems...)
 	switch {
@@ -251,7 +204,7 @@ func footer(b Board) string {
 func Sentences(errs ...error) []string {
 	var out []string
 	for _, p := range problems(errs) {
-		if s := Clean(p.Sentence()); !slices.Contains(out, s) {
+		if s := display.Clean(p.Sentence()); !slices.Contains(out, s) {
 			out = append(out, s)
 		}
 	}
@@ -261,18 +214,6 @@ func Sentences(errs ...error) []string {
 // problems are the distinct upstream problems in errs.
 func problems(errs []error) []*transit.Problem {
 	return transit.Problems(errors.Join(errs...))
-}
-
-// Clean removes control and format characters, because text from feeds and
-// servers is not trusted: escape sequences in it would drive the terminal,
-// and bidirectional overrides would reorder what it shows.
-func Clean(s string) string {
-	return strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
-			return -1
-		}
-		return r
-	}, s)
 }
 
 type jsonBoard struct {
@@ -318,13 +259,13 @@ type jsonDeparture struct {
 
 // JSON writes b as one indented JSON object, departures soonest first. The
 // shape may change before 1.0.
-func JSON(w io.Writer, b Board) error {
+func JSON(w io.Writer, b display.Board) error {
 	return WriteJSON(w, jsonFor(b))
 }
 
 // JSONList writes boards as an indented JSON array of the objects JSON
 // writes.
-func JSONList(w io.Writer, boards []Board) error {
+func JSONList(w io.Writer, boards []display.Board) error {
 	out := make([]jsonBoard, len(boards))
 	for i, b := range boards {
 		out[i] = jsonFor(b)
@@ -401,17 +342,17 @@ func Table(w io.Writer, rows [][]string) {
 			if i >= len(widths) {
 				widths = append(widths, 0)
 			}
-			widths[i] = max(widths[i], width(Clean(c)))
+			widths[i] = max(widths[i], width(display.Clean(c)))
 		}
 	}
 	for _, r := range rows {
 		var b strings.Builder
 		for i, c := range r {
 			if i == len(r)-1 {
-				b.WriteString(Clean(c))
+				b.WriteString(display.Clean(c))
 				break
 			}
-			b.WriteString(Pad(Clean(c), widths[i]) + "  ")
+			b.WriteString(Pad(display.Clean(c), widths[i]) + "  ")
 		}
 		fmt.Fprintln(w, strings.TrimRight(b.String(), " "))
 	}
@@ -438,7 +379,7 @@ func WriteJSON(w io.Writer, v any) error {
 	return enc.Encode(v)
 }
 
-func jsonFor(b Board) jsonBoard {
+func jsonFor(b display.Board) jsonBoard {
 	deps := slices.Clone(b.Departures)
 	transit.SortByTime(deps)
 	loc := b.At.Location()
@@ -464,20 +405,6 @@ func jsonFor(b Board) jsonBoard {
 		})
 	}
 	return out
-}
-
-// LineNames lists the distinct lines of deps, cleaned for a terminal and
-// sorted.
-func LineNames(deps []transit.Departure) []string {
-	var names []string
-	for _, d := range deps {
-		// A feed without its schedule can leave a line without a name.
-		if n := Clean(cmp.Or(d.Line.ShortName, d.Line.ID)); n != "" && n != "unknown" {
-			names = append(names, n)
-		}
-	}
-	slices.Sort(names)
-	return slices.Compact(names)
 }
 
 // windowText is d in minutes, or in hours when it is two or more whole ones.

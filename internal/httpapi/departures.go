@@ -13,9 +13,9 @@ import (
 
 	"github.com/mjrossi/urbanist-timetable/internal/app"
 	"github.com/mjrossi/urbanist-timetable/internal/config"
+	"github.com/mjrossi/urbanist-timetable/internal/display"
 	"github.com/mjrossi/urbanist-timetable/internal/fetch"
 	"github.com/mjrossi/urbanist-timetable/internal/logs"
-	"github.com/mjrossi/urbanist-timetable/internal/termout"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit"
 )
 
@@ -266,13 +266,13 @@ func (a *api) fetch(ctx context.Context, b fetch.Board, perRow int, notes []app.
 		body.Error = explain(r.Err, "These departures could not be loaded.")
 		return fetched{body: body}
 	}
-	body.Title = termout.Clean(strings.TrimPrefix(r.Board.Title, b.Name+": "))
+	body.Title = display.Clean(strings.TrimPrefix(r.Board.Title, b.Name+": "))
 	loc := r.Board.At.Location()
 	for _, row := range transit.Group(r.Board.Departures, 0, perRow) {
 		body.Rows = append(body.Rows, rowFor(row, loc))
 	}
 	if !r.Board.Next.IsZero() {
-		body.Next = termout.NextText(r.Board.Next, r.Board.At)
+		body.Next = display.NextText(r.Board.Next, r.Board.At)
 	}
 	if r.Hidden != nil {
 		body.Hidden = r.Hidden.Count
@@ -307,7 +307,7 @@ func (a *api) logProblems(ctx context.Context, b fetch.Board, r fetch.Result) {
 }
 
 // problemsOf says what b lacks, and why where that is safe to show.
-func problemsOf(b termout.Board) []string {
+func problemsOf(b display.Board) []string {
 	var out []string
 	if len(b.Fallbacks) > 0 {
 		out = append(out, "A stop's own source did not answer, so these are from its fallback.")
@@ -324,7 +324,7 @@ func problemsOf(b termout.Board) []string {
 }
 
 func rowFor(r transit.Row, loc *time.Location) rowBody {
-	out := rowBody{Line: lineFor(r.Line), Headsign: termout.Clean(r.Headsign), Direction: termout.Clean(r.Direction)}
+	out := rowBody{Line: lineFor(r.Line), Headsign: display.Clean(r.Headsign), Direction: display.Clean(r.Direction)}
 	for _, d := range r.Departures {
 		out.Departures = append(out.Departures, departureBody{At: d.Time().In(loc), Live: d.Realtime(), Canceled: d.Status == transit.StatusCanceled})
 	}
@@ -332,8 +332,8 @@ func rowFor(r transit.Row, loc *time.Location) rowBody {
 }
 
 func lineFor(l transit.Line) lineBody {
-	out := lineBody{Name: termout.Clean(cmp.Or(l.ShortName, l.ID)), Color: transit.NormalizeColor(l.Color), Mode: string(l.Mode)}
-	if id := termout.Clean(l.ID); id != out.Name {
+	out := lineBody{Name: display.Clean(cmp.Or(l.ShortName, l.ID)), Color: transit.NormalizeColor(l.Color), Mode: string(l.Mode)}
+	if id := display.Clean(l.ID); id != out.Name {
 		out.ID = id
 	}
 	return out

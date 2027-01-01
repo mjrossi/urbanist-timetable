@@ -16,9 +16,9 @@ import (
 	"github.com/mjrossi/urbanist-timetable/internal/atomicfile"
 	"github.com/mjrossi/urbanist-timetable/internal/config"
 	"github.com/mjrossi/urbanist-timetable/internal/directory"
+	"github.com/mjrossi/urbanist-timetable/internal/display"
 	"github.com/mjrossi/urbanist-timetable/internal/fold"
 	"github.com/mjrossi/urbanist-timetable/internal/render"
-	"github.com/mjrossi/urbanist-timetable/internal/termout"
 	"github.com/mjrossi/urbanist-timetable/internal/tomlout"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit/catalog"
@@ -199,21 +199,21 @@ func systemSection(sys directory.System, block directory.Block, name string) (st
 		return "", err
 	}
 	var b strings.Builder
-	if title := termout.Clean(sys.Title()); title != "" {
+	if title := display.Clean(sys.Title()); title != "" {
 		b.WriteString("# " + title)
 		if sys.Place != "" {
-			fmt.Fprintf(&b, ", %s", termout.Clean(sys.Place))
+			fmt.Fprintf(&b, ", %s", display.Clean(sys.Place))
 		}
 		if sys.InfoURL != "" {
-			fmt.Fprintf(&b, ". More: %s", termout.Clean(sys.InfoURL))
+			fmt.Fprintf(&b, ". More: %s", display.Clean(sys.InfoURL))
 		}
 		b.WriteString("\n")
 	}
 	if block.Comment != "" {
-		fmt.Fprintf(&b, "# %s\n", termout.Clean(block.Comment))
+		fmt.Fprintf(&b, "# %s\n", display.Clean(block.Comment))
 	}
 	if sys.KeyInfo != "" {
-		fmt.Fprintf(&b, "# Get a key: %s\n", termout.Clean(sys.KeyInfo))
+		fmt.Fprintf(&b, "# Get a key: %s\n", display.Clean(sys.KeyInfo))
 	}
 	b.WriteString(text)
 	return b.String(), nil
@@ -242,7 +242,7 @@ func BoardTOML(a Board, system string) string {
 
 func writeStop(b *strings.Builder, s transit.Stop, lines []string) {
 	fmt.Fprintf(b, "stop = %s", tomlout.String(s.ID))
-	if name := termout.Clean(s.Name); name != "" {
+	if name := display.Clean(s.Name); name != "" {
 		fmt.Fprintf(b, "  # %s", name)
 	}
 	b.WriteString("\n")

@@ -16,6 +16,7 @@ import (
 	"github.com/mjrossi/urbanist-timetable/internal/app"
 	"github.com/mjrossi/urbanist-timetable/internal/config"
 	"github.com/mjrossi/urbanist-timetable/internal/configedit"
+	"github.com/mjrossi/urbanist-timetable/internal/display"
 	"github.com/mjrossi/urbanist-timetable/internal/fetch"
 	"github.com/mjrossi/urbanist-timetable/internal/termout"
 	"github.com/mjrossi/urbanist-timetable/internal/tomlout"
@@ -204,7 +205,7 @@ func (e *editor) askWhichStop(ctx context.Context, board int) (int, error) {
 	}
 	fmt.Fprintln(e.out, "\nIts stops:")
 	for i, s := range stops {
-		fmt.Fprintf(e.out, "%3d  %s\n", i+1, termout.Clean(s.ID))
+		fmt.Fprintf(e.out, "%3d  %s\n", i+1, display.Clean(s.ID))
 	}
 	for {
 		answer, err := e.line(ctx, fmt.Sprintf("Which stop's settings to list with the board's [1-%d, or Enter for 1]: ", len(stops)))
@@ -299,7 +300,7 @@ func pickSetting(settings []placed, answer string) (s placed, problem string) {
 		}
 	}
 	if len(found) != 1 {
-		return s, fmt.Sprintf("There is no setting %q here.", termout.Clean(answer))
+		return s, fmt.Sprintf("There is no setting %q here.", display.Clean(answer))
 	}
 	return found[0], ""
 }
@@ -307,7 +308,7 @@ func pickSetting(settings []placed, answer string) (s placed, problem string) {
 // text is the setting as the list shows it.
 func (e *editor) text(s placed) string {
 	text, _ := settingList{file: e.file(), board: s.board, stop: s.stop}.text(s.Setting)
-	return termout.Clean(text)
+	return display.Clean(text)
 }
 
 // set makes changes to the place that s is in. ok is false, with the reason
@@ -329,7 +330,7 @@ func (e *editor) set(s placed, changes ...configedit.Change) (ok bool) {
 func (e *editor) refuse(err error) {
 	fmt.Fprintf(e.out, "Not changed: %s\n", strings.TrimPrefix(oneLine(err), "config: "))
 	if h := hint(err); h != "" {
-		fmt.Fprintln(e.out, "Hint: "+termout.Clean(h))
+		fmt.Fprintln(e.out, "Hint: "+display.Clean(h))
 	}
 }
 
@@ -407,7 +408,7 @@ func (e *editor) stopOf(s placed) config.Stop {
 func (e *editor) provider(ctx context.Context, system string) transit.Provider {
 	p, missing, err := e.open(ctx, e.file(), system)
 	if err != nil {
-		fmt.Fprintf(e.out, "Could not open %s: %s\n", termout.Clean(system), oneLine(err))
+		fmt.Fprintf(e.out, "Could not open %s: %s\n", display.Clean(system), oneLine(err))
 		return nil
 	}
 	if len(missing) > 0 {

@@ -3,8 +3,8 @@ package main
 import (
 	"fmt"
 
+	"github.com/mjrossi/urbanist-timetable/internal/display"
 	"github.com/mjrossi/urbanist-timetable/internal/suggest"
-	"github.com/mjrossi/urbanist-timetable/internal/termout"
 )
 
 // didYouMean is "; did you mean X?" for the candidate closest to name, or
@@ -20,7 +20,7 @@ func didYouMean(name string, candidates []string) string {
 // probably meant, if any, and advice.
 func noMatches(found, corrected, advice string) string {
 	if corrected != "" {
-		return fmt.Sprintf("%s; did you mean %q? Or %s", found, termout.Clean(corrected), advice)
+		return fmt.Sprintf("%s; did you mean %q? Or %s", found, display.Clean(corrected), advice)
 	}
 	return found + "; " + advice
 }

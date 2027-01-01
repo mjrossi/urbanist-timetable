@@ -12,8 +12,8 @@ import (
 	"github.com/urfave/cli/v3"
 
 	"github.com/mjrossi/urbanist-timetable/internal/config"
+	"github.com/mjrossi/urbanist-timetable/internal/display"
 	"github.com/mjrossi/urbanist-timetable/internal/service"
-	"github.com/mjrossi/urbanist-timetable/internal/termout"
 )
 
 func configCommand() *cli.Command {
@@ -55,10 +55,10 @@ func configCommand() *cli.Command {
 				}
 				clockOnly, sections := file.Unused()
 				if len(clockOnly) > 0 {
-					fmt.Fprintln(w, "no effect without a clock address: "+termout.Clean(strings.Join(clockOnly, ", ")))
+					fmt.Fprintln(w, "no effect without a clock address: "+display.Clean(strings.Join(clockOnly, ", ")))
 				}
 				if len(sections) > 0 {
-					fmt.Fprintln(w, "no board uses "+termout.Clean("providers."+strings.Join(sections, ", providers.")))
+					fmt.Fprintln(w, "no board uses "+display.Clean("providers."+strings.Join(sections, ", providers.")))
 				}
 				for _, key := range file.Ignored() {
 					fmt.Fprintln(w, key+" does nothing now: the time zone always shows. `config tidy` removes it.")

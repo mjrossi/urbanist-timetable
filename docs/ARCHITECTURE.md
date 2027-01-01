@@ -67,25 +67,26 @@ directory IDs.
 | `pkg/transit/catalog` | embedded system entries (`systems/*.toml`), and what a provider block reads (`Identify`, `Resolve`, `Options`) | none |
 | `pkg/awtrix` | typed AWTRIX NG HTTP client and payload types | none |
 | `internal/render` | departure rows → TC002 `awtrix.Layout` | `transit`, `awtrix` |
-| `internal/scheduler` | polling, backoff, last-good cache, active and quiet hours, `Snapshot`, the `Output` interface | `transit` |
-| `internal/termout` | departures and stop lists → aligned terminal text or JSON | `transit` |
+| `internal/scheduler` | polling, backoff, last-good cache, active and quiet hours, `Snapshot`, the `Output` interface | `transit`, `logs` |
+| `internal/display` | what every way to show departures shares: the answer for a board (`Board`), and safe, readable text (`Clean`, `NextText`, `LineNames`) | `transit` |
+| `internal/termout` | departures and stop lists → aligned terminal text or JSON | `display`, `transit` |
 | `internal/fold` | lowercase, unaccented text for stop search and board names | none |
 | `internal/suggest` | what a mistyped name or search was meant to be | `fold` |
 | `internal/tomlout` | TOML values for generated files | none |
 | `internal/logs` | what log lines share: the format, the names of fields (`Board`, `Stop`, `System`, `Err`), and telling a lasting problem once (`Lasting`) | `transit` |
 | `internal/recent` | the systems and stops searches found, kept in the cache directory for shell completion | `atomicfile` |
-| `internal/directory` | systems from every directory: searching the catalog, the Mobility Database's feed list (cached a week) and Transitland's operators, and turning an ID into a system and its provider block (Transitland lookups cached a week) | `atomicfile`, `fold`, `suggest`, `tomlout`, `catalog` |
+| `internal/directory` | systems from every directory: searching the catalog, the Mobility Database's feed list (cached a week) and Transitland's operators, and turning an ID into a system and its provider block (Transitland lookups cached a week) | `atomicfile`, `fold`, `suggest`, `tomlout`, `catalog`, `logs` |
 | `internal/source` | opening providers by name: a configuration block, a system, or a type (`Opener`) | `transit`, `config`, `directory`, `catalog`, `providers` |
 | `internal/app` | what a user interface does, without showing it: opening systems (`App.OpenSource`, `OpenNew`), what to fetch for boards (`App.Boards`), helping stop searches (`RankStops`, `SuggestStops`), checking a new board's stops (`App.CheckStops`), and changing the configuration file: a change as data (`BoardChange`, `NewBoard`), what a page may not change (`Locked`), and reading and saving (`App.ReadForChange`, `File.Save`) | `transit`, `catalog`, `providers`, `atomicfile`, `awtrix`, `config`, `configedit`, `directory`, `fetch`, `fold`, `scheduler`, `source`, `suggest`, `tomlout` |
-| `internal/service` | running the boards of a configuration on its clock (`Clock`), also as it changes (`Live`) | `transit`, `awtrix`, `app`, `clockout`, `config`, `scheduler`, `source` |
-| `internal/httpapi` | the API that `serve` answers, its caches (`memo`, `pool`), the changes it saves (`Server.write`), and who may use it (`Secure`) | `transit`, `catalog`, `app`, `atomicfile`, `config`, `configedit`, `directory`, `fetch`, `termout` (`Clean`, `NextText`) |
+| `internal/service` | running the boards of a configuration on its clock (`Clock`), also as it changes (`Live`) | `transit`, `awtrix`, `app`, `clockout`, `config`, `scheduler`, `logs` |
+| `internal/httpapi` | the API that `serve` answers, its caches (`memo`, `pool`), the changes it saves (`Server.write`), and who may use it (`Secure`) | `transit`, `catalog`, `app`, `atomicfile`, `config`, `configedit`, `directory`, `fetch`, `display` (`Clean`, `NextText`), `logs` |
 | `internal/reload` | noticing that a file changed, once two reads agree, or at once after a save (`Watcher`) | none |
 | `internal/web` | the embedded pages, which use the API. There is no template: each page holds a copy of the masthead, nav and footer, and a test keeps them equal | none |
-| `internal/configedit` | changing the configuration file as text, so comments stay: adding or removing a board (`Append`, `RemoveBoard`), changing settings (`Set`), ordering the file (`Tidy`), comparing what two files mean (`SameMeaning`), and hiding secrets in one for showing (`Mask`) | `transit`, `catalog`, `atomicfile`, `config`, `directory`, `fold`, `render`, `termout`, `tomlout` |
-| `internal/fetch` | one fetch of each board for the terminal, with fallbacks and warnings, and checking the stops of a new board (`CheckStops`) | `scheduler` (`Source`), `termout`, `transit` |
+| `internal/configedit` | changing the configuration file as text, so comments stay: adding or removing a board (`Append`, `RemoveBoard`), changing settings (`Set`), ordering the file (`Tidy`), comparing what two files mean (`SameMeaning`), and hiding secrets in one for showing (`Mask`) | `transit`, `catalog`, `atomicfile`, `config`, `directory`, `fold`, `render`, `display`, `tomlout` |
+| `internal/fetch` | one fetch of each board for the terminal and the API, with fallbacks and warnings, and checking the stops of a new board (`CheckStops`) | `scheduler` (`Source`), `display`, `transit`, `logs` |
 | `internal/atomicfile` | replacing a file in one step | none |
 | `internal/linediff` | the lines that differ between two texts | none |
-| `internal/clockout` | the clock `Output`: snapshot → TC002 app → push or expire; cleanup of removed boards | `atomicfile`, `scheduler`, `render`, `awtrix` |
+| `internal/clockout` | the clock `Output`: snapshot → TC002 app → push or expire; cleanup of removed boards | `atomicfile`, `scheduler`, `render`, `awtrix`, `logs` |
 | `internal/config` | TOML decoding, `${NAME}` expansion, validation, the file as written (`File`), with one block expanded (`File.Provider`), expanding a block from elsewhere (`ExpandSettings`), finding the provider each stop's `system` means (`systems.go`), what each setting does and its default (`settings.go`), monthly request estimates | `transit`, `catalog`, `render`, `awtrix`, `tomlout` |
 | `cmd/urbanist-timetable` | CLI commands: flags, questions, and showing results | everything |
 
@@ -98,7 +99,11 @@ Rules, from [CLAUDE.md](../CLAUDE.md):
 - `internal/app` and `internal/service` know nothing of the command line: they
   return results and errors, and do not name commands.
 - `pkg/` is importable by other projects; `internal/` is not.
+- The API and the terminal do not use each other. What both need to show is in
+  `internal/display`, and what both do in `internal/app`.
 - Filtering happens in the core, not in providers.
+
+`internal/layers_test.go` checks those about imports.
 
 ## Concurrency model
 

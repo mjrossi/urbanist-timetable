@@ -17,6 +17,7 @@ import (
 
 	"github.com/mjrossi/urbanist-timetable/internal/app"
 	"github.com/mjrossi/urbanist-timetable/internal/config"
+	"github.com/mjrossi/urbanist-timetable/internal/display"
 	"github.com/mjrossi/urbanist-timetable/internal/fetch"
 	"github.com/mjrossi/urbanist-timetable/internal/termout"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit"
@@ -237,7 +238,7 @@ func boardsQuery(c *cli.Command, args []string) (query, error) {
 }
 
 func noteScheduleOnly(w io.Writer, s app.ScheduleOnly) {
-	fmt.Fprintf(w, "note: %s is from the schedule only, without live times: set %s in the environment\n", termout.Clean(s.System), strings.Join(s.Vars, " and "))
+	fmt.Fprintf(w, "note: %s is from the schedule only, without live times: set %s in the environment\n", display.Clean(s.System), strings.Join(s.Vars, " and "))
 }
 
 // withFlags is b with the flags that were given in place of its settings.
@@ -314,7 +315,7 @@ type query struct {
 func (q query) show(ctx context.Context, now time.Time) (string, error) {
 	var (
 		out    bytes.Buffer
-		boards []termout.Board
+		boards []display.Board
 		failed []error
 	)
 	results := fetch.All(ctx, now, q.log, q.boards)
@@ -398,7 +399,7 @@ func noteHidden(w io.Writer, board string, h *fetch.Hidden) {
 	case h.ByDirection && len(h.Directions) > 0:
 		ways := make([]string, len(h.Directions))
 		for i, d := range h.Directions {
-			ways[i] = termout.Clean(d.Name)
+			ways[i] = display.Clean(d.Name)
 			if len(d.Headsigns) > 0 {
 				ways[i] += " = " + someOf(d.Headsigns)
 			}
@@ -417,7 +418,7 @@ func noteHidden(w io.Writer, board string, h *fetch.Hidden) {
 const maxNamed = 6
 
 func someOf(names []string) string {
-	s := termout.Clean(strings.Join(names[:min(len(names), maxNamed)], ", "))
+	s := display.Clean(strings.Join(names[:min(len(names), maxNamed)], ", "))
 	if more := len(names) - maxNamed; more > 0 {
 		s += fmt.Sprintf(" and %d more", more)
 	}

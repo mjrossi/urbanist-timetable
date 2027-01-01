@@ -100,6 +100,10 @@ func InfoURL(name string, settings map[string]any) string {
 	return sys.InfoURL
 }
 
+// IsSet reports whether the environment has the variable called name. One that
+// is empty counts as not set.
+func IsSet(name string) bool { return os.Getenv(name) != "" }
+
 // Key is an environment variable that the boards' systems read.
 type Key struct {
 	Name string `json:"name"`
@@ -119,7 +123,7 @@ func Keys(file *config.File) []Key {
 		id, _ := catalog.Identify(name, cfg.Providers[name])
 		sys, _ := catalog.Get(id)
 		for _, v := range needed[name] {
-			k := Key{Name: v, Set: os.Getenv(v) != ""}
+			k := Key{Name: v, Set: IsSet(v)}
 			if slices.Contains(catalogVars(sys), v) {
 				k.URL = sys.InfoURL
 			}
@@ -149,7 +153,7 @@ func UnsetOptional(b directory.Block) []string {
 }
 
 func unset(vars []string) []string {
-	return slices.DeleteFunc(slices.Clone(vars), func(v string) bool { return os.Getenv(v) != "" })
+	return slices.DeleteFunc(slices.Clone(vars), IsSet)
 }
 
 // UnsetIn lists the variables that file reads and the environment lacks.
