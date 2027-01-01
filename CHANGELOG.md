@@ -9,6 +9,9 @@ version may break configuration.
 
 ### Added
 
+- New York's buses, with live times: `mta-bus-manhattan`, `mta-bus-bronx`,
+  `mta-bus-brooklyn`, `mta-bus-queens`, `mta-bus-staten-island` and
+  `mta-bus-company`. All read one free key from `MTA_BUSTIME_KEY`.
 - The web app shows in the search which systems need a key that is not set, gives the
   steps to add it on a stop's page and after saving, and lists in Settings the keys
   that your boards use, as set or not set.

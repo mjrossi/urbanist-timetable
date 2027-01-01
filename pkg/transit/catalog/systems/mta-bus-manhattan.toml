@@ -1,0 +1,28 @@
+agency = "MTA"
+name = "Manhattan Buses"
+city = "New York"
+aliases = ["NYC"]
+country = "US"
+modes = ["bus"]
+provider = "gtfsrt"
+status = "community"
+verified = "2027-01-01"
+sample_stop = "400860"
+info_url = "https://bustime.mta.info/wiki/Developers/Index"
+data_license = "MTA data feed terms"
+credit = "Data from the MTA, New York."
+credit_url = "https://www.mta.info/developers/terms-and-conditions"
+required_options = ["api_key"]
+notes = """
+Routes starting with M, except the M100, which is in mta-bus-bronx.
+Needs a free MTA Bus Time key, the same one for all MTA buses."""
+mobility_db = ["mdb-513"]
+transitland_feeds = ["f-dr5r-mtanyctbusmanhattan"]
+
+[env_names]
+api_key = "MTA_BUSTIME_KEY"
+
+[options]
+static_url = "https://rrgtfsfeeds.s3.amazonaws.com/gtfs_m.zip"
+realtime_urls = ["https://gtfsrt.prod.obanyc.com/tripUpdates"]
+api_key_param = "key"

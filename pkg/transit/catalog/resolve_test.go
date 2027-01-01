@@ -83,8 +83,13 @@ func TestResolveErrorsAreTyped(t *testing.T) {
 }
 
 func TestEnvName(t *testing.T) {
-	s, _ := catalog.Get("metro-lisboa")
-	if got := s.EnvName("client_id"); got != "METRO_LISBOA_CLIENT_ID" {
-		t.Errorf("EnvName = %q", got)
+	for _, tt := range []struct{ id, option, want string }{
+		{"metro-lisboa", "client_id", "METRO_LISBOA_CLIENT_ID"},
+		{"mta-bus-queens", "api_key", "MTA_BUSTIME_KEY"},
+	} {
+		s, _ := catalog.Get(tt.id)
+		if got := s.EnvName(tt.option); got != tt.want {
+			t.Errorf("%s: EnvName = %q, want %q", tt.id, got, tt.want)
+		}
 	}
 }

@@ -22,6 +22,10 @@
 # (https://www.transitchicago.com/developers/gtfs/), for the `cta` system.
 # CTA_API_KEY = ""
 
+# MTA Bus Time key from https://bustime.mta.info/wiki/Developers/Index, for all
+# the `mta-bus-` systems.
+# MTA_BUSTIME_KEY = ""
+
 # Transitland API key from https://www.transit.land/, as named in
 # config.example.toml.
 # TRANSITLAND_API_KEY = ""
