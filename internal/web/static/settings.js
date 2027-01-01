@@ -72,7 +72,7 @@ async function clockState(p) {
     const more = clock.error ?? (clock.state === 'running' && !clock.sent ? 'Nothing has been sent to it yet.' : '');
     show(p, [el('b', '', states[clock.state] ?? clock.state), el('span', '', ` ${more}`)]);
   } catch {
-    show(p, []);
+    show(p, [el('span', '', 'Can\u2019t tell how it is doing right now. Trying again.')]);
   }
   // A clock that is off takes a while to show that.
   setTimeout(() => p.isConnected && clockState(p), 5000);

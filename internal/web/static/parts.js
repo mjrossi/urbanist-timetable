@@ -197,20 +197,30 @@ function row(r, twoWay, columns, now, longWaits) {
   return el('li', 'row', badge(r.line), el('div', 'dest', dest || '\u2014'), ...times);
 }
 
+// stopClock is the clock of b at now: the one in its answer, moved on by the
+// minutes since.
+function stopClock(b, now) {
+  const [, h, m, zone] = /^(\d\d):(\d\d)(.*)$/.exec(b.clock) ?? [];
+  if (!h) return '';
+  const passed = Math.floor(now / minute) - Math.floor(Date.parse(b.at) / minute);
+  const at = (((h * 60 + +m + passed) % 1440) + 1440) % 1440;
+  return [Math.floor(at / 60), at % 60].map((n) => String(n).padStart(2, '0')).join(':') + zone;
+}
+
 const list = (words) => words.join(' and ');
 
 // board draws b as it is at now, the server's time in milliseconds, from an
 // answer that is age old. It has a number when it is one of several.
 function board(b, now, longWaits, age, number) {
   const heading = el('h2', '', b.title);
-  const where = [...(b.name ? [el('i', '', b.name)] : []), b.clock ?? ''];
+  const where = [...(b.name ? [el('i', '', b.name)] : []), stopClock(b, now)];
   if (b.name) heading.id = `board-${b.name}`;
   const out = el('section', 'board', el('header', '', ...(number ? [numeral(number)] : []), heading, el('div', 'where', ...where)));
   const say = (text) => out.append(el('p', 'msg', text));
   const rows = b.rows
     .map((r) => ({ ...r, departures: r.departures.filter((d) => Date.parse(d.at) - now > -minute / 4) }))
     .filter((r) => r.departures.length);
-  if (b.failed) say(`${b.failed} ${rows.length ? `These times are ${ageOf(now - Date.parse(b.since))} old.` : ''}`);
+  if (b.failed) say(`${b.failed} ${rows.length ? `These times are ${ageOf(now - Date.parse(b.at))} old.` : ''}`);
   if (b.loading) say('Loading. The first time can take a few minutes, while the schedule downloads.');
   else if (b.error) say(b.error);
   else if (rows.length) {
@@ -303,17 +313,17 @@ export function follow(path, { after, empty, patience = 20_000 }) {
     $('connection-age').textContent = `${data ? `These times are ${ageOf(age)} old. ` : ''}Trying again every 30 seconds.`;
   };
 
-  // keep puts back what a board had while its next answer is loading or has
-  // failed. The configuration can change in between, and with it the board's
+  // keep gives each board the time of its answer, and puts back what it had
+  // while the next one is loading or has failed. The configuration can change in between, and with it the board's
   // stops.
   const keep = (next) => {
     const id = (b) => JSON.stringify([b.name, b.stops]);
     next.boards = next.boards.map((b) => {
       const old = data?.boards.find((o) => id(o) === id(b));
-      if (!old?.rows.length || !(b.loading || b.error)) return b;
-      const since = old.since ?? data.at;
-      if (Date.parse(next.at) - Date.parse(since) > keepFor) return b;
-      return { ...old, since, failed: b.error };
+      const fresh = { ...b, at: next.at };
+      if (!old?.rows.length || !(b.loading || b.error)) return fresh;
+      if (Date.parse(next.at) - Date.parse(old.at) > keepFor) return fresh;
+      return { ...old, failed: b.error };
     });
     return next;
   };

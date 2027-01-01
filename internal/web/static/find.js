@@ -145,7 +145,10 @@ async function describe() {
 }
 
 async function stops() {
+  // Opening a directory's system can take a while the first time.
+  root.append(el('h1', 'sr', 'Find a stop'), ...message('Loading\u2026'));
   const s = await describe();
+  root.replaceChildren();
   crumbs(start(), el('b', '', s.title));
   if (s.failed) {
     root.append(el('h1', 'sr', s.title), ...failure(s.failed));
@@ -237,6 +240,8 @@ async function departures() {
   where(system);
   root.append(el('h1', 'sr', 'Departures from this stop'));
   const described = describe();
+  const another = el('p', '', link(address({ system }), 'Choose another stop'));
+  const about = block('Is this the one?', another);
   let form;
   follow(path(system, `/departures?${new URLSearchParams({ stop })}`), {
     // Opening a directory's system can take a while the first time.
@@ -250,6 +255,7 @@ async function departures() {
           form = await keepForm(b.title);
           form.offer?.(b.rows.map((r) => r.line));
           $('keep').replaceChildren(form.node);
+          if (form.offer) another.before(el('p', '', 'These are its departures now. If they look right, keep the stop below.'));
         });
       }
       form?.offer?.(b.rows.map((r) => r.line));
@@ -258,7 +264,7 @@ async function departures() {
   });
   const s = await described;
   where(s.title);
-  $('rail').append(block('Is this the one?', el('p', '', 'These are its departures now. If they look right, keep the stop below.'), el('p', '', link(address({ system }), 'Choose another stop'))));
+  $('rail').append(about);
   if (s.unset?.length) root.append(el('p', 'none', needs(s), ' ', outside(s.key_info || s.info_url, 'Get a key')));
 }
 
