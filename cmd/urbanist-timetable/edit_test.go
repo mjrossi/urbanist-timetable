@@ -203,8 +203,8 @@ func TestConfigEditWithoutAClockLeavesItsSettingsOut(t *testing.T) {
 
 func TestConfigEditWithoutBoards(t *testing.T) {
 	src := "[providers.town]\nstatic_url = \"https://town.example/gtfs.zip\"\n"
-	file, out, err := runEdit(t, src, "", "show_timezone\ny\n\ny\n")
-	if err != nil || file != "show_timezone = true\n\n"+src {
+	file, out, err := runEdit(t, src, "", "long_waits\nminutes\n\ny\n")
+	if err != nil || file != "long_waits = \"minutes\"\n\n"+src {
 		t.Errorf("err %v, file:\n%s", err, file)
 	}
 	if !strings.Contains(out, "[providers.town] is changed in ") {

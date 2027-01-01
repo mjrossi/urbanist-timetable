@@ -191,9 +191,7 @@ func (r *Result) setClock(ctx context.Context, now time.Time, shown []scheduler.
 	for _, d := range r.Board.Departures {
 		times = append(times, d.Time())
 	}
-	loc, ok := timezone(ctx, times, shown)
-	r.Board.At = now.In(loc)
-	r.Board.ShowZone = !ok || !sameClock(loc, now.Location(), times)
+	r.Board.At = now.In(timezone(ctx, times, shown))
 }
 
 // alternatives lists what the direction and headsign filters of stops could
@@ -311,10 +309,11 @@ func title(ctx context.Context, now time.Time, board string, stops []scheduler.S
 	return t
 }
 
-// timezone is the zone of the stops that answered. ok is false, with the
-// reader's own zone, when one of theirs is unknown or their clocks differ at
-// any of times, the first of which is now on the reader's clock.
-func timezone(ctx context.Context, times []time.Time, stops []scheduler.Source) (loc *time.Location, ok bool) {
+// timezone is the zone of the stops that answered. It is the
+// reader's own when one of theirs is unknown or their clocks differ at any of
+// times, the first of which is now on the reader's clock.
+func timezone(ctx context.Context, times []time.Time, stops []scheduler.Source) *time.Location {
+	var loc *time.Location
 	now := times[0]
 	for _, s := range stops {
 		if s.Provider == nil {
@@ -322,20 +321,20 @@ func timezone(ctx context.Context, times []time.Time, stops []scheduler.Source) 
 		}
 		zoner, ok := s.Provider.(transit.StopTimezoner)
 		if !ok {
-			return now.Location(), false
+			return now.Location()
 		}
 		l, ok := zoner.StopTimezone(ctx, s.StopID, now)
 		if !ok || loc != nil && !sameClock(l, loc, times) {
-			return now.Location(), false
+			return now.Location()
 		}
 		if loc == nil {
 			loc = l
 		}
 	}
 	if loc == nil {
-		return now.Location(), false
+		return now.Location()
 	}
-	return loc, true
+	return loc
 }
 
 // sameClock reports whether clocks in a and b agree at each of times.

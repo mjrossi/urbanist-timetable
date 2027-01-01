@@ -4,6 +4,10 @@
 stops, and changes boards and settings. It also runs the clock if you have one. It
 is part of the same program as the terminal commands.
 
+You host it yourself, and choose the stops, lines and order. That makes it a
+departure board for a phone by the door, a spare tablet, or
+[a monitor on the wall](#on-a-wall-screen).
+
 It is new since version 0.12. Until the next release, `latest` does not have it: with
 Docker, [build it yourself](#from-a-clone), or use the image of the main branch by
 putting this in a file called `.env` beside `compose.yaml`:
@@ -17,6 +21,8 @@ TIMETABLE_IMAGE=ghcr.io/mjrossi/urbanist-timetable:main
 - [On Linux without Docker](#on-linux-without-docker)
 - [Who can open it](#who-can-open-it): other devices, passwords, proxies
 - [Using it](#using-it)
+- [On a wall screen](#on-a-wall-screen)
+- [With a clock](#with-a-clock)
 - [Changing the file yourself](#changing-the-file-yourself)
 - [Settings](#settings)
 - [Troubleshooting](#troubleshooting)
@@ -179,11 +185,13 @@ computer, leave out `--listen`, or write `"127.0.0.1:8080:8080"` under `ports` i
 
 ## Using it
 
-- **Departures** has every board. It refreshes every 30 seconds while it is visible,
-  and answers are shared for 15 seconds, so several open pages cost the agencies
-  little more than one.
-- **Find a stop** searches by agency or city, then by stop. Save a stop as a board,
-  with the lines you want.
+- **Departures** has every board, in two columns where there is room. It refreshes
+  every 30 seconds while it is visible, and answers are shared for 15 seconds, so
+  several open pages cost the agencies little more than one.
+- **Find a stop** searches by agency or city, then by stop, and shows the stop's
+  departures. If it is the right one, "Keep this stop" saves it as a board, with the
+  lines you want. The systems that this project checks itself are listed beside the
+  search.
 - **Settings** has each board's settings, the clock's, and a button to remove a
   board. A change is saved whole or not at all, and comments in the file stay, but
   for those inside a list or a table of short names that you change. If the
@@ -194,17 +202,58 @@ feeds, `[providers]` sections, a board's stop and its fallback, and the clock's 
 While the clock has a login, its address is one of them. [The security
 model](../SECURITY.md#the-web-app) says why.
 
-`*` marks a time from the schedule, without a live prediction. A canceled trip is
-struck through. When an agency does not answer, a board keeps its last times for up
+A time in italics with `*` is from the schedule, without a live prediction. A
+canceled trip is struck through. A line shows as many times as its board's "Times in
+a row" asks for, where they fit: six at most for a single board, four in two
+columns, and two or three on a phone.
+
+Each board has the time at its stop, with the time zone. The time at the top of the
+page is when the departures were last fetched, on your device's clock and in its time
+zone. The three signs beside it choose the colors: as your device is set, light, or
+dark.
+
+On a wide window, "Up to date" at the right of the menu becomes "Out of date" when the
+page cannot reach `serve`. On any screen, a notice then says how old the times are.
+When only an agency does not answer, its board keeps its last times for up
 to 10 minutes and says how old they are.
 
-The credits under the departures are there because many agencies ask for them;
+"Sources", at the foot of the page, is there because many agencies ask for a credit;
 [data.md](./data.md) explains them, and how to set your own. Lines show the name and
 color in the agency's data, not its official symbols, which are trademarks.
 
 Other programs can use the same data: see [api.md](./api.md).
 
-### With a clock
+## On a wall screen
+
+Any device with a browser can show the boards all day: a monitor on a Raspberry Pi,
+an old tablet, or a TV with a browser.
+
+1. Run `serve` [on a machine that stays on](#on-a-nas-or-home-server). That can be
+   the computer behind the screen.
+2. On the screen, open `http://ADDRESS:8080` and make the browser full screen. A
+   browser's kiosk mode does both, such as
+   `chromium --kiosk http://ADDRESS:8080` on a Raspberry Pi.
+3. Choose light or dark at the top of the page. Dark suits a dim room.
+4. Zoom with the browser until the times can be read from where you stand.
+5. Turn off sleep and the screen saver in the device's own settings. The page does
+   not keep the screen awake.
+
+The page needs nobody to touch it: it counts down every second, fetches every 30
+seconds, goes on by itself after the network or `serve` was away, and shows a board
+that you add or change elsewhere. Load it again after updating Urbanist Timetable, or if
+the browser was opened before `serve` was running.
+
+What it does not do yet:
+
+- The masthead and the menu stay, and take about a third of a 1920 × 1080 screen.
+- It does not scroll or turn pages. Use few boards, with a low "Times in a row" and
+  only the lines you need, so that everything fits.
+
+A view made for screens is [planned](./PLAN.md#later). Anyone at the screen can also
+use the menu: to let nobody change the boards, see [Who can open it](#who-can-open-it).
+If the public can see the screen, read [whose data it is](./data.md) first.
+
+## With a clock
 
 When the configuration has a `[clock]` address, `serve` also does what
 [`clock run`](./clock.md) does. Run one or the other, not both, or each fetches the

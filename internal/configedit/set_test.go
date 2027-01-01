@@ -115,7 +115,7 @@ func TestSet(t *testing.T) {
 		"the first for the file": {"# Mine.\n\n" + harvard, []configedit.Change{file("long_waits", `"minutes"`)}, "# Mine.\n\nlong_waits = \"minutes\"\n\n" + harvard},
 		"another for the file":   {"# Mine.\nshow_timezone = true\n\n" + harvard, []configedit.Change{file("long_waits", `"minutes"`)}, "# Mine.\nshow_timezone = true\nlong_waits = \"minutes\"\n\n" + harvard},
 		"for a file of comments": {"# Mine.\n", []configedit.Change{file("long_waits", `"minutes"`)}, "# Mine.\n\nlong_waits = \"minutes\"\n"},
-		"no [clock] yet":         {"show_timezone = true\n\n" + harvard, []configedit.Change{file("clock.url", `"http://c"`)}, "show_timezone = true\n\n[clock]\nurl = \"http://c\"\n\n" + harvard},
+		"no [clock] yet":         {"long_waits = \"minutes\"\n\n" + harvard, []configedit.Change{file("clock.url", `"http://c"`)}, "long_waits = \"minutes\"\n\n[clock]\nurl = \"http://c\"\n\n" + harvard},
 		"in [clock]":             {harvard + "\n[clock]\nurl = \"http://c\"\nquiet_hours = \"23:00-06:00\"\n", []configedit.Change{file("clock.timezone", `"UTC"`)}, harvard + "\n[clock]\nurl = \"http://c\"\ntimezone = \"UTC\"\nquiet_hours = \"23:00-06:00\"\n"},
 		"a clock on one line":    {"clock = { url = \"http://c\" }\n\n" + harvard, []configedit.Change{file("clock.timezone", `"UTC"`)}, "clock = { url = \"http://c\", timezone = \"UTC\" }\n\n" + harvard},
 		"a password's variable":  {"[clock]\nurl = \"http://c\"\n", []configedit.Change{file("clock.password", `"${CLOCK_PASSWORD}"`)}, "[clock]\nurl = \"http://c\"\npassword = \"${CLOCK_PASSWORD}\"\n"},
@@ -137,8 +137,8 @@ func TestSet(t *testing.T) {
 
 // samples has a value for every setting.
 var samples = map[string]string{
-	"long_waits": `"minutes"`, "show_timezone": "true",
-	"clock.url": `"http://other"`, "clock.username": `"me"`, "clock.password": `"${P}"`, "clock.timezone": `"Europe/Lisbon"`, "clock.quiet_hours": `"23:30-06:30"`,
+	"long_waits": `"minutes"`,
+	"clock.url":  `"http://other"`, "clock.username": `"me"`, "clock.password": `"${P}"`, "clock.timezone": `"Europe/Lisbon"`, "clock.quiet_hours": `"23:30-06:30"`,
 	"system": `"bart"`, "stop": `"EMBR"`, "lines": `["Red", "Blue"]`, "headsigns": `["Alewife"]`, "directions": `["North"]`, "min_lead": `"4m"`, "keep_canceled": "true",
 	"fallback.system": `"bart"`, "fallback.stop": `"MONT"`, "fallback.lines": `["1"]`, "fallback.headsigns": `["x"]`, "fallback.directions": `["y"]`,
 	"window": `"60m"`, "per_row": "2", "clock.active_hours": `"06:30-23:30"`, "clock.show": "false", "clock.layout": `"rows"`, "clock.group": `"direction"`, "clock.max_rows": "1",

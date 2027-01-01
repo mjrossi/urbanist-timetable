@@ -262,3 +262,26 @@ stop = "1"
 		t.Error("tfl has a key that is not set")
 	}
 }
+
+func TestIgnoredSetting(t *testing.T) {
+	const board = "[[boards]]\nname = \"a\"\nsystem = \"bart\"\nstop = \"EMBR\"\n"
+	tests := map[string]struct {
+		src  string
+		want []string
+	}{
+		"true":    {"show_timezone = true\n" + board, []string{"show_timezone"}},
+		"false":   {"show_timezone = false\n" + board, []string{"show_timezone"}},
+		"without": {board, nil},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			f, err := config.Decode([]byte(tt.src))
+			if err != nil || f.Old() {
+				t.Fatalf("err %v, old %v", err, f.Old())
+			}
+			if diff := cmp.Diff(tt.want, f.Ignored()); diff != "" {
+				t.Errorf("(-want +got):\n%s", diff)
+			}
+		})
+	}
+}

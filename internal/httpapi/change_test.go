@@ -413,7 +413,7 @@ stop = "2"
 	if diff := cmp.Diff(want, got.Boards); diff != "" {
 		t.Errorf("boards (-want +got):\n%s", diff)
 	}
-	if diff := cmp.Diff(parsed(t, `{"show_timezone": true, "clock.url": "http://(hidden)@clock.local"}`), got.Values); diff != "" {
+	if diff := cmp.Diff(parsed(t, `{"clock.url": "http://(hidden)@clock.local"}`), got.Values); diff != "" {
 		t.Errorf("values (-want +got):\n%s", diff)
 	}
 	seen := map[string]bool{}

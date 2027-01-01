@@ -1,0 +1,10 @@
+# Mine.
+
+# The zone, please.
+show_timezone = true  # always
+long_waits = "minutes"
+
+[[boards]]
+name = "a"
+system = "bart"
+stop = "EMBR"

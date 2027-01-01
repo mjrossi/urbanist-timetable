@@ -1,4 +1,4 @@
-import { $, aftermath, arrive, el, leave, link, load, notice, Refusal, send, show } from './parts.js';
+import { $, aftermath, arrive, block, button, crumbs, el, leave, link, load, notice, numeral, Refusal, send, show } from './parts.js';
 import { field, more, offerLines, place, unreachable, worded } from './forms.js';
 
 const root = $('settings');
@@ -9,7 +9,7 @@ let saving = false;
 
 const boardAt = (n) => `/settings?${new URLSearchParams({ board: n })}`;
 const changed = () => fields.filter((f) => f.changed());
-const problem = el('div', 'part');
+const problem = el('div');
 
 function count(text) {
   const n = changed().length;
@@ -21,23 +21,28 @@ function count(text) {
 
 const nodes = (list) => list.map((f) => f.node);
 
+// part is a section under a rule, numbered when it is one of several.
+const part = (number, title, ...kids) => el('section', 'part', el('div', 'break', ...(number ? [numeral(number)] : []), el('h2', 'title', title)), ...kids);
+
+const addStop = () => Object.assign(link('/find', 'Find a stop to add'), { className: 'more-link' });
+
 function say(r, text) {
   const notes = aftermath(r);
   $('flash').replaceChildren(...(notes.length ? [notice(text, '', ...notes.map((n) => el('p', '', n)))] : []));
 }
 
 function boardList(boards) {
-  if (!boards.length) return el('p', 'after', 'There are none yet. ', link('/find', 'Find a stop to add'));
-  const ul = el('ul', 'list');
+  if (!boards.length) return el('p', 'after', 'There are none yet. ', addStop());
+  const ul = el('ul', 'index');
   ul.setAttribute('role', 'list');
   for (const b of boards) {
     const a = link(boardAt(b.name), '');
     const where = el('em', '', whereOf(b));
     where.dataset.board = b.name;
-    a.append(el('strong', '', b.name), where, el('span', '', config.writable ? 'Change' : 'Show'));
+    a.append(el('strong', '', b.name), where, el('span', 'side on', config.writable ? 'Change' : 'Show'));
     ul.append(el('li', '', a));
   }
-  return el('div', '', ul, el('p', 'after', link('/find', 'Find a stop to add')));
+  return el('div', '', ul, el('p', 'after', addStop()));
 }
 
 function whereOf(b, title) {
@@ -67,26 +72,28 @@ async function clockState(p) {
     const more = clock.error ?? (clock.state === 'running' && !clock.sent ? 'Nothing has been sent to it yet.' : '');
     show(p, [el('b', '', states[clock.state] ?? clock.state), el('span', '', ` ${more}`)]);
   } catch {
-    show(p, []);
+    show(p, [el('span', '', 'Can\u2019t tell how it is doing right now. Trying again.')]);
   }
   // A clock that is off takes a while to show that.
   setTimeout(() => p.isConnected && clockState(p), 5000);
 }
 
+// general and boardForm give the sections of a form, and the blocks beside it.
 function general() {
-  const file = config.settings.filter((s) => s.scope === 'file');
+  const settings = config.settings.filter((s) => s.scope === 'file');
   const make = (s) => field(s, config.values[s.key], { locked: s.locked || !config.writable });
-  const clock = file.filter((s) => s.key.startsWith('clock.') && (config.clock || s.key === 'clock.url')).map(make);
-  const rest = file.filter((s) => !s.key.startsWith('clock.')).map(make);
+  const clock = settings.filter((s) => s.key.startsWith('clock.') && (config.clock || s.key === 'clock.url')).map(make);
+  const rest = settings.filter((s) => !s.key.startsWith('clock.')).map(make);
   fields = [...clock, ...rest];
-  const state = el('p', 'state', config.clock ? 'Asking how it is doing\u2026' : 'Boards can also show on an Ulanzi TC002 with AWTRIX NG. Give its address if you have one.');
+  const state = el('p', '', config.clock ? 'Asking how it is doing\u2026' : 'Boards can also show on an Ulanzi TC002 with AWTRIX NG. Give its address if you have one.');
   if (config.clock) clockState(state);
   titles(config.boards);
-  return [
-    el('section', 'part', el('h2', '', 'Boards'), boardList(config.boards)),
-    el('section', 'part', el('h2', '', 'The clock'), state, ...nodes(clock)),
-    el('section', 'part', el('h2', '', 'These pages and the terminal'), ...nodes(rest)),
-  ];
+  const file = block('The file', el('p', '', 'All of this is kept in config.toml, which you can also edit by hand.'));
+  file.classList.add('amber');
+  return {
+    parts: [part(1, 'Boards', boardList(config.boards)), part(2, 'The clock', ...nodes(clock)), part(3, 'These pages and the terminal', ...nodes(rest))],
+    beside: [block('The clock', state), file],
+  };
 }
 
 // stopID tells a board's stops apart, also when one is listed twice.
@@ -117,7 +124,7 @@ function boardForm(b) {
       const its = make('stop', s.values, `stops.${i}.`, stopID(b.stops, i));
       fields.push(...its);
       offers.push([its, s]);
-      parts.push(el('section', 'part', el('h2', '', `Stop ${s.stop}, ${s.system_title}`), ...nodes(usual(its)), ...more('More for this stop', rest(its, false))));
+      parts.push(part(i + 1, `Stop ${s.stop}, ${s.system_title}`, ...nodes(usual(its)), ...more('More for this stop', rest(its, false))));
     });
   } else {
     const all = [...make('stop', b.values, '', stopID(b.stops, 0)), ...of];
@@ -126,8 +133,11 @@ function boardForm(b) {
     parts.push(el('section', 'part', called.node, ...nodes(usual(all)), ...more('More for this stop', rest(all, false)), ...more('More for the clock', rest(all, true))));
   }
   if (!locked) for (const [list, s] of offers) offerLines(list.find((f) => f.key === 'lines'), s.system, s.stop);
+  const where = el('span', '', whereOf(b));
+  where.dataset.board = b.name;
   titles([b]);
-  return parts;
+  const other = el('p', '', 'For another stop, ', link('/find', 'add a new board'), ' and remove this one.');
+  return { parts, beside: [block('The stop', el('p', '', where), other)] };
 }
 
 function removal(b) {
@@ -162,7 +172,9 @@ function removal(b) {
     no.focus();
   });
   idle();
-  return el('section', 'part danger', el('h2', '', 'Remove this board'), box);
+  const out = part(0, 'Remove this board', box);
+  out.classList.add('danger');
+  return out;
 }
 
 function draw() {
@@ -172,21 +184,24 @@ function draw() {
   form.addEventListener('input', () => count());
   form.addEventListener('submit', save);
   const page = [];
+  let made = { parts: [], beside: [] };
   if (name === null) {
-    page.push(el('div', 'find wide', el('h1', '', 'Settings')));
-    form.append(...general());
+    crumbs(el('b', '', 'Settings'));
+    page.push(el('div', 'head', el('h1', '', 'Settings'), el('p', 'deck', 'Your boards, the clock, and how the times are written.')));
+    made = general();
   } else {
-    const sub = b ? el('p', 'sub', el('span', '', whereOf(b)), '. For another stop, ', link('/find', 'add a new board'), ' and remove this one.') : '';
-    if (b) sub.firstChild.dataset.board = b.name;
-    page.push(el('div', 'find wide', el('p', 'back', link('/settings', 'All settings')), el('h1', '', name), sub));
-    if (b) form.append(...boardForm(b));
+    crumbs(link('/settings', 'Settings'), el('b', '', name));
+    page.push(el('div', 'head', el('h1', '', name)));
+    if (b) made = boardForm(b);
     else fields = [];
     if (!b) problem.append(notice('There is no board with this name in the configuration.'));
     else if (config.writable && !b.editable) problem.append(notice('This board can only be changed in the file.', 'It is written on one line. Write it under its own [[boards]], then it can be changed here.'));
   }
   if (!config.writable) problem.append(notice('These settings can only be read.', config.read_only));
   document.title = `${name ?? 'Settings'} \u2013 Urbanist Timetable`;
-  root.replaceChildren(...page, problem, form, ...(b && config.writable ? [removal(b)] : []));
+  form.append(...made.parts);
+  const main = el('div', '', form, ...(b && config.writable ? [removal(b)] : []));
+  root.replaceChildren(...page, problem, el('div', 'spread', main, el('aside', 'rail', ...made.beside)));
   count();
 }
 
@@ -201,7 +216,7 @@ async function again(saved) {
     return false;
   }
   if (!saved && name !== null && !next.boards.some((b) => b.name === name)) {
-    problem.replaceChildren(notice(`There is no board called ${name} any more.`, 'It was renamed or removed. What you typed is still here to look at, but cannot be saved.', el('div', 'actions', link('/settings', 'See all boards'))));
+    problem.replaceChildren(notice(`There is no board called ${name} any more.`, 'It was renamed or removed. What you typed is still here to look at, but cannot be saved.', el('div', 'actions', button('/settings', 'See all boards'))));
     return false;
   }
   const typed = saved ? [] : changed().map((f) => [f, f.get()]);
@@ -279,6 +294,6 @@ if (said) $('flash').append(notice(said.text, '', ...said.notes.map((n) => el('p
 try {
   config = await load('/config', AbortSignal.timeout(20_000));
 } catch (e) {
-  root.replaceChildren(el('div', 'find wide', el('h1', '', 'Settings')), notice(e instanceof Refusal ? e.message : 'Can\u2019t reach Urbanist Timetable. Check that it is running, then load this page again.'));
+  root.replaceChildren(el('div', 'head', el('h1', '', 'Settings')), notice(e instanceof Refusal ? e.message : 'Can\u2019t reach Urbanist Timetable. Check that it is running, then load this page again.'));
 }
 if (config) draw();

@@ -79,7 +79,7 @@ directory IDs.
 | `internal/service` | running the boards of a configuration on its clock (`Clock`), also as it changes (`Live`) | `transit`, `awtrix`, `app`, `clockout`, `config`, `scheduler`, `source` |
 | `internal/httpapi` | the API that `serve` answers, its caches (`memo`, `pool`), the changes it saves (`Server.write`), and who may use it (`Secure`) | `transit`, `catalog`, `app`, `atomicfile`, `config`, `configedit`, `directory`, `fetch`, `termout` (`Clean`, `NextText`) |
 | `internal/reload` | noticing that a file changed, once two reads agree, or at once after a save (`Watcher`) | none |
-| `internal/web` | the embedded pages, which use the API | none |
+| `internal/web` | the embedded pages, which use the API. There is no template: each page holds a copy of the masthead, nav and footer, and a test keeps them equal | none |
 | `internal/configedit` | changing the configuration file as text, so comments stay: adding or removing a board (`Append`, `RemoveBoard`), changing settings (`Set`), converting and ordering the file (`Tidy`), comparing what two files mean (`SameMeaning`), and hiding secrets in one for showing (`Mask`) | `transit`, `catalog`, `atomicfile`, `config`, `directory`, `fold`, `render`, `termout`, `tomlout` |
 | `internal/fetch` | one fetch of each board for the terminal, with fallbacks and warnings, and checking the stops of a new board (`CheckStops`) | `scheduler` (`Source`), `termout`, `transit` |
 | `internal/atomicfile` | replacing a file in one step | none |
@@ -230,8 +230,8 @@ between reading and writing would be lost.
 What only the clock uses is under `clock`: `[clock]` holds its address,
 `timezone` and `quiet_hours`, and a board's `clock` (`config.BoardClock`) when
 it is polled and shown (`poll_interval`, `active_hours`, `timezone`,
-`max_stale`) and how it looks. `long_waits` and `show_timezone` are for the
-terminal only, which shows times in the stops' zone, as providers give it
+`max_stale`) and how it looks. `long_waits` is for the
+terminal and the web app. Both show times in the stops' zone, as providers give it
 through `transit.StopTimezoner`, not in `timezone`.
 A `[[boards]]` entry holds what the board is: its name, `window`, `per_row`
 and stops. A board with one stop has its settings directly (`config.Board`

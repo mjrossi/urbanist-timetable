@@ -11,7 +11,8 @@ terms first. Following them is up to whoever runs the display.
 ## Credits
 
 Each source has a credit: a sentence and, where there is one, a link to its
-terms. It is made from the first of these that applies:
+terms. The web app shows them under "Sources" at the foot of the page. A credit is
+made from the first of these that applies:
 
 | Source | Credit |
 |---|---|

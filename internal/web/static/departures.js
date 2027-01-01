@@ -1,4 +1,4 @@
-import { $, arrive, el, follow, link, notice } from './parts.js';
+import { $, arrive, button, el, follow, link, notice } from './parts.js';
 
 const said = arrive();
 let scroll = said?.board;
@@ -14,7 +14,6 @@ follow('/departures', {
     // With notes, those come first.
     if (added && !said.notes.length) added.closest('section').scrollIntoView({ block: 'nearest' });
     scroll = null;
-    return [];
   },
   empty: (data) =>
     data.configured
@@ -22,9 +21,11 @@ follow('/departures', {
       : [
           el(
             'div',
-            'welcome',
-            el('h2', '', 'Add your first board'),
-            el('p', '', 'A board is a stop whose departures show here, and on the clock if you have one. ', link('/find', 'Find a stop'), ', then save it.'),
+            'welcome lookup',
+            el('div', 'label', '\u00a7 Nothing here yet'),
+            el('h2', '', 'Add your first board.'),
+            el('p', '', 'A board is a stop whose departures show here, and on the clock if you have one.'),
+            el('div', 'actions', button('/find', 'Find a stop')),
           ),
         ],
 });

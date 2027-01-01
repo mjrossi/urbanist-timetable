@@ -1,0 +1,11 @@
+# Mine.
+
+# The zone, please.
+# always
+
+long_waits = "minutes"
+
+[[boards]]
+name = "a"
+system = "bart"
+stop = "EMBR"

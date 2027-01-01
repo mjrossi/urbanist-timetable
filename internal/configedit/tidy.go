@@ -25,7 +25,8 @@ var ErrLostComment = errors.New("a comment would be lost")
 // Tidy returns the file src in the current format and in order: settings for
 // the whole file, the clock, provider sections, and boards. A section that
 // says nothing beyond a verified system's usual settings is left out, and its
-// boards name the system. The result means the same and has every comment.
+// boards name the system; a setting that no longer does anything is left out
+// too. The result means the same and has every comment.
 func Tidy(src string) (string, error) {
 	file, err := config.Decode([]byte(src))
 	if err != nil {
@@ -46,7 +47,7 @@ func Tidy(src string) (string, error) {
 	if sections, err = parseSections(text); err != nil {
 		return "", err
 	}
-	if sections, err = arrange(sections, drop); err != nil {
+	if sections, err = arrange(file, sections, drop); err != nil {
 		return "", err
 	}
 	out := join(sections)
@@ -168,7 +169,7 @@ func nameSystems(src string, drop map[string]string) (string, error) {
 }
 
 // arrange puts the sections in order, without those to drop.
-func arrange(sections []section, drop map[string]string) ([]section, error) {
+func arrange(file *config.File, sections []section, drop map[string]string) ([]section, error) {
 	root := sections[0]
 	var clock, providers []section
 	var boards [][]section
@@ -192,6 +193,7 @@ func arrange(sections []section, drop map[string]string) ([]section, error) {
 		}
 	}
 
+	root.forget(file.Ignored()...)
 	moved := root.take(isOneOf("timezone", "quiet_hours"))
 	if len(moved) > 0 {
 		var written []item
@@ -455,6 +457,17 @@ func (s *section) take(match func(item) bool) []item {
 	}
 	s.items = kept
 	return taken
+}
+
+// forget removes settings of the section, but not the comments on them.
+func (s *section) forget(keys ...string) {
+	match := isOneOf(keys...)
+	for i, it := range s.items {
+		if about := it.comments(); match(it) && len(about) > 0 {
+			s.items[i] = item{gap: it.gap, lead: about}
+		}
+	}
+	s.take(match)
 }
 
 // join writes the sections with a blank line between them.

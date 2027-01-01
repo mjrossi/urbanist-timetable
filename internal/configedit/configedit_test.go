@@ -109,9 +109,9 @@ lines = ["1"]
 		},
 		"a section into a new file": {old: Header, board: caltrain(), added: "caltrain", want: Header + "\n" + caltrainSection + "\n" + caltrainBoard},
 		"a section before the first board and its comments": {
-			old:   "show_timezone = true\n\n# mine\n# too\n" + harvardText,
+			old:   "long_waits = \"minutes\"\n\n# mine\n# too\n" + harvardText,
 			board: caltrain(), added: "caltrain",
-			want: "show_timezone = true\n\n" + caltrainSection + "\n# mine\n# too\n" + harvardText + "\n" + caltrainBoard,
+			want: "long_waits = \"minutes\"\n\n" + caltrainSection + "\n# mine\n# too\n" + harvardText + "\n" + caltrainBoard,
 		},
 		"a section after the last one": {
 			old:   "[providers.x]\ntype = \"demo\"\n[[providers.x.lines]]\nid = \"a\"\nheadsign = \"A\"\nheadway = \"6m\"\n# offset = \"1m\"\n\n# --- Boards ---\n\n# mine\n" + harvardText,

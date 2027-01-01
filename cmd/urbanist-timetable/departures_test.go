@@ -766,40 +766,19 @@ func TestLongWaitsSetting(t *testing.T) {
 	}
 }
 
-func TestShowTimezoneSetting(t *testing.T) {
+func TestDeparturesNameTheZone(t *testing.T) {
 	at(t, time.Date(2026, 11, 25, 8, 0, 0, 0, time.UTC))
-	const always = "show_timezone = true\n"
-	tests := map[string]struct {
-		file, env string
-		emptyEnv  bool
-		args      []string
-		want      bool
-	}{
-		"default":               {"", "", false, nil, false},
-		"file":                  {always, "", false, nil, true},
-		"variable":              {"", "true", false, nil, true},
-		"variable over file":    {always, "false", false, nil, false},
-		"empty variable":        {always, "", true, nil, true},
-		"flag":                  {"", "", false, []string{"--show-timezone"}, true},
-		"flag over file":        {always, "", false, []string{"--show-timezone=false"}, false},
-		"flag, empty variable":  {always, "", true, []string{"--show-timezone=false"}, false},
-		"flag over a variable":  {"", "false", false, []string{"--show-timezone"}, true},
-		"nothing to show, flag": {"", "", false, []string{"--show-timezone", "--window", "1m"}, true},
+	for _, file := range []string{"", "show_timezone = false\n"} {
+		for _, query := range [][]string{{"home"}, {"demo", "x"}, {"--window", "1m", "demo", "x"}} {
+			out, _, err := runCLIOut(t, file+hourly, append([]string{"departures"}, query...)...)
+			title, _, _ := strings.Cut(out, "\n")
+			if err != nil || !strings.HasSuffix(title, "08:00 UTC") {
+				t.Errorf("%q with %q: err %v, title %q", query, file, err, title)
+			}
+		}
 	}
-	for name, tt := range tests {
-		t.Run(name, func(t *testing.T) {
-			if tt.env != "" || tt.emptyEnv {
-				t.Setenv("TIMETABLE_SHOW_TIMEZONE", tt.env)
-			}
-			for _, query := range [][]string{{"home"}, {"demo", "x"}} {
-				args := append(append([]string{"departures"}, tt.args...), query...)
-				out, _, err := runCLIOut(t, tt.file+hourly, args...)
-				title, _, _ := strings.Cut(out, "\n")
-				if err != nil || !strings.Contains(title, "08:00") || strings.HasSuffix(title, "08:00 UTC") != tt.want {
-					t.Errorf("%q: err %v, title %q, want the zone %v", args, err, title, tt.want)
-				}
-			}
-		})
+	if _, _, err := runCLIOut(t, hourly, "departures", "--show-timezone", "home"); err == nil {
+		t.Error("--show-timezone is still a flag")
 	}
 }
 

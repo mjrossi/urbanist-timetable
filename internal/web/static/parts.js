@@ -11,6 +11,26 @@ export function el(tag, cls, ...kids) {
   return e;
 }
 
+const numerals = ['i', 'ii', 'iii', 'iv', 'v', 'vi', 'vii', 'viii', 'ix'];
+
+// numeral is decoration: the heading beside it says what follows.
+export function numeral(n) {
+  const e = el('span', 'num', `${numerals[n - 1] ?? n}.`);
+  e.setAttribute('aria-hidden', 'true');
+  return e;
+}
+
+// crumbs say where this page is, the last of them the page itself.
+export function crumbs(...kids) {
+  $('crumbs').replaceChildren(...kids.flatMap((kid, i) => (i ? [el('span', 'sep', '\u203a'), kid] : [kid])));
+}
+
+// put leaves a text that has not changed alone, with what is selected in it.
+const put = (id, text) => $(id).textContent !== text && ($(id).textContent = text);
+
+const dateline = () => put('today', new Date().toLocaleDateString('en', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }));
+dateline();
+
 export const notice = (title, body, ...more) => el('div', 'notice', el('b', '', title), ...(body ? [el('p', '', body)] : []), ...more);
 
 // show puts kids in root only where they differ, so that a refresh does not
@@ -77,6 +97,12 @@ export function link(href, text) {
   return a;
 }
 
+// button is a link that looks like one.
+export const button = (href, text) => Object.assign(link(href, text), { className: 'button' });
+
+// block is a part of the column beside the main one.
+export const block = (title, ...kids) => el('section', 'block', el('h2', 'label', title), ...kids);
+
 // outside is a link to another site, or nothing for an address that is not one.
 export function outside(href, text) {
   if (!/^https?:/.test(href ?? '')) return '';
@@ -141,13 +167,14 @@ function wait(d, now, longWaits) {
 
 function time(d, i, now, longWaits) {
   const w = wait(d, now, longWaits);
-  const cls = [i ? 'later' : 'first', w.clock ? 'word clock' : w.big === 'now' ? 'word' : '', d.live ? '' : 'sched', d.canceled ? 'cut' : ''];
+  const cls = ['time', i ? 'later' : 'first', w.clock ? 'clock' : w.big === 'now' ? 'now' : '', d.live ? '' : 'sched', d.canceled ? 'cut' : ''];
   const shown = el('span', '', w.big);
   shown.setAttribute('aria-hidden', 'true');
   const said = w.said + (d.canceled ? ', canceled' : d.live ? '' : ', from the schedule');
   const out = [el('span', cls.filter(Boolean).join(' '), shown, el('span', 'sr', `${said}. `))];
-  if (!i) {
-    const unit = el('small', '', w.unit);
+  // A first time on the clock takes the unit's column too.
+  if (!i && !w.clock) {
+    const unit = el('small', 'unit', w.unit);
     unit.setAttribute('aria-hidden', 'true');
     out.push(unit);
   }
@@ -159,36 +186,49 @@ const ageOf = (ms) => {
   return n < 1 ? 'less than a minute' : n === 1 ? '1 minute' : `${n} minutes`;
 };
 
-// columns keeps the times of rows with fewer departures in line.
+// More times than this would leave no room for the destination.
+const most = 6;
+
+// row fills the board's columns, also those it has no departures for.
 function row(r, twoWay, columns, now, longWaits) {
-  const times = el('div', 'times');
-  r.departures.forEach((d, i) => times.append(...time(d, i, now, longWaits)));
-  for (let i = r.departures.length; i < columns; i++) times.append(el('span', 'later'));
+  const times = r.departures.slice(0, columns).flatMap((d, i) => time(d, i, now, longWaits));
+  for (let i = r.departures.length; i < columns; i++) times.push(el('span', 'later'));
   const dest = r.headsign + (twoWay && r.direction ? ` (${r.direction})` : '');
-  return el('li', 'row', badge(r.line), el('div', 'dest', dest || '\u2014'), times);
+  return el('li', 'row', badge(r.line), el('div', 'dest', dest || '\u2014'), ...times);
+}
+
+// stopClock is the clock of b at now: the one in its answer, moved on by the
+// minutes since.
+function stopClock(b, now) {
+  const [, h, m, zone] = /^(\d\d):(\d\d)(.*)$/.exec(b.clock) ?? [];
+  if (!h) return '';
+  const passed = Math.floor(now / minute) - Math.floor(Date.parse(b.at) / minute);
+  const at = (((h * 60 + +m + passed) % 1440) + 1440) % 1440;
+  return [Math.floor(at / 60), at % 60].map((n) => String(n).padStart(2, '0')).join(':') + zone;
 }
 
 const list = (words) => words.join(' and ');
 
 // board draws b as it is at now, the server's time in milliseconds, from an
-// answer that is age old.
-function board(b, now, longWaits, age) {
+// answer that is age old. It has a number when it is one of several.
+function board(b, now, longWaits, age, number) {
   const heading = el('h2', '', b.title);
-  const where = [b.name, b.clock?.includes(' ') ? b.clock : ''].filter(Boolean).join(', ');
+  const where = [...(b.name ? [el('i', '', b.name)] : []), stopClock(b, now)];
   if (b.name) heading.id = `board-${b.name}`;
-  const out = el('section', 'board', el('header', '', heading, el('div', 'where', where)));
+  const out = el('section', 'board', el('header', '', ...(number ? [numeral(number)] : []), heading, el('div', 'where', ...where)));
   const say = (text) => out.append(el('p', 'msg', text));
   const rows = b.rows
     .map((r) => ({ ...r, departures: r.departures.filter((d) => Date.parse(d.at) - now > -minute / 4) }))
     .filter((r) => r.departures.length);
-  if (b.failed) say(`${b.failed} ${rows.length ? `These times are ${ageOf(now - Date.parse(b.since))} old.` : ''}`);
+  if (b.failed) say(`${b.failed} ${rows.length ? `These times are ${ageOf(now - Date.parse(b.at))} old.` : ''}`);
   if (b.loading) say('Loading. The first time can take a few minutes, while the schedule downloads.');
   else if (b.error) say(b.error);
   else if (rows.length) {
     const key = (r) => `${r.line.name}\n${r.headsign}`;
     const ul = el('ul', 'rows');
     ul.setAttribute('role', 'list');
-    const columns = Math.max(...rows.map((r) => r.departures.length));
+    const columns = Math.min(most, Math.max(...rows.map((r) => r.departures.length)));
+    out.style.gridTemplateColumns = `auto minmax(0, 1fr) repeat(${columns + 1}, auto)`;
     for (const r of rows) ul.append(row(r, rows.filter((o) => key(o) === key(r)).length > 1, columns, now, longWaits));
     out.append(ul);
   } else if (b.rows.length || age > refreshEvery * 3) {
@@ -207,19 +247,33 @@ function board(b, now, longWaits, age) {
 }
 
 function legend() {
-  return el('div', 'key', el('span', '', 'Minutes until departure'), el('span', '', '* from the schedule, not live'), el('span', '', 'Struck through: canceled'));
+  const sign = (cls, mark, text) => el('li', '', el('span', `sign ${cls}`, mark), el('span', '', text));
+  const signs = el('ul', 'signs', sign('', '7', 'Minutes until it leaves, live'), sign('sched', '7*', 'From the schedule, not live'), sign('cut', '7', 'Canceled'));
+  signs.setAttribute('role', 'list');
+  return el('div', 'key', el('h2', 'label', 'Explanation of signs'), signs);
 }
 
-export function credits(list, notice) {
-  const out = el('footer', 'credits');
-  for (const c of list ?? []) {
-    const p = el('p', '', c.text);
-    p.append(' ', outside(c.url, c.label || 'Terms'));
-    out.append(p);
-  }
-  if (notice) out.append(el('p', '', notice));
-  return out;
+// Boards are in one column or two. Each keeps its column, so that one that
+// grows or empties does not move the others across.
+const wide = matchMedia('(min-width: 900px)');
+
+function lay(root, boards) {
+  const n = wide.matches && boards.length > 1 ? 2 : 1;
+  if (root.children.length !== n || root.firstChild.className !== 'col') root.replaceChildren(...Array.from({ length: n }, () => el('div', 'col')));
+  [...root.children].forEach((col, i) => show(col, boards.filter((_, j) => j % n === i)));
 }
+
+// sources credits the data on the page, in its foot.
+export function sources(list, notice) {
+  const said = (list ?? []).map((c) => el('p', '', c.text, ' ', outside(c.url, c.label || 'Terms')));
+  if (notice) said.push(el('p', '', notice));
+  show($('sources'), said);
+  $('sources').parentElement.hidden = !said.length;
+}
+
+// zoned is the time at ms on the reader's clock, with its zone.
+const zoned = (ms) =>
+  new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZoneName: 'short' }).replace(/\b(GMT|UTC)[+-]0$/, '$1');
 
 const loadingEvery = 5_000;
 // Older times than this do more harm than an error alone.
@@ -227,7 +281,8 @@ const keepFor = 10 * minute;
 
 // follow keeps the boards at path up to date while the page is visible, and
 // counts down in between. A failed refresh keeps what is shown. The server has
-// patience milliseconds to answer.
+// patience milliseconds to answer. after is called with each answer shown, and
+// empty gives what stands where there are no boards.
 export function follow(path, { after, empty, patience = 20_000 }) {
   let data;
   let got = 0;
@@ -240,30 +295,35 @@ export function follow(path, { after, empty, patience = 20_000 }) {
     const age = Date.now() - got;
     if (data) {
       const now = Date.parse(data.at) + age;
-      const boards = data.boards.map((b) => board(b, now, data.long_waits, age));
+      const boards = data.boards.map((b, i) => board(b, now, data.long_waits, age, data.boards.length > 1 && i + 1));
       if (data.error) boards.push(el('p', 'notice', data.error));
       if ($('before')) show($('before'), data.notice_error ? [el('p', 'notice', data.notice_error)] : []);
-      show($('boards'), boards.length ? boards : empty(data));
-      show($('after'), [...(boards.length && !data.error ? [legend()] : []), ...after(data), credits(data.credits, data.notice)]);
-      $('updated').textContent = new Date(got).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-      $('updated').title = 'Last updated';
+      lay($('boards'), boards.length ? boards : empty(data));
+      after(data);
+      show($('after'), data.boards.length && !data.error ? [legend()] : []);
+      sources(data.credits, data.notice);
+      put('updated', zoned(got));
     }
     $('connection').hidden = !trouble;
-    if ($('connection-what').textContent !== trouble) $('connection-what').textContent = trouble;
+    put('connection-what', trouble);
+    $('live').hidden = !data && !trouble;
+    $('live').classList.toggle('off', !!trouble);
+    put('live', trouble ? 'Out of date' : 'Up to date');
+    dateline();
     $('connection-age').textContent = `${data ? `These times are ${ageOf(age)} old. ` : ''}Trying again every 30 seconds.`;
   };
 
-  // keep puts back what a board had while its next answer is loading or has
-  // failed. The configuration can change in between, and with it the board's
+  // keep gives each board the time of its answer, and puts back what it had
+  // while the next one is loading or has failed. The configuration can change in between, and with it the board's
   // stops.
   const keep = (next) => {
     const id = (b) => JSON.stringify([b.name, b.stops]);
     next.boards = next.boards.map((b) => {
       const old = data?.boards.find((o) => id(o) === id(b));
-      if (!old?.rows.length || !(b.loading || b.error)) return b;
-      const since = old.since ?? data.at;
-      if (Date.parse(next.at) - Date.parse(since) > keepFor) return b;
-      return { ...old, since, failed: b.error };
+      const fresh = { ...b, at: next.at };
+      if (!old?.rows.length || !(b.loading || b.error)) return fresh;
+      if (Date.parse(next.at) - Date.parse(old.at) > keepFor) return fresh;
+      return { ...old, failed: b.error };
     });
     return next;
   };
@@ -302,6 +362,7 @@ export function follow(path, { after, empty, patience = 20_000 }) {
     clearTimeout(timer);
     timer = setTimeout(refresh, Math.max(0, asked + refreshEvery / 2 - Date.now()));
   });
+  wide.addEventListener('change', () => data && draw());
   const ticking = setInterval(() => document.hidden || (!data && !trouble) || draw(), 1000);
   show($('boards'), [el('p', 'none', 'Loading departures\u2026')]);
   refresh();

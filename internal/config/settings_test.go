@@ -32,7 +32,7 @@ func tags(t reflect.Type, prefix string) []string {
 			typ = typ.Elem()
 		}
 		switch {
-		case slices.Contains([]string{"providers", "boards", "stops", "name"}, key):
+		case slices.Contains([]string{"providers", "boards", "stops", "name", "show_timezone"}, key):
 		case typ.Kind() == reflect.Struct:
 			keys = append(keys, tags(typ, prefix+key+".")...)
 		default:
@@ -140,7 +140,7 @@ min_lead = "0h5m"
 	}{
 		{file, board, "long_waits", `"minutes"`},
 		{file, board, "clock.url", `"http://${HOST}"`},
-		{file, board, "show_timezone", ""},
+		{file, board, "clock.username", ""},
 		{file, board, "boards", ""},
 		{0, board, "stop", `"place-harsq"`},
 		{0, board, "lines", `["Red", "a\"b"]`},

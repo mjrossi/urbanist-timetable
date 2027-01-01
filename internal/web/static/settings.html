@@ -14,15 +14,30 @@
 <body>
 <div class="sheet">
   <header class="mast">
-    <div class="name">Urbanist <span>Timetable</span></div>
-    <div class="mast-side"><span id="updated"></span><button class="theme" id="theme" type="button" aria-label="Theme" hidden><svg width="18" height="18" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.75"></circle><path d="M8 2.25a5.75 5.75 0 0 1 0 11.5Z"></path></svg></button></div>
+    <div class="folio">
+      <span>A timetable<span class="vol"><span class="dot">·</span>Vol. I</span></span>
+      <span class="folio-right"><span id="updated"></span><span class="theme-toggle" role="group" aria-label="Color theme" hidden><button type="button" data-theme-choice="auto" aria-label="Match system theme" title="Match system theme"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="8" cy="8" r="5.75" fill="none" stroke="currentColor" stroke-width="1.5"></circle><path d="M8 2.25a5.75 5.75 0 0 1 0 11.5Z" fill="currentColor"></path></svg></button><button type="button" data-theme-choice="light" aria-label="Light theme" title="Light theme"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="8" cy="8" r="3" fill="none" stroke="currentColor" stroke-width="1.5"></circle><path d="M8 1v1.75M8 13.25V15M1 8h1.75M13.25 8H15M3.05 3.05l1.24 1.24M11.71 11.71l1.24 1.24M3.05 12.95l1.24-1.24M11.71 4.29l1.24-1.24" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"></path></svg></button><button type="button" data-theme-choice="dark" aria-label="Dark theme" title="Dark theme"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M13.5 9.6A5.75 5.75 0 1 1 6.4 2.5a4.5 4.5 0 0 0 7.1 7.1Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"></path></svg></button></span></span>
+    </div>
+    <a class="name" href="/">Urbanist <span>Timetable</span></a>
+    <div class="tagline"><i></i><p>When the next train or bus is coming</p><i></i></div>
   </header>
-  <nav aria-label="Main"><a href="/">Departures</a><a href="/find">Find a stop</a><a href="/settings" aria-current="page">Settings</a></nav>
+  <nav aria-label="Main"><a href="/"><span class="roman" aria-hidden="true">i.</span>Departures</a><a href="/find"><span class="roman" aria-hidden="true">ii.</span>Find a stop</a><a href="/settings" aria-current="page"><span class="roman" aria-hidden="true">iii.</span>Settings</a><span class="live" id="live" hidden></span></nav>
+  <div class="kicker"><div id="crumbs"><b>Settings</b></div><div id="today"></div></div>
   <main>
     <div id="flash" role="status"></div>
     <div id="settings"><p class="none">Loading…</p></div>
     <noscript><p class="notice">This page needs JavaScript to show the settings.</p></noscript>
   </main>
+  <footer class="foot">
+    <div>
+      <p class="foot-name">Urbanist <span>Timetable</span></p>
+      <p class="foot-tag">When the next train or bus is coming, in the browser, the terminal or on a clock.</p>
+      <p class="foot-note">A companion to the <a href="https://mjrossi.com/blog">Urbanist Lexicon</a> and the <a href="https://urbanistatlas.com">Urbanist Atlas</a>.</p>
+    </div>
+    <div hidden><h2>Sources</h2><div class="credits" id="sources"></div></div>
+    <div><h2>The project</h2><ul><li><a href="https://github.com/mjrossi/urbanist-timetable/blob/main/docs/web.md">Guide to these pages</a></li><li><a href="https://github.com/mjrossi/urbanist-timetable">Source on GitHub</a></li><li><a href="https://github.com/mjrossi/urbanist-timetable/issues">Report a problem</a></li></ul></div>
+  </footer>
+  <div class="strip"><span>Set in Fraunces, Source Serif 4 &amp; Inter</span><span class="paper">Printed on cream — <b>#FAF6F1</b></span><span class="paper night">Printed on lamp-black — <b>#17130E</b></span></div>
 </div>
 <div class="savebar" id="savebar" hidden><span id="count" role="status"></span><button type="button" id="discard">Discard</button><button class="primary" type="submit" form="form" id="save">Save changes</button></div>
 </body>
