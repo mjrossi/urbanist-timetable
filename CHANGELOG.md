@@ -31,6 +31,8 @@ version may break configuration.
   `serve`, `part` tells the clock's lines from the web app's.
 - In the web app, "Up to date" and "Out of date" are now "Connected" and "Not connected",
   since they tell about the page and not about the agencies' data.
+- `serve` no longer loads an agency's schedule again when you add a board for a stop that
+  you just found.
 
 ### Fixed
 

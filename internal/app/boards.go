@@ -4,12 +4,14 @@
 package app
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"maps"
 	"os"
 	"reflect"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/mjrossi/urbanist-timetable/internal/config"
@@ -106,6 +108,8 @@ type opened struct {
 	scheduleOnly bool
 	// err is why it could not be opened. provider then always fails.
 	err error
+	// hold keeps it open in the App's Pool, and is nil without one.
+	hold *source.Hold
 }
 
 // limited reports one that could not be opened, or lacks keys.
@@ -113,9 +117,37 @@ func (o opened) limited() bool { return o.err != nil || len(o.missing) > 0 }
 
 // OpenSaved opens every board of file. A source that cannot be opened fails
 // only the boards that read it. Providers of prev whose settings are the same
-// are used again, with what they have loaded.
+// are used again, with what they have loaded. Without an error the result takes
+// prev's place, and only the result needs a Close.
 func (a *App) OpenSaved(file *config.File, prev Saved) (Saved, error) {
-	return a.open(file, nil, true, prev)
+	s, err := a.open(file, nil, true, prev)
+	if err != nil {
+		s.closeExcept(prev)
+		return s, err
+	}
+	prev.closeExcept(s)
+	return s, nil
+}
+
+// Close lets go of the systems that s holds open in the App's Pool. What still
+// reads them can go on.
+func (s Saved) Close() { s.closeExcept(Saved{}) }
+
+func (s Saved) closeExcept(kept Saved) {
+	// Not by provider: under another name, kept has its own hold on the same.
+	keep := map[*source.Hold]bool{}
+	for _, all := range []map[string]opened{kept.opened, kept.earlier} {
+		for _, o := range all {
+			keep[o.hold] = true
+		}
+	}
+	for _, all := range []map[string]opened{s.opened, s.earlier} {
+		for _, o := range all {
+			if !keep[o.hold] {
+				o.hold.Close()
+			}
+		}
+	}
 }
 
 // Boards returns the boards of file called names, or every board when names is
@@ -209,37 +241,34 @@ func (a *App) OpenBoards(cfg *config.Config, missing map[string][]string) (map[s
 // openWithoutKeys opens blocks into out. One whose keys are missing gives its
 // schedule, or fails only the boards that read it.
 func (a *App) openWithoutKeys(blocks map[string]map[string]any, missing map[string][]string, tolerant bool, out map[string]opened) error {
-	o := a.Opener()
-	for _, name := range slices.Sorted(maps.Keys(blocks)) {
-		settings, vars := blocks[name], missing[name]
-		if len(vars) == 0 {
-			continue
+	names := slices.SortedFunc(maps.Keys(blocks), func(x, y string) int {
+		// Those without keys first, so that a mistake elsewhere does not keep
+		// them from being told.
+		return cmp.Or(cmp.Compare(min(len(missing[y]), 1), min(len(missing[x]), 1)), strings.Compare(x, y))
+	})
+	for _, name := range names {
+		held := a
+		if tolerant {
+			// Only OpenSaved's result can be closed.
+			held, _ = a.Holding()
 		}
-		p, hasSchedule, err := o.OpenWithoutKeys(name, settings, vars)
-		if err != nil {
+		o := opened{settings: blocks[name], missing: missing[name], hold: held.hold}
+		if len(o.missing) > 0 {
+			o.provider, o.scheduleOnly, o.err = held.Opener().OpenWithoutKeys(name, o.settings, o.missing)
+		} else {
+			var provs map[string]transit.Provider
+			provs, o.err = held.Opener().OpenBlocks(map[string]map[string]any{name: o.settings})
+			o.provider = provs[name]
+		}
+		if o.err != nil {
 			if !tolerant {
-				return err
+				return o.err
 			}
-			p = source.Failing(err)
+			o.provider = source.Failing(o.err)
 		}
-		out[name] = opened{provider: p, settings: settings, missing: vars, scheduleOnly: hasSchedule, err: err}
-		delete(blocks, name)
+		out[name] = o
 	}
-	if tolerant {
-		for name, settings := range blocks {
-			provs, err := o.OpenBlocks(map[string]map[string]any{name: settings})
-			if err != nil {
-				provs = map[string]transit.Provider{name: source.Failing(err)}
-			}
-			out[name] = opened{provider: provs[name], settings: settings, err: err}
-		}
-		return nil
-	}
-	provs, err := o.OpenBlocks(blocks)
-	for name, p := range provs {
-		out[name] = opened{provider: p, settings: blocks[name]}
-	}
-	return err
+	return nil
 }
 
 // blocksFor is the provider blocks that boards read, so a query does not

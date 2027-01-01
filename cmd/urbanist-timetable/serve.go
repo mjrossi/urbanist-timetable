@@ -21,6 +21,7 @@ import (
 	"github.com/mjrossi/urbanist-timetable/internal/logs"
 	"github.com/mjrossi/urbanist-timetable/internal/reload"
 	"github.com/mjrossi/urbanist-timetable/internal/service"
+	"github.com/mjrossi/urbanist-timetable/internal/source"
 	"github.com/mjrossi/urbanist-timetable/internal/web"
 )
 
@@ -68,6 +69,7 @@ func serve(ctx context.Context, c *cli.Command) error {
 		return err
 	}
 	a := newApp(c)
+	a.Pool = &source.Pool{}
 	// The server's end also stops the clock.
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()

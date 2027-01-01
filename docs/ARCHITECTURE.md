@@ -76,7 +76,7 @@ directory IDs.
 | `internal/logs` | what log lines share: the format, the names of fields (`Board`, `Stop`, `System`, `Err`), and telling a lasting problem once (`Lasting`) | `transit` |
 | `internal/recent` | the systems and stops searches found, kept in the cache directory for shell completion | `atomicfile` |
 | `internal/directory` | systems from every directory: searching the catalog, the Mobility Database's feed list (cached a week) and Transitland's operators, and turning an ID into a system and its provider block (Transitland lookups cached a week) | `atomicfile`, `fold`, `suggest`, `tomlout`, `catalog`, `logs` |
-| `internal/source` | opening providers by name: a configuration block, a system, or a type (`Opener`) | `transit`, `config`, `directory`, `catalog`, `providers` |
+| `internal/source` | opening providers by name: a configuration block, a system, or a type (`Opener`), and sharing the open ones (`Pool`) | `transit`, `config`, `directory`, `catalog`, `providers` |
 | `internal/app` | what a user interface does, without showing it: opening systems (`App.OpenSource`, `OpenNew`), what to fetch for boards (`App.Boards`), helping stop searches (`RankStops`, `SuggestStops`), checking a new board's stops (`App.CheckStops`), and changing the configuration file: a change as data (`BoardChange`, `NewBoard`), what a page may not change (`Locked`), and reading and saving (`App.ReadForChange`, `File.Save`) | `transit`, `catalog`, `providers`, `atomicfile`, `awtrix`, `config`, `configedit`, `directory`, `fetch`, `fold`, `scheduler`, `source`, `suggest`, `tomlout` |
 | `internal/service` | running the boards of a configuration on its clock (`Clock`), also as it changes (`Live`) | `transit`, `awtrix`, `app`, `clockout`, `config`, `scheduler`, `logs` |
 | `internal/httpapi` | the API that `serve` answers, its caches (`memo`, `pool`), the changes it saves (`Server.write`), and who may use it (`Secure`) | `transit`, `catalog`, `app`, `atomicfile`, `config`, `configedit`, `directory`, `fetch`, `display` (`Clean`, `NextText`), `logs` |
@@ -124,11 +124,14 @@ Rules, from [CLAUDE.md](../CLAUDE.md):
   of each board's last push leaves the clock by itself, under a mutex.
 - Within a tick, a board refreshes its due sources at the same time, each
   touching only its own state.
-- `source.Opener.OpenBlocks` builds each
-  provider **once**. Boards that name the same system share
-  the instance, and with it its caches. Providers must therefore be safe for
+- Each provider is built **once** for a configuration. Boards that name the same system
+  share the instance, and with it its caches. Providers must therefore be safe for
   concurrent use; `transittest.Run` calls them from several goroutines, and
   CI runs tests with `-race`.
+- In `serve`, a `source.Pool` has one provider for each system and its settings,
+  whatever section or search asks for it. It stays open while something holds it:
+  the configuration's boards (`app.Saved`, until the next one takes its place) or a
+  search of the last 15 minutes (`App.Holding`).
 - Shared caches inside providers let boards on the same feed share one
   download:
 

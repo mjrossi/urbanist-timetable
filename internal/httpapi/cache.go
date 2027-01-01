@@ -185,6 +185,22 @@ type pooled struct {
 	call *call[*system]
 	used time.Time
 	idle *time.Timer
+
+	// system is set once it is open. The pool's mu guards it and dropped.
+	system  *system
+	dropped bool
+}
+
+// drop lets go of the system, now or as soon as it is open.
+func (e *pooled) drop() {
+	if e.dropped {
+		return
+	}
+	e.dropped = true
+	e.idle.Stop()
+	if e.system != nil {
+		e.system.release()
+	}
 }
 
 func newPool() *pool { return &pool{systems: map[string]*pooled{}} }
@@ -199,6 +215,13 @@ func (p *pool) get(ctx context.Context, id string, open func(ctx context.Context
 		e.call = start(ctx, func(ctx context.Context) (*system, error) { return open(ctx, id) }, func(c *call[*system]) {
 			if c.err != nil {
 				p.drop(id, e)
+				return
+			}
+			p.mu.Lock()
+			defer p.mu.Unlock()
+			e.system = c.v
+			if e.dropped {
+				e.system.release()
 			}
 		})
 		p.systems[id] = e
@@ -212,7 +235,7 @@ func (p *pool) get(ctx context.Context, id string, open func(ctx context.Context
 func (p *pool) drop(id string, e *pooled) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	e.idle.Stop()
+	e.drop()
 	if p.systems[id] == e {
 		delete(p.systems, id)
 	}
@@ -229,6 +252,6 @@ func (p *pool) makeRoom() {
 			oldest = id
 		}
 	}
-	p.systems[oldest].idle.Stop()
+	p.systems[oldest].drop()
 	delete(p.systems, oldest)
 }

@@ -82,7 +82,7 @@ func (s *Server) Set(st State) {
 	if prev != nil {
 		for _, b := range st.Saved.Boards {
 			i := slices.IndexFunc(prev.Saved.Boards, func(old app.SavedBoard) bool { return reflect.DeepEqual(old.Config, b.Config) })
-			if i >= 0 && app.SameProviders(b.Config, prev.Saved.Providers, st.Saved.Providers) {
+			if i >= 0 && app.SameProviders(b.Config, prev.Saved.Providers, st.Saved.Providers) && reflect.DeepEqual(prev.notesFor(b.Config), a.notesFor(b.Config)) {
 				a.boards.adopt(prev.boards, b.Config.Name)
 			}
 		}
