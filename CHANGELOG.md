@@ -7,6 +7,8 @@ version may break configuration.
 
 ## [Unreleased]
 
+## [0.15.0] - 2027-01-01
+
 ### Breaking
 
 - Destinations can read differently. They now come from `stop_headsign` where a schedule
@@ -802,7 +804,8 @@ First release: live departures on an AWTRIX NG clock (Ulanzi TC002).
   Metropolitana, Lisbon Metro, NYC Subway and SF BART.
 - Commands: `run`, `preview`, `config validate`, `systems`, `stops search`.
 
-[Unreleased]: https://github.com/mjrossi/urbanist-timetable/compare/v0.14.0...HEAD
+[Unreleased]: https://github.com/mjrossi/urbanist-timetable/compare/v0.15.0...HEAD
+[0.15.0]: https://github.com/mjrossi/urbanist-timetable/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/mjrossi/urbanist-timetable/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/mjrossi/urbanist-timetable/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/mjrossi/urbanist-timetable/compare/v0.11.0...v0.12.0
