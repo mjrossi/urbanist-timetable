@@ -73,7 +73,8 @@ Part of the Urbanist family with *The Urbanist Lexicon* (mjrossi.com) and
 - `internal/httpapi/` — the API of `serve`, its short caches, and the
   host, origin and password checks. Responses never hold a secret, text of the
   configuration file or an error's own text (`explain`).
-- `internal/web/` — the pages, as plain files in `static/`. No build step, no
+- `internal/web/` — the pages, as plain files in `static/`. The masthead, nav and
+  footer are copied in each page: change all three. No build step, no
   inline script or style, and feed text only as text (`el` in `parts.js`).
 - `internal/config/` — TOML loading and validation. `legacy.go` reads the
   format before v0.12.

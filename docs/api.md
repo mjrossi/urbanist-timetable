@@ -34,7 +34,7 @@ section. Searches take 2 to 100 characters.
       "name": "times-square",
       "title": "Times Sq-42 St",
       "stops": ["mta-subway:127N"],
-      "clock": "11:45",
+      "clock": "11:45 EST",
       "window_minutes": 90,
       "rows": [
         {
@@ -56,6 +56,9 @@ section. Searches take 2 to 100 characters.
 - Count waits from the top-level `at`, the server's time. Each departure's `at`
   carries the offset of the stop's time zone. `live` is false for a timetabled
   time, and `canceled` is true for a trip that will not run.
+- A board's `clock` is the time at its stop, with the zone, or the
+  server's own time where the stop's zone is unknown. It is absent until the
+  board has loaded.
 - A board that could not be loaded has an `error` and no rows; the others still
   answer. `problems` are what may be missing from one that was.
 - A board still `loading` after 8 seconds, as when a schedule is downloaded for

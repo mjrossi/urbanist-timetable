@@ -94,6 +94,11 @@ lacks). New adapters are frozen unless the maintainer needs one.
 Not needed for the maintainer's setup (TC002, Docker on a NAS, Lisbon
 providers). Each widens who the project works for.
 
+- **A view for wall screens.** Next. `/?screen` shows the boards without the
+  masthead and menu, sized to be read from across a room, for a monitor or tablet
+  that nobody touches. To decide: what it does with more rows than fit, and whether
+  it keeps the screen awake. [web.md](./web.md#on-a-wall-screen) says what works
+  today.
 - **Pages for busy stops.** The `grid` layout shows four lines; a stop with
   more needs one board per group of `lines`. AWTRIX NG accepts an array of
   apps and numbers them, but an array that shrinks, withdrawing a board, the

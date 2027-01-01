@@ -12,7 +12,8 @@ version may break configuration.
 - `serve` shows your boards in a web browser and finds agencies and stops, on a
   phone, a tablet or a computer. It also runs the clock when there is one, so it
   can replace `clock run`. Only this computer can open it unless you say
-  otherwise. See [docs/web.md](docs/web.md).
+  otherwise. It can be a departure board on a
+  [monitor or wall screen](docs/web.md#on-a-wall-screen). See [docs/web.md](docs/web.md).
 - Add, change and remove boards in the browser, and change the clock's settings. A
   change reaches the clock in seconds. The clock's login, feed addresses and
   `[providers]` sections are edited only in the file. The [API](docs/api.md) does the same.

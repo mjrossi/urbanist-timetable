@@ -17,7 +17,7 @@ Which setup do you want?
 |---|---|---|
 | Departures in a terminal | [The program](#in-your-terminal) | Linux, macOS or Windows. No account, and no configuration for most agencies |
 | Departures in a browser on your computer | [`serve`](#in-a-web-browser), in the same program | The same |
-| Departures on every screen at home, with or without a clock | [`serve` with Docker](docs/web.md#on-a-nas-or-home-server) or [on Linux](docs/web.md#on-linux-without-docker) | A machine that stays on, such as a NAS or a Raspberry Pi |
+| A departure board on a monitor, a tablet or a wall screen, or on every device at home, with or without a clock | [`serve` with Docker](docs/web.md#on-a-nas-or-home-server) or [on Linux](docs/web.md#on-linux-without-docker) | A machine that stays on, such as a NAS or a Raspberry Pi |
 | Only a pixel clock, and no web page | [`clock run` with Docker](#on-a-pixel-clock) | The same, and a TC002 with AWTRIX NG. No Home Assistant, MQTT or open ports |
 | Departures in your own Go program | [The library](#use-it-from-go) | Go |
 
@@ -26,7 +26,7 @@ A companion to [*The Urbanist Lexicon*](https://mjrossi.com/blog) and
 
 ```
 $ urbanist-timetable departures bart EMBR --limit 3
-Embarcadero                                       22:44
+Embarcadero                                   22:44 PST
 Green-S  OAK Airport / SF / Daly City           2 22 41
 Blue-N   SF / OAK Airport / Dublin/Pleasanton   3 22 42
 Red-S    SF / SFO Airport / Millbrae            5 24 44
@@ -113,11 +113,8 @@ that no command has used for a week is deleted;
 scripts; its shape may change before 1.0. Times marked `*` are from the
 schedule, without a live prediction.
 
-Times are the stop's own: `Harvard  11:49 EST` names the zone when it differs
-from yours. When a board's stops are in different zones, or a stop's zone is
-unknown, times are yours instead, with your zone named. To see the zone always,
-set `show_timezone = true` at the top of the configuration, or
-`TIMETABLE_SHOW_TIMEZONE=true`, or pass `--show-timezone`.
+Times are the stop's own, with its zone: `Harvard  11:49 EST`. When a board's
+stops are in different zones, or a stop's zone is unknown, they are in yours.
 
 Waits of an hour or
 more show the time of departure, such as `13:04`, and the first one on
@@ -157,8 +154,10 @@ urbanist-timetable serve
 Then open <http://127.0.0.1:8080>. "Find a stop" finds any stop and saves it as a
 board, and "Settings" changes boards. They are the same ones as in the terminal.
 
-Only the computer it runs on can open it. To have it on every screen at home, run it
-on a NAS or home server, where it can drive a clock too:
+Only the computer it runs on can open it. Run it on a NAS or home server, and it is
+your own departure board: for every phone and laptop at home, for a
+[monitor or wall screen](./docs/web.md#on-a-wall-screen) with the stops you choose,
+and for a pixel clock too:
 
 ```bash
 curl -fO https://raw.githubusercontent.com/mjrossi/urbanist-timetable/main/compose.yaml
@@ -281,7 +280,7 @@ they recognize.
 
 To edit it yourself, see [`config.example.toml`](./config.example.toml). In
 short: a `[[boards]]` entry per board, with its `system`, `stop` and filters, or
-several `[[boards.stops]]`; optional `long_waits` and `show_timezone`; and
+several `[[boards.stops]]`; an optional `long_waits`; and
 for a clock, `[clock]` with its address, `timezone` and `quiet_hours`, and
 each board's `clock` settings, such as its `active_hours` and
 [layout](./docs/clock.md#layouts). A `[providers.NAME]` section is only for
