@@ -37,7 +37,7 @@ const noticeTime = 10_000;
 
 // passing takes a notice away after a while, but not from under a pointer or the
 // focus. It returns the notice.
-export function passing(e) {
+function passing(e) {
   const leaves = () => {
     if (!e.isConnected) return;
     if (e.matches(':hover, :focus-within')) setTimeout(leaves, 2000);
@@ -156,6 +156,14 @@ export function aftermath(r) {
   return out;
 }
 
+// flash shows said, which arrive returned, with more after its text. It closes by
+// itself unless something is left to do.
+export function flash(said, ...more) {
+  const left = [...said.notes.map((n) => el('p', '', n)), ...(said.key ? [keySteps(said.key)] : [])];
+  const told = notice(said.text, '', ...more, ...left);
+  $('flash').append(left.length ? told : passing(told));
+}
+
 // keySteps says how to give a system the key that it lacks. key has the
 // variables that are not set, where to get one, and whether the timetable works
 // without.
@@ -170,7 +178,7 @@ export function keySteps({ unset, url, schedule }) {
       'ol',
       '',
       el('li', '', outside(url, get) || `${get} from the agency`, '.'),
-      el('li', '', 'Add it where Urbanist Timetable runs:', ...unset.map((v) => el('code', '', `${v}=your-${many ? 'value' : 'key'}`))),
+      el('li', '', `Add ${many ? 'them' : 'it'} where Urbanist Timetable runs:`, ...unset.map((v) => el('code', '', `${v}=your-${many ? 'value' : 'key'}`))),
       el('li', '', 'Restart it. With Docker Compose, list it under ', el('code', 'in', 'environment'), ' in ', el('code', 'in', 'compose.yaml'), ' and run ', el('code', 'in', 'docker compose up -d'), '.'),
     ),
   );

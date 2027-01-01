@@ -171,6 +171,7 @@ func (l *Live) apply(file *config.File, saved app.Saved) error {
 		return err
 	}
 	l.broken = saved.Broken
+	missing = read(cfg, missing)
 	if !reflect.DeepEqual(l.missing, missing) {
 		logMissing(l.ctx, l.opts.Log, missing)
 	}

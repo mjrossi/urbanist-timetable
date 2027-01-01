@@ -72,24 +72,33 @@ func (a *App) OpenNamed(ctx context.Context, file *config.File, name string) (p 
 }
 
 // MissingFor lists the environment variables a board of sys needs that are
-// not set. A section in the file is taken to bring its own keys.
+// not set. A section in the file that it would read says which those are.
 func MissingFor(file *config.File, sys directory.System, b directory.Block) []string {
-	if _, ok := file.BlockFor(b.Settings(), sys.Source == directory.SourceGiven); ok {
-		return nil
+	if name, ok := file.BlockFor(b.Settings(), sys.Source == directory.SourceGiven); ok {
+		return MissingIn(file, name)
 	}
 	return unset(sys.Needs)
 }
 
-// UnsetNeeds is MissingFor for a search result, whose block is not known yet.
-func UnsetNeeds(file *config.File, sys directory.System) []string {
-	if _, ok := file.BlockFor(map[string]any{"system": sys.ID}, false); ok {
-		return nil
-	}
-	return unset(sys.Needs)
+// MissingIn is MissingFor for the section of file called name.
+func MissingIn(file *config.File, name string) []string {
+	_, _, err := file.Provider(name)
+	return MissingVars(err)
 }
 
-// HasSchedule reports whether b's timetable can be read without its keys.
-func HasSchedule(b directory.Block) bool { return source.HasSchedule(b) }
+// HasSchedule reports whether the block called name, as written, has a timetable
+// that can be read without its keys.
+func HasSchedule(name string, settings map[string]any) bool {
+	return source.HasSchedule(name, settings)
+}
+
+// InfoURL is where the system that the block called name reads explains itself
+// and its keys, if known.
+func InfoURL(name string, settings map[string]any) string {
+	id, _ := catalog.Identify(name, settings)
+	sys, _ := catalog.Get(id)
+	return sys.InfoURL
+}
 
 // Key is an environment variable that the boards' systems read.
 type Key struct {

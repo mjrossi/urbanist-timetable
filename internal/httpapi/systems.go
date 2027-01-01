@@ -112,7 +112,7 @@ func (a *api) systemBody(sys directory.System, b directory.Block) systemBody {
 	missing := app.MissingFor(a.File, sys, b)
 	return systemBody{
 		System: sys, Title: termout.Clean(sys.Title()), Via: app.ViaOf("", b.Settings()), InfoURL: sys.InfoURL,
-		Unset: missing, OptionalUnset: app.UnsetOptional(b), ScheduleWithout: len(missing) > 0 && app.HasSchedule(b),
+		Unset: missing, OptionalUnset: app.UnsetOptional(b), ScheduleWithout: len(missing) > 0 && app.HasSchedule("", b.Settings()),
 	}
 }
 
@@ -138,10 +138,12 @@ func (a *api) showSystem(r *http.Request) (any, error) {
 		return nil, err
 	}
 	if _, ok := a.File.Blocks()[id]; ok {
-		title := titleOf(a.File, id)
+		title, settings, missing := titleOf(a.File, id), a.File.Blocks()[id], app.MissingIn(a.File, id)
 		return systemBody{
 			System: directory.System{ID: id, Agency: title, Source: directory.SourceGiven},
-			Title:  title, Via: app.ViaOf(id, a.File.Blocks()[id]), Credits: a.App.Credits(a.File, a.Saved.Providers, []string{id}),
+			Title:  title, Via: app.ViaOf(id, settings), InfoURL: app.InfoURL(id, settings),
+			Unset: missing, ScheduleWithout: len(missing) > 0 && app.HasSchedule(id, settings),
+			Credits: a.App.Credits(a.File, a.Saved.Providers, []string{id}),
 		}, nil
 	}
 	sys, b, err := a.resolve(r.Context(), id)
@@ -177,7 +179,7 @@ func (a *api) searchAgencies(r *http.Request) (any, error) {
 	}
 	body := agenciesBody{Systems: make([]systemBody, len(res.Systems)), More: res.More, Suggestion: res.Suggestion, Transitland: !res.NoTransitland}
 	for i, s := range res.Systems {
-		body.Systems[i] = systemBody{System: s, Title: termout.Clean(s.Title()), InfoURL: s.InfoURL, Unset: app.UnsetNeeds(a.File, s)}
+		body.Systems[i] = systemBody{System: s, Title: termout.Clean(s.Title()), InfoURL: s.InfoURL, Unset: app.MissingFor(a.File, s, directory.Block{System: s.ID})}
 	}
 	if slices.ContainsFunc(res.Systems, func(s directory.System) bool { return s.Source == directory.SourceTransitland }) {
 		body.Credits = []app.Credit{app.SearchCredit}

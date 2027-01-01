@@ -192,11 +192,12 @@ func TestMissingKeysAreNamed(t *testing.T) {
 	defer srv.Close()
 	a := &app.App{Now: func() time.Time { return now }, Dir: &directory.Directory{MobilityDBURL: srv.URL, HTTP: srv.Client()}}
 	h := httpapi.New(httpapi.Config{App: a, Log: slog.New(slog.DiscardHandler)},
-		state(t, "[[boards]]\nname = \"a\"\nsystem = \"metro-lisboa\"\nstop = \"BC\"\n", map[string]transit.Provider{"metro-lisboa": named{}}))
+		state(t, "[[boards]]\nname = \"a\"\nsystem = \"metro-lisboa\"\nstop = \"BC\"\n[providers.mine]\nsystem = \"cta\"\n", map[string]transit.Provider{"metro-lisboa": named{}}))
 	for path, want := range map[string]string{
 		"/api/v1/agencies?q=chicago":   `"unset":["CTA_API_KEY"]`,
 		"/api/v1/systems/cta":          `"schedule_without":true`,
 		"/api/v1/systems/metro-lisboa": `"unset":["METRO_LISBOA_CLIENT_ID"]`,
+		"/api/v1/systems/mine":         `"unset":["CTA_API_KEY"],"schedule_without":true,"info_url":"https://`,
 		"/api/v1/status":               `"keys":[{"name":"METRO_LISBOA_CLIENT_ID","set":false,"url":"https://`,
 	} {
 		_, _, body := get(t, h, path)

@@ -13,7 +13,6 @@ import (
 	"github.com/mjrossi/urbanist-timetable/internal/clockout"
 	"github.com/mjrossi/urbanist-timetable/internal/config"
 	"github.com/mjrossi/urbanist-timetable/internal/scheduler"
-	"github.com/mjrossi/urbanist-timetable/internal/source"
 	"github.com/mjrossi/urbanist-timetable/pkg/awtrix"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit"
 )
@@ -25,9 +24,6 @@ type Options struct {
 	State string
 	// Version is for the startup log.
 	Version string
-	// Missing are the variables that sections of the configuration lack. New
-	// opens what works of those without them.
-	Missing map[string][]string
 	Log     *slog.Logger
 }
 
@@ -36,35 +32,37 @@ type Options struct {
 type Clock struct {
 	cfg     *config.Config
 	opts    Options
+	missing map[string][]string
 	client  *awtrix.Client
 	provs   map[string]transit.Provider
 	runners []*scheduler.Runner
 }
 
-// New builds the clock's client and the providers, which o opens.
-func New(cfg *config.Config, o source.Opener, opts Options) (*Clock, error) {
+// New builds the clock's client and the providers, which a opens. missing lists
+// the variables that sections of the configuration lack.
+func New(cfg *config.Config, missing map[string][]string, a *app.App, opts Options) (*Clock, error) {
 	// A mistake in the clock's address is reported before one in a provider.
 	client, err := NewClient(cfg)
 	if err != nil {
 		return nil, err
 	}
-	provs, err := o.OpenAvailable(cfg.Providers, opts.Missing)
+	cfg = cfg.OnClock()
+	provs, err := a.OpenBoards(cfg, missing)
 	if err != nil {
 		return nil, err
 	}
-	cfg = cfg.OnClock()
 	runners, err := NewRunners(cfg, provs, NewOutput(cfg, client), opts.Log)
 	if err != nil {
 		return nil, err
 	}
-	return &Clock{cfg: cfg, opts: opts, client: client, provs: provs, runners: runners}, nil
+	return &Clock{cfg: cfg, opts: opts, missing: read(cfg, missing), client: client, provs: provs, runners: runners}, nil
 }
 
 // Run keeps the boards on the clock until ctx is done, and returns ctx's error.
 func (c *Clock) Run(ctx context.Context) error {
 	log := c.opts.Log
 	logStartup(ctx, log, c.opts.Version, c.cfg, c.client.Host())
-	logMissing(ctx, log, c.opts.Missing)
+	logMissing(ctx, log, c.missing)
 	logQuotaUses(ctx, log, c.cfg.QuotaUses(c.provs))
 	var wg sync.WaitGroup
 	if c.opts.State != "" {
@@ -171,6 +169,19 @@ func logBoard(ctx context.Context, log *slog.Logger, b config.Board) {
 		slog.Duration("poll_interval", b.Clock.PollInterval.D()),
 		slog.Duration("lifetime", b.Clock.RemoveAfter.D()))
 	log.InfoContext(ctx, "board configured", attrs...)
+}
+
+// read is missing for only the systems that cfg's boards read.
+func read(cfg *config.Config, missing map[string][]string) map[string][]string {
+	out := map[string][]string{}
+	for _, b := range cfg.Boards {
+		for _, name := range b.Systems() {
+			if vars := missing[name]; len(vars) > 0 {
+				out[name] = vars
+			}
+		}
+	}
+	return out
 }
 
 // logMissing says which systems lack variables. They give their timetable, or

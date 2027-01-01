@@ -309,10 +309,7 @@ func (f *File) ConfigForClock(lookup func(string) (string, bool)) (cfg *Config, 
 		return nil, nil, err
 	}
 	// Variables that are set but empty have a stand-in there.
-	cfg.Clock.Username, cfg.Clock.Password = clock.Username, clock.Password
-	if clock.URL == "" {
-		cfg.Clock.URL = ""
-	}
+	cfg.Clock.URL, cfg.Clock.Username, cfg.Clock.Password = clock.URL, clock.Username, clock.Password
 	return cfg, missing, nil
 }
 

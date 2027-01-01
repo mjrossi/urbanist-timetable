@@ -288,7 +288,8 @@ it at their next refresh.
   the file. Removing every board from it does clear the clock.
 - **A variable that is not set** is named on the boards that need it. The clock
   shows those boards from the timetable, or leaves them off when that needs the
-  key too. Settings lists the keys that your boards use, and which are not set.
+  key too. A system without such a timetable, such as Metro de Lisboa, needs its key
+  before its stops can be searched. Settings lists the keys that your boards use, and which are not set.
 - **Restart `serve`** after setting a variable, since a program reads its
   environment once, and after changing one of the settings below.
 

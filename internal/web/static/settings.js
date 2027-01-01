@@ -1,4 +1,4 @@
-import { $, aftermath, arrive, block, button, crumbs, el, leave, link, load, notice, numeral, obtained, outside, passing, Refusal, send, show } from './parts.js';
+import { $, aftermath, arrive, block, button, crumbs, el, flash, leave, link, load, notice, numeral, obtained, outside, Refusal, send, show } from './parts.js';
 import { field, guide, leaving, more, place, unreachable, worded } from './forms.js';
 
 const root = $('settings');
@@ -340,10 +340,7 @@ $('discard').addEventListener('click', () => draw());
 addEventListener('beforeunload', (e) => changed().length && e.preventDefault());
 
 const said = arrive();
-if (said) {
-  const told = notice(said.text, '', ...said.notes.map((n) => el('p', '', n)));
-  $('flash').append(said.notes.length ? told : passing(told));
-}
+if (said) flash(said);
 try {
   config = await load('/config', AbortSignal.timeout(20_000));
 } catch (e) {

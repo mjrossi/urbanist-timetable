@@ -134,7 +134,8 @@ function stopItem(s) {
   return item(address({ system, stop: s.id }), s.name, sub, el('span', 'side', ...tags(s.lines)));
 }
 
-const keyOf = (s) => ({ unset: s.unset, url: s.key_info || s.info_url, schedule: s.schedule_without });
+// keyOf is the key that s lacks, for keySteps, or null.
+const keyOf = (s) => (s.unset?.length ? { unset: s.unset, url: s.key_info || s.info_url, schedule: s.schedule_without } : null);
 
 async function describe() {
   try {
@@ -155,9 +156,12 @@ async function stops() {
     return;
   }
   $('rail').append(block('The agency', el('p', 'title', s.title), ...(s.place ? [el('p', '', s.place)] : []), ...(loaded[s.via] ? [el('p', '', loaded[s.via])] : []), el('p', '', link('/find', 'Choose another'))));
-  if (s.unset?.length) {
-    if (s.schedule_without) root.append(el('p', 'none', 'Live times need a key. You can save a stop now, with its timetable, and add the key later. ', outside(keyOf(s).url, 'Get a key')));
-    else root.append(el('div', 'notice', keySteps(keyOf(s))));
+  const key = keyOf(s);
+  if (key?.schedule) root.append(el('p', 'none', 'Live times need a key. You can save a stop now, with its timetable, and add the key later. ', outside(key.url, 'Get a key')));
+  else if (key) {
+    // Its stops cannot be searched without the key either.
+    root.append(el('h1', 'sr', s.title), el('div', 'notice', keySteps(key)));
+    return;
   }
   lookup({
     id: 'stop',
@@ -264,7 +268,7 @@ async function departures() {
         described.then(async (s) => {
           // An unknown stop is not worth keeping; one that lacks a key is.
           if (b.error && !s.unset?.length) return;
-          form = await keepForm(b.title, s.unset?.length ? keyOf(s) : null);
+          form = await keepForm(b.title, keyOf(s));
           form.offer?.(b.rows);
           $('keep').replaceChildren(form.node);
           if (form.offer) another.before(el('p', '', 'These are its departures now. If they look right, ', link('#keep', 'keep this stop'), '.'));
@@ -277,7 +281,8 @@ async function departures() {
   const s = await described;
   where(s.title);
   $('rail').append(about);
-  if (s.unset?.length) $('rail').append(block('Its key', keySteps(keyOf(s))));
+  const key = keyOf(s);
+  if (key) $('rail').append(block('Its key', keySteps(key)));
 }
 
 if (system && stop) departures();

@@ -70,7 +70,7 @@ func runBoards(ctx context.Context, c *cli.Command) error {
 	if err != nil {
 		return err
 	}
-	clock, err := service.New(cfg, newApp(c).Opener(), service.Options{State: c.String("state"), Version: version, Missing: missing, Log: log})
+	clock, err := service.New(cfg, missing, newApp(c), service.Options{State: c.String("state"), Version: version, Log: log})
 	if err != nil {
 		return err
 	}
@@ -116,7 +116,7 @@ func preview(ctx context.Context, c *cli.Command) error {
 		}
 	}
 	out := service.NewOutput(cfg, pusher)
-	provs, err := newApp(c).Opener().OpenAvailable(cfg.Providers, missing)
+	provs, err := newApp(c).OpenBoards(cfg, missing)
 	if err != nil {
 		return err
 	}

@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"os"
 	"strings"
 
@@ -100,20 +99,24 @@ func (o Opener) OpenSystem(ctx context.Context, file *config.File, sys directory
 // OpenSchedule opens only the schedule of b, a system whose keys are not
 // set. It returns nil when b has none, or none that opens without a key.
 func (o Opener) OpenSchedule(b directory.Block) (transit.Provider, error) {
-	typ, from := b.Type, b.Options
-	if sys, ok := catalog.Get(b.System); ok {
-		typ, from = sys.Provider, sys.Options
-	}
-	return o.openSchedule(typ, from)
+	typ, settings := reads("", b.Settings())
+	return o.openSchedule(typ, settings)
 }
 
-// HasSchedule reports whether OpenSchedule gives a schedule for b.
-func HasSchedule(b directory.Block) bool {
-	typ, from := b.Type, b.Options
-	if sys, ok := catalog.Get(b.System); ok {
-		typ, from = sys.Provider, sys.Options
+// HasSchedule reports whether the block called name, as written, has a schedule
+// that opens without a key.
+func HasSchedule(name string, settings map[string]any) bool {
+	return scheduleURL(reads(name, settings)) != ""
+}
+
+// reads is the provider type and the options of the block called name, with its
+// system's own. Variables are left as they are.
+func reads(name string, settings map[string]any) (typ string, options map[string]any) {
+	id, typ := catalog.Identify(name, settings)
+	if sys, ok := catalog.Get(id); ok {
+		return sys.Provider, sys.Merge(settings)
 	}
-	return scheduleURL(typ, from) != ""
+	return typ, settings
 }
 
 // scheduleURL is the address of a schedule that needs no key, or empty.
@@ -137,13 +140,12 @@ func (o Opener) openSchedule(typ string, settings map[string]any) (transit.Provi
 // variables it needs: its schedule, or else a provider that only reports them,
 // so that one system does not stop the others.
 func (o Opener) OpenWithoutKeys(name string, settings map[string]any, vars []string) (p transit.Provider, hasSchedule bool, err error) {
-	id, typ := catalog.Identify(name, settings)
+	id, _ := catalog.Identify(name, settings)
 	var missing error = &config.MissingEnvError{Names: vars}
 	if sys, ok := catalog.Get(id); ok {
-		typ, settings = sys.Provider, sys.Merge(settings)
 		missing = &MissingKeysError{ID: id, Vars: vars, KeyURL: sys.InfoURL}
 	}
-	if p, err = o.openSchedule(typ, settings); p != nil || err != nil {
+	if p, err = o.openSchedule(reads(name, settings)); p != nil || err != nil {
 		return p, p != nil, err
 	}
 	return Failing(missing), false, nil
@@ -159,27 +161,6 @@ func (p *failing) Departures(context.Context, transit.Query) ([]transit.Departur
 }
 
 func (p *failing) SearchStops(context.Context, string) ([]transit.Stop, error) { return nil, p.err }
-
-// OpenAvailable is OpenBlocks where sections may lack variables, which missing
-// lists. OpenWithoutKeys opens those.
-func (o Opener) OpenAvailable(blocks map[string]map[string]any, missing map[string][]string) (map[string]transit.Provider, error) {
-	whole := maps.Clone(blocks)
-	partly := map[string]transit.Provider{}
-	for name, vars := range missing {
-		p, _, err := o.OpenWithoutKeys(name, blocks[name], vars)
-		if err != nil {
-			return nil, fmt.Errorf("providers.%s: %w", name, err)
-		}
-		partly[name] = p
-		delete(whole, name)
-	}
-	out, err := o.OpenBlocks(whole)
-	if err != nil {
-		return nil, err
-	}
-	maps.Copy(out, partly)
-	return out, nil
-}
 
 // OpenBlocks builds every provider block once, so boards that share a
 // provider share its caches and connections.

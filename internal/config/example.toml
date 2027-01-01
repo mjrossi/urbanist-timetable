@@ -115,7 +115,8 @@ lines = ["verde"]
 url = "http://awtrixng-a1b2c3.local"
 # Only if the clock has authEnabled. ${NAME} here and in [providers.*] is replaced with
 # the environment variable NAME, so secrets can stay out of the file. A missing
-# variable is an error.
+# variable is an error in [clock]; a system that lacks one gives what it can
+# without it.
 # username = "admin"
 # password = "${AWTRIX_PASSWORD}"
 # Night mode: hides every board, whatever its active_hours say, and fetches nothing
