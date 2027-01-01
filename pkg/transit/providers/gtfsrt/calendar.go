@@ -205,6 +205,21 @@ func (c coverage) endsAt(loc *time.Location) time.Time {
 	return c.end.next().midnight(loc)
 }
 
+// replacedAt is when next, a newer schedule, replaces the one c covers: when
+// next starts, or when c ends if that comes first. It is zero when next
+// replaces it at once. Agencies publish a schedule days before it starts, and
+// until then it has no trips to show.
+func (c coverage) replacedAt(next coverage, now time.Time, loc *time.Location) time.Time {
+	at, end := next.startsAt(loc), c.endsAt(loc)
+	if !end.IsZero() && end.Before(at) {
+		at = end
+	}
+	if !now.Before(at) || c.start >= next.start {
+		return time.Time{}
+	}
+	return at
+}
+
 // next is the day after d.
 func (d date) next() date {
 	t := time.Date(int(d)/10000, time.Month(int(d)/100%100), int(d)%100+1, 12, 0, 0, 0, time.UTC)

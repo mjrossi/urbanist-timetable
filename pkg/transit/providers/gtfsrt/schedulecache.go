@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"os"
@@ -61,6 +62,10 @@ func cacheName(url string) string {
 	sum := sha256.Sum256([]byte(url))
 	return hex.EncodeToString(sum[:]) + ".gtfs"
 }
+
+// nextPath is where a schedule downloaded before it starts waits, while the one
+// at path is in force.
+func nextPath(path string) string { return strings.TrimSuffix(path, ".gtfs") + ".next.gtfs" }
 
 func openCacheFile(path string) (*cacheFile, error) {
 	f, err := os.Open(path)
@@ -180,14 +185,44 @@ func pruneEndedSchedules(dir, keep string, now time.Time) {
 // nothing after the day before now. The day of margin stands in for the
 // agency's time zone, which is not read.
 func cachedScheduleEnded(path string, now time.Time) bool {
+	c, _, err := cachedCoverage(path)
+	return err == nil && c.end != 0 && c.end.next() < dateOf(now.UTC())
+}
+
+// cachedCoverage reads the coverage and time zone of the schedule cached at path.
+func cachedCoverage(path string) (coverage, *time.Location, error) {
 	cf, err := openCacheFile(path)
 	if err != nil {
-		return false
+		return coverage{}, nil, err
 	}
 	defer cf.Close()
 	zr := cf.zip()
-	c, err := readCoverageOnly(zr, zr.Size())
-	return err == nil && c.end != 0 && c.end.next() < dateOf(now.UTC())
+	return readCoverageOnly(zr, zr.Size())
+}
+
+// takeNext moves the schedule waiting to replace the one at path into its place
+// if it is time, and otherwise returns when that will be. It is zero when none
+// waits. Another process sharing the cache may do the same: one of them moves
+// the file, and both then read it at path.
+func takeNext(path string, now time.Time) time.Time {
+	next := nextPath(path)
+	c, loc, err := cachedCoverage(next)
+	if err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			_ = os.Remove(next)
+		}
+		return time.Time{}
+	}
+	switch cur, _, err := cachedCoverage(path); {
+	case err == nil:
+		if at := cur.replacedAt(c, now, loc); !at.IsZero() {
+			return at
+		}
+	case !errors.Is(err, fs.ErrNotExist):
+		return time.Time{}
+	}
+	_ = os.Rename(next, path)
+	return time.Time{}
 }
 
 // ClearCache deletes the schedules cached in dir by WithCacheDir, the stop
@@ -221,13 +256,14 @@ func ClearCache(dir string, now time.Time) (schedules int, freed int64, err erro
 }
 
 // loadCachedStatic serves the schedule from the cache directory, falling
-// back to downloadStatic when the directory cannot be used.
+// back to loadUncached when the directory cannot be used.
 func (p *Provider) loadCachedStatic(ctx context.Context, now time.Time) (st *static, err error) {
 	if err := os.MkdirAll(p.cacheDir, 0o700); err != nil {
-		return p.downloadStatic(ctx)
+		return p.loadUncached(ctx, now)
 	}
 	removeAbandonedDownloads(p.cacheDir, now)
 	path := filepath.Join(p.cacheDir, cacheName(p.cfg.StaticURL))
+	until := takeNext(path, now)
 	old, err := openCacheFile(path)
 	if err != nil {
 		old = nil
@@ -245,13 +281,14 @@ func (p *Provider) loadCachedStatic(ctx context.Context, now time.Time) (st *sta
 	}()
 	if old != nil && within(now, old.fetched, staticTTL) {
 		cached, err := p.readCached(old)
-		switch {
-		case err != nil:
+		if err != nil {
 			_ = os.Remove(path)
 			old = nil
-		case scheduleFresh(cached, old.fetched, now):
-			return cached, nil
-		default:
+		} else {
+			cached.until = until
+			if scheduleFresh(cached, old.fetched, now) {
+				return cached, nil
+			}
 			parsed = cached
 		}
 	}
@@ -261,14 +298,16 @@ func (p *Provider) loadCachedStatic(ctx context.Context, now time.Time) (st *sta
 	st, err = p.refreshCache(ctx, now, path, old, parsed)
 	switch {
 	case err == nil:
+		st.until = takeNext(path, now)
 		return st, nil
 	case errors.Is(err, errCacheUnusable):
-		return p.downloadStatic(ctx)
+		return p.loadUncached(ctx, now)
 	case old != nil && ctx.Err() == nil:
 		if parsed != nil {
 			return parsed, &upstream.StaleError{Err: err}
 		}
 		if cached, perr := p.readCached(old); perr == nil {
+			cached.until = until
 			return cached, &upstream.StaleError{Err: err}
 		}
 	}
@@ -281,17 +320,42 @@ var errCacheUnusable = errors.New("schedule cache unusable")
 var chtimes = os.Chtimes
 
 // refreshCache downloads the schedule into path, or renews old's time when
-// the server answers that it has not changed. parsed, if not nil, is old's
-// schedule already read, which an unchanged answer returns.
+// the server answers that it has not changed. A schedule that has not started
+// goes to nextPath(path) instead while old's is in force. parsed, if not nil,
+// is old's schedule already read, which is returned when it stays in use.
 func (p *Provider) refreshCache(ctx context.Context, now time.Time, path string, old *cacheFile, parsed *static) (*static, error) {
 	cond := http.Header{}
+	next := nextPath(path)
 	if old != nil {
-		if old.valid.ETag != "" {
-			cond.Set("If-None-Match", old.valid.ETag)
+		// What the server had last is the schedule that waits, if one does.
+		latest := old.valid
+		if cf, err := openCacheFile(next); err == nil {
+			latest = cf.valid
+			_ = cf.Close()
 		}
-		if old.valid.LastModified != "" {
-			cond.Set("If-Modified-Since", old.valid.LastModified)
+		if latest.ETag != "" {
+			cond.Set("If-None-Match", latest.ETag)
 		}
+		if latest.LastModified != "" {
+			cond.Set("If-Modified-Since", latest.LastModified)
+		}
+	}
+	// keep renews old's time and returns its schedule.
+	keep := func() (*static, error) {
+		// The schedule is valid either way; a time left old only makes the
+		// next process revalidate it sooner.
+		if err := chtimes(path, now, now); err != nil {
+			p.log.WarnContext(ctx, "could not renew the cached schedule's time", slog.Any("err", err))
+		}
+		st := parsed
+		if st == nil {
+			var err error
+			if st, err = p.readCached(old); err != nil {
+				return nil, err
+			}
+		}
+		st.checked = now
+		return st, nil
 	}
 	tmp, err := os.CreateTemp(p.cacheDir, ".download-*")
 	if err != nil {
@@ -335,19 +399,13 @@ func (p *Provider) refreshCache(ctx context.Context, now time.Time, path string,
 	}
 	if notModified {
 		p.log.DebugContext(ctx, "GTFS schedule unchanged", slog.String("url", redact(p.cfg.StaticURL)))
-		// The schedule is valid either way; a time left old only makes the
-		// next process revalidate it sooner.
-		if err := chtimes(path, now, now); err != nil {
-			p.log.WarnContext(ctx, "could not renew the cached schedule's time", slog.Any("err", err))
+		// It becomes the time of path's file once this one takes its place.
+		_ = chtimes(next, now, now)
+		st, err := keep()
+		if err != nil {
+			return nil, err
 		}
-		st := parsed
-		if st == nil {
-			var err error
-			if st, err = p.readCached(old); err != nil {
-				return nil, err
-			}
-		}
-		st.checked, st.revalidatable = now, true
+		st.revalidatable = true
 		return st, nil
 	}
 	if _, err := tmp.Seek(0, io.SeekStart); err != nil {
@@ -367,10 +425,24 @@ func (p *Provider) refreshCache(ctx context.Context, now time.Time, path string,
 		st.release()
 		return nil, err
 	}
+	if old != nil {
+		zr := old.zip()
+		if c, _, err := readCoverageOnly(zr, zr.Size()); err == nil {
+			if at := c.replacedAt(st.coverage, now, st.loc); !at.IsZero() {
+				st.release()
+				if err := os.Rename(tmp.Name(), next); err != nil {
+					return nil, err
+				}
+				p.logWaiting(ctx, at)
+				return keep()
+			}
+		}
+	}
 	if err := os.Rename(tmp.Name(), path); err != nil {
 		st.release()
 		return nil, err
 	}
+	_ = os.Remove(next)
 	st.checked = now
 	return st, nil
 }

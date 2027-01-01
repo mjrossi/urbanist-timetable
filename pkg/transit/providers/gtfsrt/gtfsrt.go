@@ -41,6 +41,9 @@ const (
 	// outOfRangeRecheck is how often a schedule outside its coverage is
 	// checked for a new one.
 	outOfRangeRecheck = time.Hour
+	// nextWait is how long a query waits for a schedule that is due to be read
+	// from disk, which takes seconds for the largest.
+	nextWait = 10 * time.Second
 	// unusedGrace is how long a cached schedule that has ended is kept
 	// after a process last used it.
 	unusedGrace = 7 * 24 * time.Hour
@@ -95,6 +98,10 @@ type Provider struct {
 	// feeds holds one cache per realtime URL. Failures are cached for
 	// feedTTL too, so boards sharing a failing feed do not each retry it.
 	feeds map[string]*upstream.Cache[feed]
+
+	// next waits for its start without the cache directory. Only loads of
+	// schedule use it, and those run one at a time.
+	next *nextSchedule
 
 	mu sync.Mutex
 	// current is the latest schedule, whose timetable is closed when a newer

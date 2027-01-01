@@ -162,6 +162,8 @@ set `timetable = false`, as the `mta-subway` system does.
   schedule has ended or not yet started. With no `realtime_urls` and no
   trips planned in the board's window, the board shows that warning as an
   error rather than "No departures".
+- A schedule published before it starts waits beside the one in force, also in the
+  cache directory, and takes over on its first day, or when the earlier one ends.
 - A cached schedule that has ended and that no run has used for a week is
   deleted, with the stop times read from it.
 - The first query for a stop reads its times from the schedule (about 5

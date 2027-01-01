@@ -3,10 +3,13 @@ package gtfsrt
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -78,7 +81,7 @@ func TestReadCoverage(t *testing.T) {
 			if diff := cmp.Diff(tt.want, st.coverage, cmp.AllowUnexported(coverage{})); diff != "" {
 				t.Errorf("parseStatic coverage (-want +got):\n%s", diff)
 			}
-			only, err := readCoverageOnly(bytes.NewReader(b), int64(len(b)))
+			only, _, err := readCoverageOnly(bytes.NewReader(b), int64(len(b)))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -462,5 +465,223 @@ func TestPruneRunsWithTheCheck(t *testing.T) {
 	departAt(t, s.provider(t, false, WithCacheDir(dir)), monday8.Add(25*time.Hour))
 	if _, err := os.Stat(other); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("after a check with the server: %v, want the ended schedule removed", err)
+	}
+}
+
+// from is town with a calendar that starts later and its first trip a minute
+// later than before.
+func from(start string) map[string]string {
+	return townWith(map[string]string{
+		"calendar.txt": "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\n" +
+			"WK,1,1,1,1,1,0,0," + start + ",20261231\nSUN,0,0,0,0,0,0,1," + start + ",20261231\n",
+		"calendar_dates.txt": "",
+		"stop_times.txt":     strings.Replace(town["stop_times.txt"], "08:10:00,08:10:00,S1", "08:11:00,08:11:00,S1", 1),
+	})
+}
+
+func (s *townServer) publish(t *testing.T, files map[string]string, etag string) {
+	t.Helper()
+	b := zipOf(t, files)
+	s.schedule.Store(&b)
+	s.etag.Store(&etag)
+}
+
+// firstAt is the first departure from S in the hour from now, or the error.
+func firstAt(t *testing.T, p *Provider, now time.Time) string {
+	t.Helper()
+	deps, err := p.Departures(t.Context(), transit.Query{StopID: "S", Now: now, Window: time.Hour})
+	p.WaitForSchedule()
+	switch {
+	case err != nil:
+		return err.Error()
+	case len(deps) == 0:
+		return "none"
+	}
+	return rows(deps)[0].Time
+}
+
+func TestReplacedAt(t *testing.T) {
+	now := at(2026, 3, 30, 8, 0)
+	for name, tt := range map[string]struct {
+		cur, next coverage
+		want      time.Time
+	}{
+		"next has started":             {coverage{start: 20260101, end: 20261231}, coverage{start: 20260330}, time.Time{}},
+		"next starts later":            {coverage{start: 20260101, end: 20261231}, coverage{start: 20260402}, at(2026, 4, 2, 0, 0)},
+		"a gap between them":           {coverage{start: 20260101, end: 20260331}, coverage{start: 20260410}, at(2026, 4, 1, 0, 0)},
+		"the current one has ended":    {coverage{start: 20260101, end: 20260329}, coverage{start: 20260402}, time.Time{}},
+		"neither has started":          {coverage{start: 20260401}, coverage{start: 20260410}, at(2026, 4, 10, 0, 0)},
+		"next starts before current":   {coverage{start: 20260410}, coverage{start: 20260401}, time.Time{}},
+		"next's start is unknown":      {coverage{start: 20260101, end: 20261231}, coverage{}, time.Time{}},
+		"the current one's is unknown": {coverage{}, coverage{start: 20260402}, at(2026, 4, 2, 0, 0)},
+	} {
+		if got := tt.cur.replacedAt(tt.next, now, lisbon); !got.Equal(tt.want) {
+			t.Errorf("%s: replacedAt = %v, want %v", name, got, tt.want)
+		}
+	}
+}
+
+// Agencies publish a schedule days before it starts. The one in force is shown
+// until then, also by a process that starts meanwhile, and the new one from the
+// first query after, without downloading it again.
+func TestEarlySchedule(t *testing.T) {
+	for _, tt := range []struct{ cached, restart bool }{{true, false}, {true, true}, {false, false}} {
+		t.Run(fmt.Sprintf("cached=%t,restart=%t", tt.cached, tt.restart), func(t *testing.T) {
+			s := newTown(t, town)
+			s.publish(t, town, `"v1"`)
+			dir := ""
+			if tt.cached {
+				dir = t.TempDir()
+			}
+			p, ct := countedProvider(t, s, dir)
+			ask := func(now time.Time, want string) {
+				t.Helper()
+				if tt.restart {
+					n := ct.requests.Load()
+					p, ct = countedProvider(t, s, dir)
+					ct.requests.Store(n)
+				}
+				if got := firstAt(t, p, now); got != want {
+					t.Errorf("at %s: first departure %s, want %s", now.Format("Jan 2 15:04"), got, want)
+				}
+			}
+			ask(monday8, "Mon 08:10")
+			s.publish(t, from("20260402"), `"v2"`)
+			tuesday := monday8.Add(24*time.Hour + time.Minute)
+			ask(tuesday.Add(-2*time.Minute), "Tue 08:10")
+			ask(tuesday, "Tue 08:10") // downloads v2
+			ask(tuesday.Add(time.Minute), "Tue 08:10")
+			if n := ct.requests.Load(); n != 2 {
+				t.Fatalf("%d requests, want 2", n)
+			}
+			if tt.cached {
+				if n := len(mustGlob(t, filepath.Join(dir, "*.gtfs"))); n != 2 {
+					t.Errorf("%d schedules cached while one waits, want 2", n)
+				}
+				// Town has no weekday service on April 1, and Sunday's first
+				// trip also leaves at 8:10.
+				ask(at(2026, 4, 1, 8, 2), "Wed 08:10")
+				if n := ct.requests.Load(); n != 3 {
+					t.Errorf("%d requests after the daily check, want 3", n)
+				}
+				if !tt.restart && ct.unchanged.Load() != 1 {
+					t.Errorf("%d answers were 304, want 1: the check is for the schedule that waits", ct.unchanged.Load())
+				}
+			} else {
+				ask(at(2026, 4, 1, 8, 2), "Wed 08:10")
+			}
+			before := ct.requests.Load()
+			ask(at(2026, 4, 2, 8, 0), "Thu 08:11")
+			if n := ct.requests.Load(); n != before {
+				t.Errorf("%d requests when the schedule started, want none", n-before)
+			}
+			if tt.cached {
+				if files := mustGlob(t, filepath.Join(dir, "*.gtfs")); len(files) != 1 {
+					t.Errorf("schedules cached afterwards: %v, want one", files)
+				}
+				if files := mustGlob(t, filepath.Join(dir, "*.stops")); len(files) != 1 {
+					t.Errorf("stop indexes afterwards: %v, want the new schedule's", files)
+				}
+			} else if p.next != nil {
+				t.Error("the file that waited is still kept aside")
+			}
+		})
+	}
+}
+
+// Where the schedule in force ends first, the new one is used from then, and
+// says when it starts. One that replaces an ended schedule is used at once.
+func TestEarlyScheduleAfterAGap(t *testing.T) {
+	for _, dir := range []string{"", t.TempDir()} {
+		s := newTown(t, endingOn("20260331"))
+		p, _ := countedProvider(t, s, dir)
+		departAt(t, p, monday8)
+		s.publish(t, from("20260410"), `"v2"`)
+		departAt(t, p, monday8.Add(25*time.Hour))
+		if got := p.currentStatic().coverage.end; got != 20260331 {
+			t.Errorf("on the last day, the schedule in use ends on %v, want the earlier one", got)
+		}
+		_, err := p.Departures(t.Context(), transit.Query{StopID: "S", Now: at(2026, 4, 1, 8, 0), Window: time.Hour})
+		if diff := cmp.Diff(startsOn(20260410), periodOf(err)); diff != "" {
+			t.Errorf("in the gap: err = %v (-want +got):\n%s", err, diff)
+		}
+	}
+}
+
+// A download that has started, such as a correction, replaces both the schedule
+// in force and the one that waits.
+func TestCorrectionReplacesTheWaitingSchedule(t *testing.T) {
+	for _, dir := range []string{"", t.TempDir()} {
+		s := newTown(t, town)
+		p, _ := countedProvider(t, s, dir)
+		departAt(t, p, monday8)
+		s.publish(t, from("20260410"), `"v2"`)
+		departAt(t, p, monday8.Add(25*time.Hour))
+		s.publish(t, from("20260201"), `"v3"`)
+		departAt(t, p, monday8.Add(50*time.Hour))
+		if st := p.currentStatic(); st.coverage.start != 20260201 || !st.until.IsZero() {
+			t.Errorf("schedule in use starts on %v until %v, want the correction", st.coverage.start, st.until)
+		}
+		if dir != "" {
+			if files := mustGlob(t, filepath.Join(dir, "*.gtfs")); len(files) != 1 {
+				t.Errorf("cached: %v, want one", files)
+			}
+		}
+	}
+}
+
+// A damaged file that waits is dropped, and a server that is down does not hold
+// up the change to one that is intact.
+func TestWaitingScheduleWithoutTheServer(t *testing.T) {
+	for _, damaged := range []bool{false, true} {
+		dir := t.TempDir()
+		s := newTown(t, town)
+		p, _ := countedProvider(t, s, dir)
+		departAt(t, p, monday8)
+		s.publish(t, from("20260402"), `"v2"`)
+		departAt(t, p, monday8.Add(25*time.Hour))
+		s.scheduleDown.Store(true)
+		want := date(20260402)
+		if damaged {
+			want = 20260101
+			if err := os.WriteFile(mustGlob(t, filepath.Join(dir, "*.next.gtfs"))[0], []byte("{}\nnot a zip"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		departAt(t, p, at(2026, 4, 2, 9, 1))
+		if got := p.currentStatic().coverage.start; got != want {
+			t.Errorf("damaged = %t: the schedule in use starts on %v, want %v", damaged, got, want)
+		}
+		if left := mustGlob(t, filepath.Join(dir, "*.next.gtfs")); len(left) != 0 {
+			t.Errorf("damaged = %t: still waiting: %v", damaged, left)
+		}
+	}
+}
+
+// Processes sharing the cache all change to the new schedule, whichever of them
+// moves its file.
+func TestProcessesShareTheWaitingSchedule(t *testing.T) {
+	dir := t.TempDir()
+	s := newTown(t, town)
+	a, _ := countedProvider(t, s, dir)
+	departAt(t, a, monday8)
+	s.publish(t, from("20260402"), `"v2"`)
+	departAt(t, a, monday8.Add(25*time.Hour))
+	ps := []*Provider{a}
+	for range 3 {
+		p, _ := countedProvider(t, s, dir)
+		departAt(t, p, monday8.Add(26*time.Hour))
+		ps = append(ps, p)
+	}
+	got := make([]string, len(ps))
+	var wg sync.WaitGroup
+	for i, p := range ps {
+		wg.Go(func() { got[i] = firstAt(t, p, at(2026, 4, 2, 8, 0)) })
+	}
+	wg.Wait()
+	for i, first := range got {
+		if first != "Thu 08:11" {
+			t.Errorf("process %d: first departure %s, want the new schedule's", i, first)
+		}
 	}
 }
