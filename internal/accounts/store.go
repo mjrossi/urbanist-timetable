@@ -90,6 +90,12 @@ func migrate(ctx context.Context, db *sql.DB) error {
 	}
 }
 
+// Ping reports whether the database answers.
+func (s *Store) Ping(ctx context.Context) error {
+	var one int
+	return s.db.QueryRowContext(ctx, `SELECT 1`).Scan(&one)
+}
+
 // Close closes the database.
 func (s *Store) Close() error { return s.db.Close() }
 
