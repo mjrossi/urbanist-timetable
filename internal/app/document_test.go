@@ -3,6 +3,8 @@ package app
 import (
 	"errors"
 	"fmt"
+	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -102,6 +104,38 @@ func TestCheckDocument(t *testing.T) {
 				t.Errorf("%T, want a *SettingError", err)
 			}
 		})
+	}
+}
+
+// The document has every setting that a member can save. If it is refused, so are
+// the boards of accounts that exist: they need a migration, and editing the
+// document would only hide that. Settings that are new are added to it.
+func TestSavedDocumentsStillWork(t *testing.T) {
+	b, err := os.ReadFile("testdata/saved.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(b)
+	file, err := config.Decode(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckDocument(text, ""); err != nil {
+		t.Errorf("CheckDocument: %v", err)
+	}
+	if _, err := file.Config(func(string) (string, bool) { return "", false }); err != nil {
+		t.Errorf("its values: %v", err)
+	}
+	keys := slices.Clone(boardKeys)
+	for _, s := range config.Settings() {
+		if !strings.HasPrefix(s.Key, "clock.") && !strings.HasPrefix(s.Key, "fallback.") {
+			keys = append(keys, s.Key)
+		}
+	}
+	for _, key := range keys {
+		if !strings.Contains(text, "\n"+key+" = ") && !strings.HasPrefix(text, key+" = ") && !strings.Contains(text, "."+key+"]]") {
+			t.Errorf("testdata/saved.toml lacks %s", key)
+		}
 	}
 }
 
