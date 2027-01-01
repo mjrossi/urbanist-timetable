@@ -83,7 +83,7 @@ func (p *fakeProvider) Departures(_ context.Context, q transit.Query) ([]transit
 		}
 		if p.live {
 			late := d.Scheduled.Add(time.Minute)
-			d.Predicted = &late
+			d.Predicted, d.AsOf = &late, q.Now
 		}
 		out = append(out, d)
 	}
@@ -236,7 +236,7 @@ func TestFailingSourceIsDimmed(t *testing.T) {
 			src.Failing, src.Usable, src.FetchedAt)
 	}
 	dimmed := snap.Rows(h.now)[0].Departures[0]
-	if dimmed.Realtime() {
+	if dimmed.Realtime() || !dimmed.AsOf.IsZero() {
 		t.Errorf("dimmed departure %+v, want schedule-only", dimmed)
 	}
 	// The prediction stays the best estimate of the time.

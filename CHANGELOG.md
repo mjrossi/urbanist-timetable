@@ -15,6 +15,8 @@ version may break configuration.
 - The web app shows in the search which systems need a key that is not set, gives the
   steps to add it on a stop's page and after saving, and lists in Settings the keys
   that your boards use, as set or not set.
+- The web app says when a board's live times are more than a minute old, also when the
+  agency's feed has stopped changing. The API gives their time as `as_of`.
 - In the web app, the message after saving or removing a board closes by itself, unless
   it says what is left to do.
 
@@ -27,6 +29,8 @@ version may break configuration.
 - Logs are easier to read and search: durations read as `1m30s`, `board`, `stop`,
   `system` and `err` mean the same in every line, and messages say what happened. With
   `serve`, `part` tells the clock's lines from the web app's.
+- In the web app, "Up to date" and "Out of date" are now "Connected" and "Not connected",
+  since they tell about the page and not about the agencies' data.
 
 ### Fixed
 

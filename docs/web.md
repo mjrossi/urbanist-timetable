@@ -207,8 +207,10 @@ page is when the departures were last fetched, on your device's clock and in its
 zone. The three signs beside it choose the colors: as your device is set, light, or
 dark.
 
-On a wide window, "Up to date" at the right of the menu becomes "Out of date" when the
+On a wide window, "Connected" at the right of the menu becomes "Not connected" when the
 page cannot reach `serve`. On any screen, a notice then says how old the times are.
+When live times are more than a minute old, the board says so. That happens when an
+agency's feed stops changing, or while a slow agency's new times are on their way.
 When only an agency does not answer, its board keeps its last times for up
 to 10 minutes and says how old they are.
 

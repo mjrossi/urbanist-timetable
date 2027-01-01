@@ -37,15 +37,18 @@ type boardBody struct {
 	Name    string       `json:"name,omitempty"`
 	Title   string       `json:"title"`
 	// Stops tell whether two boards of one name are the same.
-	Stops         []string           `json:"stops"`
-	Clock         string             `json:"clock,omitempty"`
-	WindowMinutes int                `json:"window_minutes"`
-	Rows          []rowBody          `json:"rows"`
-	Next          string             `json:"next,omitempty"`
-	Hidden        int                `json:"hidden,omitempty"`
-	ScheduleOnly  []scheduleOnlyBody `json:"schedule_only,omitempty"`
-	Problems      []string           `json:"problems,omitempty"`
-	Error         string             `json:"error,omitempty"`
+	Stops         []string `json:"stops"`
+	Clock         string   `json:"clock,omitempty"`
+	WindowMinutes int      `json:"window_minutes"`
+	// AsOf is when the oldest live time in Rows was known. It is absent
+	// without live times.
+	AsOf         *time.Time         `json:"as_of,omitempty"`
+	Rows         []rowBody          `json:"rows"`
+	Next         string             `json:"next,omitempty"`
+	Hidden       int                `json:"hidden,omitempty"`
+	ScheduleOnly []scheduleOnlyBody `json:"schedule_only,omitempty"`
+	Problems     []string           `json:"problems,omitempty"`
+	Error        string             `json:"error,omitempty"`
 	// Loading is set when the board needs longer than a reader should wait.
 	Loading bool `json:"loading,omitempty"`
 	// Refreshing is set when it does, but has the times from before.
@@ -256,7 +259,8 @@ func emptyBoard(b fetch.Board) boardBody {
 }
 
 func (a *api) fetch(ctx context.Context, b fetch.Board, perRow int, notes []app.ScheduleOnly) fetched {
-	r := fetch.All(ctx, a.App.Now(), a.Log, []fetch.Board{b})[0]
+	now := a.App.Now()
+	r := fetch.All(ctx, now, a.Log, []fetch.Board{b})[0]
 	a.logProblems(ctx, b, r)
 	body := emptyBoard(b)
 	for _, n := range notes {
@@ -270,6 +274,11 @@ func (a *api) fetch(ctx context.Context, b fetch.Board, perRow int, notes []app.
 	loc := r.Board.At.Location()
 	for _, row := range transit.Group(r.Board.Departures, 0, perRow) {
 		body.Rows = append(body.Rows, rowFor(row, loc))
+		for _, d := range row.Departures {
+			if d.Realtime() {
+				body.AsOf = older(body.AsOf, cmp.Or(d.AsOf, now), now)
+			}
+		}
 	}
 	if !r.Board.Next.IsZero() {
 		body.Next = display.NextText(r.Board.Next, r.Board.At)
@@ -278,7 +287,22 @@ func (a *api) fetch(ctx context.Context, b fetch.Board, perRow int, notes []app.
 		body.Hidden = r.Hidden.Count
 	}
 	body.Problems = problemsOf(r.Board)
+	if body.AsOf != nil {
+		*body.AsOf = body.AsOf.In(loc)
+	}
 	return fetched{body: body, loc: loc, used: r.Used}
+}
+
+// older is the earliest of its times. asOf may be nil, and now keeps a source
+// whose clock is ahead from seeming to know the future.
+func older(asOf *time.Time, t, now time.Time) *time.Time {
+	if t.After(now) {
+		t = now
+	}
+	if asOf != nil && asOf.Before(t) {
+		return asOf
+	}
+	return &t
 }
 
 // logProblems logs what is wrong with b when that changes: an open page fetches

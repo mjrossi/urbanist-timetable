@@ -169,6 +169,9 @@ func TestDepartures(t *testing.T) {
 		if !d.Realtime() || !d.Scheduled.Equal(*d.Predicted) || d.Line.Mode != transit.ModeMetro {
 			t.Errorf("departure %+v: want a metro prediction with Scheduled equal to Predicted", d)
 		}
+		if age := recorded.Sub(d.AsOf); age.Abs() > time.Minute {
+			t.Errorf("departure %+v: as of %v, want the entry's own time", d, d.AsOf)
+		}
 	}
 }
 

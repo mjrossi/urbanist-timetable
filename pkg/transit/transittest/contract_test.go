@@ -38,6 +38,7 @@ func TestCheckDeparturesCatchesViolations(t *testing.T) {
 		{"wrong stop", func(d []transit.Departure) []transit.Departure { d[0].StopID = "s2"; return d }, "stop"},
 		{"no line id", func(d []transit.Departure) []transit.Departure { d[0].Line.ID = ""; return d }, "line ID"},
 		{"zero prediction", func(d []transit.Departure) []transit.Departure { d[0].Predicted = &zero; return d }, "predicted"},
+		{"age without prediction", func(d []transit.Departure) []transit.Departure { d[0].AsOf = now; return d }, "without a prediction"},
 		{"bad status", func(d []transit.Departure) []transit.Departure { d[0].Status = "late"; return d }, "status"},
 		{"bad color", func(d []transit.Departure) []transit.Departure { d[0].Line.Color = "#fff"; return d }, "color"},
 		{"no mode", func(d []transit.Departure) []transit.Departure { d[0].Line.Mode = ""; return d }, "mode"},

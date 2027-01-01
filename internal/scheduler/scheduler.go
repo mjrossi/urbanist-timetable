@@ -82,7 +82,7 @@ func (s Snapshot) Rows(now time.Time) []transit.Row {
 		kept := src.Filter.Apply(now, src.Departures)
 		if src.Failing {
 			for j, d := range kept {
-				kept[j].Scheduled, kept[j].Predicted = d.Time(), nil
+				kept[j].Scheduled, kept[j].Predicted, kept[j].AsOf = d.Time(), nil, time.Time{}
 			}
 		}
 		deps = append(deps, kept...)

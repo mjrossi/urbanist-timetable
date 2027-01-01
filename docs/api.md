@@ -37,6 +37,7 @@ section. Searches take 2 to 100 characters.
       "sources": [{ "system": "mta-subway", "title": "MTA Subway", "via": "feeds", "credit": { "text": "Data from the MTA, New York." } }],
       "clock": "11:45 EST",
       "window_minutes": 90,
+      "as_of": "2027-01-04T11:44:45-05:00",
       "rows": [
         {
           "line": { "name": "1", "color": "#D82233", "mode": "metro" },
@@ -60,6 +61,12 @@ section. Searches take 2 to 100 characters.
 - A board's `clock` is the time at its stop, with the zone, or the
   server's own time where the stop's zone is unknown. It is absent until the
   board has loaded.
+- A board's `as_of` is when its live times were known: the time in the agency's feed, or
+  of the fetch where the feed has none. With several, it is the oldest. It is absent
+  without live times. When it is more than a minute before the top-level `at`, say so
+  beside the times: some agencies' terms ask for it. Times from `tfl` and `transitland`
+  can be older than it says, by up to 30 seconds and by the `transitland` cache (5 minutes
+  unless set): those count from the fetch of the board.
 - A board that could not be loaded has an `error` and no rows; the others still
   answer. `problems` are what may be missing from one that was.
 - A board that takes longer than 2 seconds does not hold back the others. With
