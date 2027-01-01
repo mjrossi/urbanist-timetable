@@ -274,10 +274,13 @@ function listed(boards) {
 
 const noteOf = (s) => JSON.stringify([s.via, s.credit ?? s.title]);
 
-// marks are the letters of the sources that b reads first.
+// marks are the letters of the sources that b's times are from, or while it has
+// none, of those that it reads first.
 function marks(b, notes) {
-  const own = [...new Set((b.sources ?? []).filter((s) => !s.fallback).map((s) => notes.get(noteOf(s))))];
-  return own
+  const sources = b.sources ?? [];
+  const used = sources.filter((s) => s.used);
+  const from = used.length ? used : sources.filter((s) => !s.fallback);
+  return [...new Set(from.map((s) => notes.get(noteOf(s))))]
     .filter((s) => s?.letter)
     .map((s) => {
       const a = link(`#source-${s.letter}`, s.letter);

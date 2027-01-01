@@ -218,7 +218,8 @@ An agency that is slow to answer does not hold back the other boards: they show 
 
 "Sources", at the foot of the page, says how the times are obtained: from a timetable
 file, live feeds, the agency's own service, or Transitland, which limits requests.
-With several sources, a small letter beside a board's name points to its own. Settings
+With several sources, a small letter beside a board's name points to the one its times are
+from, which is the fallback while that stands in. Settings
 lists the sources too, with the requests that the clock makes to Transitland in a month.
 
 The credits are there because many agencies ask for one;

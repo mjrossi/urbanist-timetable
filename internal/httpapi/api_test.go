@@ -110,6 +110,9 @@ func state(t *testing.T, src string, provs map[string]transit.Provider) httpapi.
 		first := b.Stops[0]
 		fb := app.StopsBoard(first.System, provs[first.System], []string{first.ID}, first.Filter(), time.Hour)
 		fb.Name = b.Name
+		if f := first.Fallback; f != nil {
+			fb.Stops[0].Fallback = &app.StopsBoard(f.System, provs[f.System], []string{f.ID}, first.FallbackFilter(), time.Hour).Stops[0]
+		}
 		saved.Boards = append(saved.Boards, app.SavedBoard{Config: b, Fetch: fb})
 	}
 	return httpapi.State{File: file, Saved: saved}
@@ -140,7 +143,7 @@ func TestDepartures(t *testing.T) {
 	want := parsed(t, `{
 		"at": "2026-12-31T11:45:00Z", "configured": true, "long_waits": "time",
 		"boards": [
-			{"name": "home", "title": "S", "sources": [{"system": "town", "title": "town", "via": "schedule", "credit": {"text": "Data from town. License not stated: ask the agency before reusing it."}}], "stops": ["town:S"], "clock": "11:45 UTC", "window_minutes": 60, "rows": [
+			{"name": "home", "title": "S", "sources": [{"system": "town", "title": "town", "via": "schedule", "credit": {"text": "Data from town. License not stated: ask the agency before reusing it."}, "used": true}], "stops": ["town:S"], "clock": "11:45 UTC", "window_minutes": 60, "rows": [
 				{"line": {"name": "1", "color": "#D82233", "mode": "metro"}, "headsign": "<b>Harbor</b>", "departures": [
 					{"at": "2026-12-31T11:49:00Z", "live": true}, {"at": "2026-12-31T11:54:00Z", "live": false},
 					{"at": "2026-12-31T12:00:00Z", "live": false, "canceled": true}]}]},
@@ -456,10 +459,15 @@ stop = "2"
 `
 	h, _ := handler(t, src, map[string]transit.Provider{"ferry": town{}, "timetable": town{}}, nil)
 	_, _, body := get(t, h, "/api/v1/departures")
-	want := `"sources":[{"system":"ferry","title":"ferry","via":"transitland","credit":{"text":"Data from ferry, through Transitland.","url":"https://www.transit.land/terms","label":"Transitland terms"}},` +
+	want := `"sources":[{"system":"ferry","title":"ferry","via":"transitland","credit":{"text":"Data from ferry, through Transitland.","url":"https://www.transit.land/terms","label":"Transitland terms"},"used":true},` +
 		`{"system":"timetable","title":"timetable","via":"schedule","credit":{"text":"Data from timetable. License not stated: ask the agency before reusing it."},"fallback":true}]`
 	if !strings.Contains(body, want) || strings.Contains(body, "secret-key") {
 		t.Errorf("body %s", body)
+	}
+	h, _ = handler(t, src, map[string]transit.Provider{"ferry": town{err: errors.New("down")}, "timetable": town{}}, nil)
+	_, _, body = get(t, h, "/api/v1/departures")
+	if strings.Count(body, `"used":true`) != 1 || !strings.Contains(body, `"fallback":true,"used":true`) {
+		t.Errorf("with the fallback: %s", body)
 	}
 	if _, _, body := get(t, h, "/api/v1/systems/ferry"); !strings.Contains(body, `"via":"transitland"`) {
 		t.Errorf("system %s", body)
