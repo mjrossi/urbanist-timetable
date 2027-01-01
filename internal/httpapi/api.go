@@ -2,6 +2,7 @@
 package httpapi
 
 import (
+	"context"
 	"crypto/rand"
 	"errors"
 	"io"
@@ -26,6 +27,11 @@ type Config struct {
 	// Save writes text to the file and has the server answer from it, as Set
 	// does, before it returns. Nil means that nothing can be changed.
 	Save func(f app.File, text string) error
+	// Read gives what Save replaces. Nil reads the App's configuration file.
+	Read func(ctx context.Context) (app.File, error)
+	// VersionKey makes servers with the same one agree on versions. Nil means
+	// one of its own.
+	VersionKey []byte
 }
 
 // Server answers the API. Create it with New.
@@ -38,7 +44,7 @@ type Server struct {
 	// writing makes changes of the file take turns.
 	writing sync.Mutex
 	// key keeps versions from telling what is in the file.
-	key [32]byte
+	key []byte
 }
 
 const (
@@ -59,8 +65,11 @@ const (
 
 // New returns the routes under /api/v1/, and /healthz.
 func New(c Config, st State) *Server {
-	s := &Server{config: c}
-	_, _ = rand.Read(s.key[:])
+	s := &Server{config: c, key: c.VersionKey}
+	if len(s.key) == 0 {
+		s.key = make([]byte, 32)
+		_, _ = rand.Read(s.key)
+	}
 	s.Set(st)
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "ok\n") })
@@ -89,6 +98,14 @@ func New(c Config, st State) *Server {
 	})
 	s.mux = mux
 	return s
+}
+
+// read gives what a change starts from.
+func (s *Server) read(ctx context.Context) (app.File, error) {
+	if s.config.Read != nil {
+		return s.config.Read(ctx)
+	}
+	return s.config.App.ReadForChange()
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.mux.ServeHTTP(w, r) }

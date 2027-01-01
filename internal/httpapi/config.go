@@ -69,7 +69,7 @@ var (
 // showConfig tells what the file has now, which can be newer than what the
 // boards were opened with.
 func (s *Server) showConfig(w http.ResponseWriter, r *http.Request) {
-	f, err := s.config.App.ReadForChange()
+	f, err := s.read(r.Context())
 	if err != nil {
 		s.refuse(w, r, err)
 		return
@@ -77,7 +77,7 @@ func (s *Server) showConfig(w http.ResponseWriter, r *http.Request) {
 	body := configBody{Version: s.versionOf(f), Clock: f.HasClock(), Boards: []boardConfigBody{}, Values: map[string]any{}}
 	if s.config.Save == nil {
 		body.ReadOnly = onlyShows
-	} else if err := s.config.App.CanSave(); err != nil {
+	} else if err := s.canSave(); err != nil {
 		s.config.Log.InfoContext(r.Context(), "the configuration cannot be changed in the browser", logs.Err(err))
 		body.ReadOnly = notSaved(err)
 	}
@@ -105,6 +105,13 @@ func (s *Server) showConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("ETag", body.Version)
 	writeJSON(w, body)
+}
+
+func (s *Server) canSave() error {
+	if s.config.Read != nil {
+		return nil
+	}
+	return s.config.App.CanSave()
 }
 
 func boardConfig(f app.File, i int, b config.Board) boardConfigBody {

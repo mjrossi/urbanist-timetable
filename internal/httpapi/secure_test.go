@@ -104,6 +104,51 @@ func TestSecure(t *testing.T) {
 	}
 }
 
+func TestOnlyPublic(t *testing.T) {
+	h := secured(t, httpapi.Access{PublicURLs: []string{"https://timetable.example.org"}, OnlyPublic: true})
+	send := func(method, host, path, origin string) *httptest.ResponseRecorder {
+		r := httptest.NewRequestWithContext(t.Context(), method, path, nil)
+		r.Host = host
+		if origin != "" {
+			r.Header.Set("Origin", origin)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	for host, want := range map[string]int{
+		"timetable.example.org": 200, "TIMETABLE.example.org:443": 200,
+		"192.0.2.7": 421, "192.0.2.7:8080": 421, "localhost": 421, "[::1]:8080": 421, "other.example": 421, "": 421,
+	} {
+		w := send("GET", host, "/", "")
+		if w.Code != want || strings.Contains(w.Body.String(), "TIMETABLE_") {
+			t.Errorf("%q: %d %s, want %d", host, w.Code, w.Body, want)
+		}
+		if got := w.Header().Get("Strict-Transport-Security"); got != "max-age=31536000" {
+			t.Errorf("%q: Strict-Transport-Security = %q", host, got)
+		}
+		if w := send("GET", host, "/healthz", ""); w.Code != 200 {
+			t.Errorf("%q: health check %d", host, w.Code)
+		}
+	}
+	if w := send("POST", "timetable.example.org", "/", "https://timetable.example.org"); w.Code != 200 {
+		t.Errorf("a change from the page: %d", w.Code)
+	}
+	if w := send("POST", "timetable.example.org", "/", "https://evil.example"); w.Code != 403 || strings.Contains(w.Body.String(), "TIMETABLE_") {
+		t.Errorf("a change from another site: %d %s", w.Code, w.Body)
+	}
+	for _, urls := range [][]string{nil, {"http://timetable.example.org"}, {"https://timetable.example.org", "http://x.example.org"}} {
+		if _, err := httpapi.Secure(h, httpapi.Access{PublicURLs: urls, OnlyPublic: true}); err == nil {
+			t.Errorf("%q: no error", urls)
+		}
+	}
+	w := httptest.NewRecorder()
+	secured(t, httpapi.Access{}).ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), "GET", "http://localhost/", nil))
+	if got := w.Header().Get("Strict-Transport-Security"); got != "" {
+		t.Errorf("without OnlyPublic, a browser would refuse http from now on: %q", got)
+	}
+}
+
 func TestSecureRefusesPublicURLs(t *testing.T) {
 	for _, u := range []string{"timetable.example.org", "ftp://timetable.example.org", "https://", "https://timetable.example.org/path", "https://me:secret@timetable.example.org", "https://x.example.org?a=b"} {
 		_, err := httpapi.Secure(http.NotFoundHandler(), httpapi.Access{PublicURLs: []string{u}})
