@@ -151,6 +151,29 @@ export function link(href, text) {
 // button is a link that looks like one.
 export const button = (href, text) => Object.assign(link(href, text), { className: 'button' });
 
+// linkField shows a link to copy by hand.
+export function linkField(url, label) {
+  const field = Object.assign(el('input', 'link'), { type: 'text', readOnly: true, value: url });
+  field.setAttribute('aria-label', label);
+  field.addEventListener('focus', () => field.select());
+  return field;
+}
+
+// copier is a button that copies url. refused is for a browser that does not
+// allow it.
+export function copier(text, url, refused) {
+  const b = Object.assign(el('button', '', text), { type: 'button' });
+  b.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(url);
+      b.textContent = 'Copied';
+    } catch {
+      refused();
+    }
+  });
+  return b;
+}
+
 // block is a part of the column beside the main one.
 export const block = (title, ...kids) => el('section', 'block', el('h2', 'label', title), ...kids);
 

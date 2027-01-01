@@ -168,7 +168,14 @@ func TestHost(t *testing.T) {
 	fakeBART(t)
 	hostSettings(t)
 	at, log, stop := start(t, "host")
-	link := mustHost(t, "invite", "Sam")
+	link, notes, err := hostCommandOutput(t, "invite", "Sam")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Scripts take the link from the output.
+	if !regexp.MustCompile(`^https?://\S+/join#\S+\n$`).MatchString(link) || !strings.Contains(notes, "the browser they normally use") {
+		t.Errorf("invite prints %q, and notes %q", link, notes)
+	}
 	sam := join(t, at, link)
 	sam.add("sams-board", "HALL")
 	if code, body, _ := sam.send(http.MethodGet, "/api/v1/departures", ""); code != http.StatusOK || !strings.Contains(body, "Town Hall") || !strings.Contains(body, "Harbor") {

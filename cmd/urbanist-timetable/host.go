@@ -205,7 +205,8 @@ func hostInvite(ctx context.Context, c *cli.Command) error {
 		return err
 	}
 	show := func(name, token string) {
-		fmt.Fprintf(c.Root().ErrWriter, "Send this to %s alone, since it signs in whoever opens it. It works once, until %s.\n", name, clock().Add(accounts.InviteLasts).Format("2 January 15:04 MST"))
+		fmt.Fprintf(c.Root().ErrWriter, "Send this to %s alone, since it signs in whoever opens it. It works once, until %s. "+
+			"They should open it in the browser they normally use, not inside another app, since only that browser is then signed in.\n", name, clock().Add(accounts.InviteLasts).Format("2 January 15:04 MST"))
 		fmt.Fprintf(c.Root().Writer, "%s/join#%s\n", address, token)
 	}
 	if c.Bool("again") {

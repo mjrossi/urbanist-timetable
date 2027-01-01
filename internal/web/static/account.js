@@ -1,4 +1,4 @@
-import { $, arrive, block, button, crumbs, el, flash, leave, link, load, notice, numeral, post, Refusal, unanswered } from './parts.js';
+import { $, arrive, block, button, copier, crumbs, el, flash, leave, link, linkField, load, notice, numeral, post, Refusal, unanswered } from './parts.js';
 
 const root = $('page');
 crumbs(link('/settings', 'Settings'), el('b', '', 'Your account'));
@@ -51,18 +51,9 @@ function adding() {
   b.addEventListener('click', () =>
     doing(b, async () => {
       const { url } = await post('POST', '/account/links');
-      const field = Object.assign(el('input', 'link'), { type: 'text', readOnly: true, value: url });
-      field.setAttribute('aria-label', 'Link for the other device');
-      field.addEventListener('focus', () => field.select());
-      const copy = act('Copy', 'primary');
-      copy.addEventListener('click', async () => {
-        try {
-          await navigator.clipboard.writeText(url);
-          copy.textContent = 'Copied';
-        } catch {
-          field.focus();
-        }
-      });
+      const field = linkField(url, 'Link for the other device');
+      const copy = copier('Copy', url, () => field.focus());
+      copy.className = 'primary';
       box.replaceChildren(el('p', 'lead', 'Open this link on the other device. It works once, for 15 minutes, and signs in whoever opens it, so send it only to yourself.'), field, el('div', 'actions', copy));
       b.textContent = 'Make another link';
       b.className = '';
