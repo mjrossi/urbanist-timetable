@@ -8,14 +8,16 @@ rather than in a public issue.
 
 ## Model
 
-Urbanist Timetable runs in three ways: as a command in a user's terminal, as a
-service for the clock on a home network, usually in Docker on a NAS, and as a web
-app for one household (`serve`), on a laptop or beside the clock. Each way it reads at most one configuration file, calls transit APIs, the
+Urbanist Timetable runs in four ways: as a command in a user's terminal, as a
+service for the clock on a home network, usually in Docker on a NAS, as a web
+app for one household (`serve`), on a laptop or beside the clock, and as a site for
+people who are invited (`host`), on the internet. `host` reads no configuration file:
+each account has one in its database. The other ways read at most one. All call transit APIs, the
 Mobility Database and Transitland (for `agencies` and directory system IDs) and,
-for the clock, the clock itself, and caches GTFS schedules, the Mobility
+for the clock, the clock itself, and cache GTFS schedules, the Mobility
 Database's public feed list and Transitland lookups on disk. Only `config add`,
 `edit`, `remove`, `tidy` and the web app write the configuration file, and only
-`serve` listens on a port.
+`serve` and `host` listen on a port.
 
 ### What it trusts
 
@@ -109,6 +111,37 @@ is meant for one household, not the public internet.
   briefly. Schedules that are still downloading do not count, so many searches at
   once can use much memory.
 
+## The hosted site
+
+`host` shows the same pages to several people, over the internet. What the web app
+promises above holds, with these differences.
+
+- **Signing in.** There are no passwords. The operator makes an invitation, which works
+  once, for 7 days, and a signed-in device can make a link for another, for 15 minutes.
+  Whoever opens a link first is signed in. Its secret is in the part of the address that
+  browsers do not send, and nothing is sent before a button is pressed, so a message's
+  preview does not use it up. Ending a device's session also cancels the account's unused links.
+- **Sessions** are random tokens in a cookie that only this host gets, over HTTPS, and
+  that scripts cannot read. They end 180 days after their last use. The database has only
+  hashes of tokens and links.
+- **One account apart from another.** The account comes from the session and never from
+  the request. Each has its own API server and caches, and only schedules and feeds are
+  shared, which are the same for everyone (`internal/hosting`).
+- **What an account can use.** Only the systems that the operator chose, without
+  sections, addresses, variables or a clock (`app.Rules`, `app.CheckDocument`). Of the
+  environment, the site reads only those systems' keys (`app.SiteKeys`), and answers
+  name no variable.
+- **Limits.** An account has at most 20 boards and 64 KB, and 60 searches and changes a
+  minute. An address has 20 attempts to sign in a minute. The operator names the header
+  that gives a visitor's address, and it must be one that the proxy always sets.
+- **The log** has no names, tokens, boards or stops (`hosting.PrivateLog`).
+- **What is stored:** a name, the boards, and for each device its kind and when it was
+  last used. Boards say which stops someone uses. Backups have the same, and the
+  bucket's rule deletes them after 30 days. Fly.io's daily snapshots of the volume are
+  kept for 5.
+- **The operator can see all of it,** and so can whoever has the accounts at Fly.io,
+  Cloudflare or GitHub that run it. A merge to `main` changes the site.
+
 ## Secrets
 
 - `${NAME}` in `[clock]` and `[providers.*]` settings reads an environment
@@ -172,7 +205,7 @@ is meant for one household, not the public internet.
 ## Container
 
 - A static binary on Alpine, running as a non-root user.
-- The default command publishes no ports; `serve` needs one. The only writes are the state file in `/data`, which
+- The default command publishes no ports; `serve` and `host` need one. The only writes are the state file in `/data`, which
   holds the clock's host and board names, never credentials, and GTFS
   schedules in `/data/cache` (`--cache-dir`), named by a hash of their URL,
   with the stop times read from them, the Mobility Database's feed list and

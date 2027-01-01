@@ -12,6 +12,7 @@ version may break configuration.
 - `host` runs a site where people you invite keep their own boards. `host invite NAME`
   makes a link that signs a device in, and `host accounts`, `sign-out`, `delete` and
   `backup` manage it. `serve` stays as it is, for one household.
+  [docs/hosting.md](./docs/hosting.md) sets it up on Fly.io, with nightly backups.
 - New York's buses, with live times: `mta-bus-manhattan`, `mta-bus-bronx`,
   `mta-bus-brooklyn`, `mta-bus-queens`, `mta-bus-staten-island` and
   `mta-bus-company`. All read one free key from `MTA_BUSTIME_KEY`.

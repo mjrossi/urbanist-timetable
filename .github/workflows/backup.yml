@@ -1,0 +1,72 @@
+name: backup
+
+# Copies the accounts of the hosted site to a private R2 bucket every night. The
+# bucket's own rule deletes copies after 30 days, as the account page promises.
+# docs/hosting.md says how to set this up and how to put a copy back. Without the
+# variable FLY_APP there is no site, and nothing runs.
+on:
+  schedule:
+    - cron: "17 9 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backup
+  cancel-in-progress: false
+
+env:
+  MISE_ENV: ci
+  FLY_APP: ${{ vars.FLY_APP }}
+
+jobs:
+  backup:
+    if: vars.FLY_APP != '' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v4
+        with:
+          install_args: aqua:superfly/flyctl
+      - name: Copy the database
+        timeout-minutes: 5
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        run: |
+          copy="/tmp/accounts-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.db"
+          remove() { flyctl ssh console --app "$FLY_APP" -C "rm -f $copy"; }
+          trap remove EXIT
+          flyctl ssh console --app "$FLY_APP" -C "urbanist-timetable host backup $copy"
+          flyctl ssh sftp get --app "$FLY_APP" "$copy" accounts.db
+      - name: Check the copy
+        run: |
+          test "$(sqlite3 accounts.db 'PRAGMA integrity_check')" = ok
+          sqlite3 accounts.db 'SELECT count(*) FROM accounts' > /dev/null
+          gzip accounts.db
+      - name: Keep it in R2
+        timeout-minutes: 5
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          # R2 does not promise to take every checksum that newer versions add.
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_ENDPOINT_URL: https://${{ secrets.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+        run: aws s3 cp --only-show-errors accounts.db.gz "s3://$R2_BUCKET/accounts-$(date -u +%Y-%m-%d-%H%M).db.gz"
+      - name: Open an issue if it failed
+        # A job that runs out of time is cancelled, and has not failed.
+        if: failure() || cancelled()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: The nightly backup of the hosted site failed
+        run: |
+          body="Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID. See \"Backups\" in docs/hosting.md."
+          open=$(gh issue list --state open --search "in:title \"$TITLE\"" --json number --jq '.[0].number // empty')
+          if [ -n "$open" ]; then gh issue comment "$open" --body "$body"; else gh issue create --title "$TITLE" --body "$body"; fi

@@ -22,8 +22,7 @@ and *Urbanist Atlas*.
 - Trip planning or routing.
 - Running on the clock itself: GTFS-RT decoding and large static GTFS zips
   do not fit there.
-- A public or shared website. `serve` is for one household: it has no accounts,
-  and at most one password.
+- Open sign-up. `serve` is for one household, and `host` for people who are invited.
 - Agency logos and route symbols, which need the agencies' permission. Lines
   show the name and color in the agency's data.
 
@@ -38,7 +37,8 @@ Homebrew tap and a mise or aqua registry entry wait until someone asks:
 `mise use github:...` already works without one.
 
 The web app (`serve`) shows departures, finds stops, and changes boards and
-settings, on a laptop or on a home server beside the clock. `[providers]` sections,
+settings, on a laptop or on a home server beside the clock. `host` shows the same pages
+to invited people, each with their own boards ([hosting.md](./hosting.md)). `[providers]` sections,
 fallbacks and the clock's login stay in the file: SECURITY.md says why.
 
 ## Data sources: agencies are data, adapters are code

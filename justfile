@@ -131,3 +131,52 @@ compose-check:
     docker compose up --detach --wait --wait-timeout 60 --force-recreate
     curl -fsS $api/config | grep -q '"clock.quiet_hours":"23:30-06:30"'
     echo "compose.yaml works"
+
+# check the site with the local image and the settings of fly.toml: joining, keeping boards, and putting a backup back
+[group('docker')]
+host-check:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    name=urbanist-timetable-host-check
+    dir=$(mktemp -d)
+    trap 'code=$?; [ $code = 0 ] || docker logs $name; docker rm -f $name >/dev/null 2>&1; docker volume rm -f $name >/dev/null; rm -rf "$dir"; exit $code' EXIT
+    sed -n "s/^\([A-Z_]*\) *= *'\(.*\)'$/\1=\2/p" fly.toml > "$dir/env"
+    test -s "$dir/env"
+    url=$(sed -n 's/^TIMETABLE_PUBLIC_URL=//p' "$dir/env")
+    at=http://127.0.0.1:18081
+    start() {
+        # BART's address leads nowhere, so that this asks no agency for anything.
+        docker run --detach --name $name --env-file "$dir/env" -e TIMETABLE_SYSTEMS=bart --add-host www.bart.gov:127.0.0.1 \
+            --volume $name:/data --publish 127.0.0.1:18081:8080 {{image}} host >/dev/null
+        curl -fsS --retry 30 --retry-delay 1 --retry-all-errors -o /dev/null $at/healthz 2>/dev/null
+    }
+    # As `fly ssh console` runs a command.
+    as_root() { docker exec --user root $name "$@"; }
+    api() { curl -fsS -H "Host: ${url#https://}" -H 'Content-Type: application/json' "$@"; }
+    saved() { api -H "Cookie: $cookie" $at/api/v1/config | grep -q '"long_waits":"minutes"'; }
+    refused() { [ "$(curl -s -o /dev/null -w '%{http_code}' -H "Host: ${url#https://}" -H "Cookie: $cookie" $at/api/v1/config)" = 401 ]; }
+
+    docker volume create $name >/dev/null
+    start
+    link=$(as_root urbanist-timetable host invite Sam)
+    [[ $link == "$url/join#"* ]]
+    cookie=$(api -D - -o /dev/null -d "{\"link\": \"${link#*#}\"}" $at/api/v1/session | tr -d '\r' | sed -n 's/^[Ss]et-[Cc]ookie: \([^;]*\).*/\1/p')
+    version=$(api -H "Cookie: $cookie" -D - -o /dev/null $at/api/v1/config | tr -d '\r' | sed -n 's/^[Ee][Tt][Aa][Gg]: //p')
+    api -H "Cookie: $cookie" -H "If-Match: $version" -X PATCH -d '{"values": {"long_waits": "minutes"}}' $at/api/v1/settings >/dev/null
+    saved
+    # Another container, with the same volume.
+    docker rm -f $name >/dev/null
+    start
+    saved
+
+    as_root urbanist-timetable host backup /tmp/backup.db
+    as_root urbanist-timetable host delete Sam --yes
+    refused
+    # As docs/hosting.md says to.
+    as_root sh -euc 'cp /tmp/backup.db /data/restored.db; chown app:app /data/restored.db; rm -f /data/accounts.db-wal /data/accounts.db-shm; mv /data/restored.db /data/accounts.db'
+    docker restart $name >/dev/null
+    curl -fsS --retry 30 --retry-delay 1 --retry-all-errors -o /dev/null $at/healthz 2>/dev/null
+    saved
+    as_root urbanist-timetable host sign-out Sam
+    refused
+    echo "the host works"

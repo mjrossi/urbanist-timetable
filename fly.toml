@@ -1,0 +1,48 @@
+# The hosted site on Fly.io. docs/hosting.md sets it up. `just host-check` runs the
+# local image with the settings below.
+
+app = 'urbanist-timetable'
+primary_region = 'iad'
+# In seconds. `host` gives requests 10 to end, and then closes the database.
+kill_timeout = 15
+
+[processes]
+host = 'host'
+
+# One machine only: a second would get a volume, and so a database, of its own.
+[[mounts]]
+source = 'timetable_data'
+destination = '/data'
+processes = ['host']
+
+[env]
+TIMETABLE_PUBLIC_URL = 'https://timetable.mjrossi.com'
+# Each needs its record in docs/data.md. The welcome page names the cities.
+TIMETABLE_SYSTEMS = 'mta-subway,mta-bus-manhattan,mta-bus-bronx,mta-bus-brooklyn,mta-bus-queens,mta-bus-staten-island,mta-bus-company,mbta,bart,cta'
+TIMETABLE_DATABASE = '/data/accounts.db'
+TIMETABLE_CACHE = '/data/cache'
+TIMETABLE_LISTEN = '0.0.0.0:8080'
+TIMETABLE_LOG_FORMAT = 'json'
+# Fly's proxy sets it, whatever a visitor sends.
+TIMETABLE_CLIENT_ADDRESS = 'Fly-Client-IP'
+
+[http_service]
+internal_port = 8080
+force_https = true
+# The schedules are in memory, and a stopped machine would load them again.
+auto_stop_machines = 'off'
+auto_start_machines = false
+min_machines_running = 1
+processes = ['host']
+
+[[http_service.checks]]
+interval = '30s'
+timeout = '5s'
+grace_period = '15s'
+method = 'GET'
+path = '/healthz'
+
+[[vm]]
+size = 'shared-cpu-1x'
+memory = '1gb'
+processes = ['host']
