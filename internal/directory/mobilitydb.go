@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/mjrossi/urbanist-timetable/internal/atomicfile"
+	"github.com/mjrossi/urbanist-timetable/internal/logs"
 
 	"github.com/mjrossi/urbanist-timetable/pkg/transit/catalog"
 )
@@ -104,7 +105,7 @@ func (d *Directory) mobilityDB(ctx context.Context) (*mdbFeeds, error) {
 		_ = os.Chtimes(path, now, now)
 		return saved, nil
 	case err != nil && saved != nil:
-		d.log().WarnContext(ctx, "using the saved Mobility Database list", "err", err)
+		d.log().WarnContext(ctx, "using the saved Mobility Database list", logs.Err(err))
 		return saved, nil
 	case err != nil:
 		return &mdbFeeds{}, err

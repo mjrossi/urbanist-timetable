@@ -18,6 +18,7 @@ import (
 	"github.com/mjrossi/urbanist-timetable/internal/app"
 	"github.com/mjrossi/urbanist-timetable/internal/config"
 	"github.com/mjrossi/urbanist-timetable/internal/httpapi"
+	"github.com/mjrossi/urbanist-timetable/internal/logs"
 	"github.com/mjrossi/urbanist-timetable/internal/reload"
 	"github.com/mjrossi/urbanist-timetable/internal/service"
 	"github.com/mjrossi/urbanist-timetable/internal/web"
@@ -61,6 +62,7 @@ func serveCommand() *cli.Command {
 
 func serve(ctx context.Context, c *cli.Command) error {
 	log := newLogger(c)
+	webLog := log.With(logs.Part("web"))
 	path, err := queryConfig(c)
 	if err != nil {
 		return err
@@ -69,11 +71,11 @@ func serve(ctx context.Context, c *cli.Command) error {
 	// The server's end also stops the clock.
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	clock := service.NewLive(ctx, service.Options{State: c.String("state"), Version: version, Log: log})
+	clock := service.NewLive(ctx, service.Options{State: c.String("state"), Version: version, Log: log.With(logs.Part("clock"))})
 	f := &follower{app: a, path: path, clock: clock, log: log}
 	watcher, b, readErr := reload.New(path, reloadEvery)
 	first := f.open(ctx, b, readErr)
-	api := httpapi.New(httpapi.Config{App: a, Log: log, Clock: clock.State, Save: func(file app.File, text string) error {
+	api := httpapi.New(httpapi.Config{App: a, Log: webLog, Clock: clock.State, Save: func(file app.File, text string) error {
 		if err := file.Save(text); err != nil {
 			return err
 		}
@@ -99,7 +101,7 @@ func serve(ctx context.Context, c *cli.Command) error {
 	mux.Handle("/healthz", api)
 	mux.Handle("/", web.Handler())
 	password := c.String("password")
-	handler, err := httpapi.Secure(mux, httpapi.Access{PublicURLs: c.StringSlice("public-url"), Password: password})
+	handler, err := httpapi.Secure(mux, httpapi.Access{PublicURLs: c.StringSlice("public-url"), Password: password, Log: webLog})
 	if err != nil {
 		return err
 	}
@@ -178,7 +180,7 @@ func (f *follower) setClock(ctx context.Context, st httpapi.State) {
 		if f.clock.State().Running {
 			msg = "the clock keeps the boards it had; the pages show the new ones"
 		}
-		f.log.ErrorContext(ctx, msg, slog.Any("err", err))
+		f.log.ErrorContext(ctx, msg, logs.Part("clock"), logs.Err(err))
 	}
 }
 
@@ -199,7 +201,7 @@ func serveUntilDone(ctx context.Context, l net.Listener, h http.Handler, log *sl
 	finish, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownWait)
 	defer cancel()
 	if err := srv.Shutdown(finish); err != nil {
-		log.WarnContext(ctx, "requests were cut off", slog.Any("err", err))
+		log.WarnContext(ctx, "requests were cut off", logs.Err(err))
 	}
 	return ctx.Err()
 }

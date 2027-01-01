@@ -3,7 +3,6 @@ package httpapi
 import (
 	"errors"
 	"io/fs"
-	"log/slog"
 	"reflect"
 	"slices"
 	"time"
@@ -11,6 +10,7 @@ import (
 	"github.com/mjrossi/urbanist-timetable/internal/app"
 	"github.com/mjrossi/urbanist-timetable/internal/config"
 	"github.com/mjrossi/urbanist-timetable/internal/directory"
+	"github.com/mjrossi/urbanist-timetable/internal/logs"
 )
 
 // State is a configuration as it was opened.
@@ -40,6 +40,8 @@ type api struct {
 	agencies   *memo[directory.Results]
 	stops      *memo[stopsBody]
 	systems    *pool
+	// lasting is what is wrong with the boards, as logged last.
+	lasting *logs.Lasting
 }
 
 // Set changes the configuration that is answered from. One that cannot be read
@@ -49,7 +51,7 @@ func (s *Server) Set(st State) {
 	defer s.mu.Unlock()
 	prev := s.now.Load()
 	if st.mistaken() {
-		s.config.Log.Error("the boards cannot be read", slog.Any("err", st.OpenErr))
+		s.config.Log.Error("the boards cannot be read", logs.Err(st.OpenErr))
 	}
 	if prev != nil && len(prev.Saved.Boards) > 0 && (st.mistaken() || errors.Is(st.OpenErr, fs.ErrNotExist)) {
 		kept := *prev
@@ -65,8 +67,9 @@ func (s *Server) Set(st State) {
 		boards: newBoards(max(len(st.Saved.Boards), 1)),
 	}
 	if prev != nil {
-		a.agencies = prev.agencies
+		a.agencies, a.lasting = prev.agencies, prev.lasting
 	} else {
+		a.lasting = &logs.Lasting{}
 		a.agencies = newMemo[directory.Results](searchTTL, maxAnswers)
 	}
 	if prev != nil && sameSources(prev.File, st.File) {

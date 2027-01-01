@@ -14,6 +14,7 @@ import (
 	"github.com/mjrossi/urbanist-timetable/internal/app"
 	"github.com/mjrossi/urbanist-timetable/internal/config"
 	"github.com/mjrossi/urbanist-timetable/internal/fetch"
+	"github.com/mjrossi/urbanist-timetable/internal/logs"
 	"github.com/mjrossi/urbanist-timetable/internal/termout"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit"
 )
@@ -256,16 +257,12 @@ func emptyBoard(b fetch.Board) boardBody {
 
 func (a *api) fetch(ctx context.Context, b fetch.Board, perRow int, notes []app.ScheduleOnly) fetched {
 	r := fetch.All(ctx, a.App.Now(), a.Log, []fetch.Board{b})[0]
-	log := a.Log.With(slog.String("board", b.Name))
-	for _, err := range r.Warnings {
-		log.WarnContext(ctx, "board incomplete", slog.Any("err", err))
-	}
+	a.logProblems(ctx, b, r)
 	body := emptyBoard(b)
 	for _, n := range notes {
 		body.ScheduleOnly = append(body.ScheduleOnly, scheduleOnlyBody(n))
 	}
 	if r.Err != nil {
-		log.WarnContext(ctx, "board not loaded", slog.Any("err", r.Err))
 		body.Error = explain(r.Err, "These departures could not be loaded.")
 		return fetched{body: body}
 	}
@@ -282,6 +279,31 @@ func (a *api) fetch(ctx context.Context, b fetch.Board, perRow int, notes []app.
 	}
 	body.Problems = problemsOf(r.Board)
 	return fetched{body: body, loc: loc, used: r.Used}
+}
+
+// logProblems logs what is wrong with b when that changes: an open page fetches
+// it again and again.
+func (a *api) logProblems(ctx context.Context, b fetch.Board, r fetch.Result) {
+	stops := make([]string, len(b.Stops))
+	for i, s := range b.Stops {
+		stops[i] = s.Name
+	}
+	err := errors.Join(append(slices.Clone(r.Warnings), r.Err)...)
+	if !a.lasting.Changed(b.Name+"\x00"+strings.Join(stops, "\x00"), err) {
+		return
+	}
+	log := a.Log.With(slog.Any("stops", stops))
+	if b.Name != "" {
+		log = a.Log.With(logs.Board(b.Name))
+	}
+	switch {
+	case r.Err != nil:
+		log.WarnContext(ctx, "board not loaded", logs.Err(err))
+	case err != nil:
+		log.WarnContext(ctx, "board incomplete", logs.Err(err))
+	default:
+		log.InfoContext(ctx, "board complete again")
+	}
 }
 
 // problemsOf says what b lacks, and why where that is safe to show.

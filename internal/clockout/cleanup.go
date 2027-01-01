@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/mjrossi/urbanist-timetable/internal/atomicfile"
+	"github.com/mjrossi/urbanist-timetable/internal/logs"
 )
 
 // Forgetter removes apps, and the places they keep, from the clock.
@@ -54,10 +55,10 @@ func (c Cleanup) Run(ctx context.Context) {
 	if err != nil {
 		if !errors.Is(err, errCorrupt) {
 			// Saving would lose the names the file still records.
-			c.Log.WarnContext(ctx, "read state; boards removed earlier are not cleaned up, and the state file is left alone", slog.Any("err", err))
+			c.Log.WarnContext(ctx, "could not read the state file; boards removed earlier are not cleaned up, and the file is left alone", logs.Err(err))
 			return
 		}
-		c.Log.WarnContext(ctx, "state file is corrupt; starting without it", slog.Any("err", err))
+		c.Log.WarnContext(ctx, "the state file is corrupt; starting without it", logs.Err(err))
 		prev = cleanupState{}
 	}
 	if prev.Clock != c.Clock {
@@ -97,8 +98,8 @@ func (c Cleanup) Run(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		c.Log.WarnContext(ctx, "remove old boards from the clock",
-			slog.Any("boards", stale), slog.Duration("retry_in", wait), slog.Any("err", err))
+		c.Log.WarnContext(ctx, "could not remove old boards from the clock",
+			slog.Any("boards", stale), slog.Duration("retry_in", wait), logs.Err(err))
 		if !sleep(ctx, wait) {
 			return
 		}
@@ -118,7 +119,7 @@ func sleep(ctx context.Context, d time.Duration) bool {
 
 func (c Cleanup) save(ctx context.Context, apps []string) {
 	if err := writeState(c.Path, cleanupState{Clock: c.Clock, Apps: apps}); err != nil {
-		c.Log.WarnContext(ctx, "save state; boards removed later will keep their place on the clock", slog.Any("err", err))
+		c.Log.WarnContext(ctx, "could not save the state file; boards removed later will keep their place on the clock", logs.Err(err))
 	}
 }
 

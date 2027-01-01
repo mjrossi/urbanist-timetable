@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/mjrossi/urbanist-timetable/internal/app"
+	"github.com/mjrossi/urbanist-timetable/internal/logs"
 )
 
 // Config is what the API needs besides the configuration of the boards.
@@ -109,7 +110,7 @@ func (s *Server) handle(h func(*api, *http.Request) (any, error)) http.HandlerFu
 			p = newProblem(http.StatusBadGateway, explain(err, "This could not be loaded."))
 		}
 		if p.Status >= http.StatusInternalServerError {
-			s.config.Log.WarnContext(r.Context(), "request failed", slog.String("path", r.URL.Path), slog.Any("err", err))
+			s.config.Log.WarnContext(r.Context(), "request failed", slog.String("path", r.URL.Path), logs.Err(err))
 		}
 		writeProblem(w, p)
 	}

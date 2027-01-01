@@ -317,7 +317,7 @@ func TestPartialResultsArePushedAndLoggedOnChange(t *testing.T) {
 	h.now = start.Add(3 * time.Minute)
 	h.runner.Tick(t.Context())
 
-	want := []string{"partial departures", "board shown", "source complete again"}
+	want := []string{"departures incomplete", "board shown", "departures complete again"}
 	if !slices.Equal(h.logs.msgs, want) {
 		t.Errorf("logs = %q, want %q", h.logs.msgs, want)
 	}
@@ -377,10 +377,9 @@ func TestLogsBoardStateOnChange(t *testing.T) {
 
 	want := []string{
 		"board shown",
-		"fetch departures",
-		"fetch departures",
+		"departures not fetched",
 		"no usable data; board not updated",
-		"source recovered",
+		"departures fetched again",
 		"board shown",
 	}
 	if diff := cmp.Diff(want, h.logs.msgs); diff != "" {
@@ -394,11 +393,16 @@ func TestLogsPublishRecovery(t *testing.T) {
 	h.out.err = errors.New("output offline")
 	h.now = start.Add(time.Minute)
 	h.runner.Tick(t.Context())
-	h.out.err = nil
 	h.now = start.Add(2 * time.Minute)
 	h.runner.Tick(t.Context())
+	h.out.err = errors.New("wrong password")
+	h.now = start.Add(3 * time.Minute)
+	h.runner.Tick(t.Context())
+	h.out.err = nil
+	h.now = start.Add(4 * time.Minute)
+	h.runner.Tick(t.Context())
 
-	want := []string{"board shown", "publish", "board shown"}
+	want := []string{"board shown", "the clock did not take the board", "the clock did not take the board", "board shown"}
 	if diff := cmp.Diff(want, h.logs.msgs); diff != "" {
 		t.Errorf("logs (-want +got):\n%s", diff)
 	}
@@ -576,15 +580,16 @@ func TestFailedWithdrawIsRetried(t *testing.T) {
 	h.quiet = true
 	h.out.err = errors.New("output offline")
 	h.runner.Tick(t.Context())
+	h.runner.Tick(t.Context())
 	h.out.err = nil
 	h.runner.Tick(t.Context())
 	h.runner.Tick(t.Context())
-	want := []string{"board shown", "hide board: quiet hours", "board hidden: quiet hours"}
+	want := []string{"board shown", "the board could not be hidden: quiet hours", "board hidden: quiet hours"}
 	if diff := cmp.Diff(want, h.logs.msgs); diff != "" {
 		t.Errorf("logs (-want +got):\n%s", diff)
 	}
-	if h.out.withdrawals != 2 {
-		t.Errorf("withdrawals = %d, want 2", h.out.withdrawals)
+	if h.out.withdrawals != 3 {
+		t.Errorf("withdrawals = %d, want 3", h.out.withdrawals)
 	}
 }
 

@@ -29,6 +29,7 @@ import (
 	"github.com/urfave/cli/v3"
 
 	"github.com/mjrossi/urbanist-timetable/internal/config"
+	"github.com/mjrossi/urbanist-timetable/internal/logs"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit/providers"
 )
 
@@ -156,9 +157,5 @@ func cacheDir(c *cli.Command) string {
 func newLogger(c *cli.Command) *slog.Logger {
 	var level slog.Level
 	_ = level.UnmarshalText([]byte(c.String("log-level")))
-	opts := &slog.HandlerOptions{Level: level}
-	if strings.EqualFold(c.String("log-format"), "json") {
-		return slog.New(slog.NewJSONHandler(c.Root().ErrWriter, opts))
-	}
-	return slog.New(slog.NewTextHandler(c.Root().ErrWriter, opts))
+	return logs.New(c.Root().ErrWriter, strings.EqualFold(c.String("log-format"), "json"), level)
 }

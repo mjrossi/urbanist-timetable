@@ -21,9 +21,17 @@ version may break configuration.
   The boards that need it show the timetable, or stay off the clock when that needs the
   key too. `clock run` and `clock preview` do the same. A variable of the clock's own,
   such as its password's, is still needed.
+- Logs are easier to read and search: durations read as `1m30s`, `board`, `stop`,
+  `system` and `err` mean the same in every line, and messages say what happened. With
+  `serve`, `part` tells the clock's lines from the web app's.
 
 ### Fixed
 
+- A problem that lasts, such as an agency that is down or a clock that is off, is logged
+  once for each board when it starts, changes and ends, not at every try.
+- An open page no longer repeats the same warning in the log at every refresh while an
+  agency is down.
+- Wrong passwords for the web app are logged, at most once a minute.
 - In the web app, the letter beside a board's name points to its fallback while the
   times are from there. The API marks the sources in use with `used`.
 

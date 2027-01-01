@@ -14,6 +14,7 @@ import (
 	"github.com/mjrossi/urbanist-timetable/internal/app"
 	"github.com/mjrossi/urbanist-timetable/internal/clockout"
 	"github.com/mjrossi/urbanist-timetable/internal/config"
+	"github.com/mjrossi/urbanist-timetable/internal/logs"
 	"github.com/mjrossi/urbanist-timetable/internal/scheduler"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit"
 )
@@ -350,7 +351,7 @@ func (l *Live) withdraw(boards map[string]*liveBoard) {
 		}
 		wg.Go(func() {
 			if err := l.out.Withdraw(ctx, name); err != nil && l.ctx.Err() == nil {
-				l.opts.Log.InfoContext(l.ctx, "could not take a board off the clock; it leaves when its lifetime ends", slog.String("board", name), slog.Any("err", err))
+				l.opts.Log.InfoContext(l.ctx, "could not take a board off the clock; it leaves when its lifetime ends", logs.Board(name), logs.Err(err))
 			}
 		})
 	}

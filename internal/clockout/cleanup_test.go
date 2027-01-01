@@ -179,7 +179,7 @@ func TestCleanupUnreadableStateIsLeftAlone(t *testing.T) {
 	if len(f.calls) != 0 {
 		t.Errorf("forgot %v from an unreadable state file", f.calls)
 	}
-	if !strings.Contains(logs.String(), "the state file is left alone") {
+	if !strings.Contains(logs.String(), "the file is left alone") {
 		t.Errorf("logs = %q, want a warning", logs.String())
 	}
 	if fi, err := os.Lstat(path); err != nil || fi.Mode()&os.ModeSymlink == 0 {
