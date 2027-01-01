@@ -22,22 +22,20 @@
   apply(read());
 
   document.addEventListener('DOMContentLoaded', () => {
-    const button = document.getElementById('theme');
-    const names = { auto: 'match the system', light: 'light', dark: 'dark' };
-    const next = { auto: 'light', light: 'dark', dark: 'auto' };
+    const group = document.querySelector('.theme-toggle');
     let choice = read();
     const show = () => {
-      button.dataset.choice = choice;
-      button.title = `Theme: ${names[choice]}`;
-      button.setAttribute('aria-label', button.title);
+      for (const b of group.children) b.setAttribute('aria-pressed', b.dataset.themeChoice === choice);
     };
     const sync = () => {
       choice = read();
       apply(choice);
       show();
     };
-    button.addEventListener('click', () => {
-      choice = next[choice];
+    group.addEventListener('click', (e) => {
+      const button = e.target.closest('button');
+      if (!button) return;
+      choice = button.dataset.themeChoice;
       try {
         if (choice === 'auto') localStorage.removeItem('theme');
         else localStorage.setItem('theme', choice);
@@ -50,6 +48,6 @@
     addEventListener('storage', sync);
     addEventListener('pageshow', (e) => e.persisted && sync());
     show();
-    button.hidden = false;
+    group.hidden = false;
   });
 })();

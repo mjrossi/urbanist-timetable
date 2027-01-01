@@ -144,7 +144,7 @@ export function field(s, value, { at = s.key, locked } = {}) {
   let node;
   if (f.single) {
     f.input.id = id;
-    const label = el('label', '', w.label);
+    const label = el('label', 'label', w.label);
     label.htmlFor = id;
     node = el('div', 'field', el('div', '', label, ...about), el('div', '', ...f.nodes, error));
   } else {

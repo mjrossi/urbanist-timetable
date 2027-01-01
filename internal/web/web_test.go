@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/go-cmp/cmp"
+
 	"github.com/mjrossi/urbanist-timetable/internal/app"
 	"github.com/mjrossi/urbanist-timetable/internal/config"
 	"github.com/mjrossi/urbanist-timetable/internal/web"
@@ -28,6 +30,9 @@ var (
 	links  = regexp.MustCompile(`(?:src|href)="([^"]*)"`)
 	loads  = regexp.MustCompile(`url\(([^)]*)\)|from '([^']*)'`)
 	inline = regexp.MustCompile(`<script(?:\s+(?:type|defer)(?:="[^"]*")?)*>|<style|\sstyle=|\son[a-z]+=|https?://`)
+	// abroad is a link to the project or its siblings, the only other sites
+	// that a page may name.
+	abroad = regexp.MustCompile(`<a href="https://(?:github\.com/mjrossi|mjrossi\.com|urbanistatlas\.com)(?:/[^"]*)?"`)
 	unsafe = regexp.MustCompile(`innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(|createContextualFragment`)
 )
 
@@ -51,7 +56,7 @@ func served(t *testing.T, from, path string) {
 func TestPages(t *testing.T) {
 	for _, path := range []string{"/", "/find", "/find?system=bart&stop=EMBR", "/settings", "/settings?board=home"} {
 		w := get(t, path)
-		body := w.Body.String()
+		body := abroad.ReplaceAllString(w.Body.String(), "<a")
 		if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "text/html; charset=utf-8" || !strings.HasPrefix(body, "<!doctype html>") {
 			t.Fatalf("%s: %d %q", path, w.Code, w.Header().Get("Content-Type"))
 		}
@@ -65,6 +70,40 @@ func TestPages(t *testing.T) {
 		for _, l := range found {
 			served(t, path, l[1])
 		}
+	}
+}
+
+// The pages have no template, so each holds a copy of the frame.
+func TestPagesShareTheirFrame(t *testing.T) {
+	const current = ` aria-current="page"`
+	frame := regexp.MustCompile(`(?s)<header class="mast">.*?</nav>|<footer class="foot">.*?</footer>\s*<div class="strip">.*?</div>`)
+	var want []string
+	for _, path := range []string{"/", "/find", "/settings"} {
+		body := get(t, path).Body.String()
+		if n := strings.Count(body, `href="`+path+`"`+current); n != 1 || strings.Count(body, current) != 1 {
+			t.Errorf("%s marks itself %d times in the nav, and %d pages in all", path, n, strings.Count(body, current))
+		}
+		got := frame.FindAllString(strings.ReplaceAll(body, current, ""), -1)
+		if len(got) != 2 {
+			t.Fatalf("%s has %d of the 2 parts of the frame", path, len(got))
+		}
+		if want == nil {
+			want = got
+		}
+		if diff := cmp.Diff(want, got); diff != "" {
+			t.Errorf("the frame of %s is not that of / (-/ +%s):\n%s", path, path, diff)
+		}
+	}
+}
+
+func TestNightIsWrittenTwiceTheSame(t *testing.T) {
+	css := get(t, "/static/app.css").Body.String()
+	night := regexp.MustCompile(`(?s)(?::root\[data-theme=dark\]|:root:not\(\[data-theme=light\]\)) \{\n(.*?)\n\}`).FindAllStringSubmatch(css, -1)
+	if len(night) != 2 {
+		t.Fatalf("%d Night blocks, want 2", len(night))
+	}
+	if diff := cmp.Diff(night[0][1], night[1][1]); diff != "" {
+		t.Errorf("Night differs (-chosen +system):\n%s", diff)
 	}
 }
 

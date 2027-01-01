@@ -1,4 +1,4 @@
-import { $, aftermath, badge, credits, el, follow, leave, link, load, notice, outside, Refusal, send, show } from './parts.js';
+import { $, aftermath, badge, block, crumbs, el, follow, leave, link, load, notice, outside, Refusal, send, show, sources } from './parts.js';
 import { field as settingField, place, unreachable } from './forms.js';
 
 const params = new URLSearchParams(location.search);
@@ -9,25 +9,30 @@ const root = $('find');
 const address = (o) => `/find?${new URLSearchParams(o)}`;
 const path = (id, rest = '') => `/systems/${encodeURIComponent(id)}${rest}`;
 
-function picked(text, href) {
-  return el('div', 'picked', el('span', '', text), link(href, 'Change'));
+const start = () => link('/find', 'Find a stop');
+
+function item(href, name, sub, ...side) {
+  const a = link(href, '');
+  a.append(el('strong', '', name), el('em', '', sub), ...side);
+  return el('li', '', a);
 }
 
-function item(href, name, sub, side) {
-  const a = el('a', '', el('strong', '', name), el('em', '', sub), el('span', 'side', ...side));
-  a.href = href;
-  return el('li', '', a);
+function index(items) {
+  const ul = el('ul', 'index', ...items);
+  ul.setAttribute('role', 'list');
+  return ul;
 }
 
 const message = (text) => [el('p', 'none', text)];
 const failure = (e) => message(e instanceof Refusal ? e.message : 'Can\u2019t reach Urbanist Timetable. Check that it is running, then search again.');
 
-// field is a search that starts when typing stops. find returns what to show for
-// it; a newer search cancels it.
-function field({ id, label, hint, idle, busy, find }) {
+// lookup is a card with a search that starts when typing stops. find returns
+// what to show for it, and what to credit for that; a newer search cancels it.
+function lookup({ id, label, eyebrow, title, hint, help, busy, find, more = [], credits }) {
   const input = el('input');
   Object.assign(input, { id, type: 'search', autocomplete: 'off', spellcheck: false, placeholder: hint, maxLength: 100, value: params.get('q') ?? '' });
   const l = el('label', '', label);
+  l.className = 'sr';
   l.htmlFor = id;
   const results = el('div', 'results');
   let running;
@@ -42,16 +47,17 @@ function field({ id, label, hint, idle, busy, find }) {
     else params.delete('q');
     history.replaceState(null, '', params.size ? address(params) : '/find');
     const long = q.length >= 2;
-    const slow = setTimeout(() => show(results, message(long ? busy : 'Loading\u2026')), 300);
-    let shown;
+    const slow = long && setTimeout(() => show(results, message(busy)), 300);
+    let found = {};
     try {
-      shown = await (long ? find(q, mine.signal) : idle(mine.signal));
+      if (long) found = await find(q, mine.signal);
     } catch (e) {
-      shown = failure(e);
+      found = { shown: failure(e) };
     }
     clearTimeout(slow);
     if (mine.signal.aborted) return;
-    show(results, shown);
+    show(results, found.shown ?? []);
+    sources(found.credits ?? credits);
     const n = results.querySelectorAll('li').length;
     $('found').textContent = !long ? '' : n ? `${n} found` : results.textContent;
   };
@@ -60,45 +66,56 @@ function field({ id, label, hint, idle, busy, find }) {
     timer = setTimeout(search, 500);
   });
   input.addEventListener('keydown', (e) => e.key === 'Enter' && search());
-  return { nodes: [l, input, results], input, search };
+  const about = Object.assign(el('p', 'hint', help), { id: `${id}-help` });
+  input.setAttribute('aria-describedby', about.id);
+  root.append(el('div', 'lookup', el('div', 'label', `\u00a7 ${eyebrow}`), el('h1', '', title), l, input, about, ...more), results);
+  input.focus();
+  search();
 }
-
-const results = (items) => {
-  const ul = el('ul', '', ...items);
-  ul.setAttribute('role', 'list');
-  return ul;
-};
 
 function agencyItem(s) {
   const data = s.data === 'realtime' ? 'Live times' : 'Schedule only';
   const key = s.unset?.length || (s.needs?.length && !s.unset && s.source !== 'catalog') ? ', needs a key' : '';
-  return item(address({ system: s.id }), s.title, s.place || s.id, [data + key]);
+  return item(address({ system: s.id }), s.title, s.place || s.id, el('span', s.data === 'realtime' ? 'side on' : 'side', data + key));
 }
 
+const cities = ['Boston', 'Chicago', 'Helsinki', 'Lisbon', 'London'];
+
 function agencies() {
-  const f = field({
+  lookup({
     id: 'agency',
     label: 'Agency or city',
-    hint: 'Such as Boston or MTA',
+    eyebrow: 'Look it up in the Timetable',
+    title: 'Find a stop by agency or city.',
+    hint: 'Boston \u00b7 MTA \u00b7 Lisbon',
+    help: 'Type a city or an agency\u2019s name, then pick your stop.',
+    more: [el('div', 'try', el('span', '', 'Try one'), ...cities.map((c) => link(address({ q: c }), c)))],
     busy: 'Searching\u2026',
-    idle: async (signal) => {
-      const { systems } = await load('/systems', signal);
-      return [el('p', 'none', 'Search by name or city, or pick a system that this project checks itself.'), results(systems.map(agencyItem))];
-    },
     find: async (q, signal) => {
       const r = await load(`/agencies?${new URLSearchParams({ q })}`, signal);
       const out = [];
-      if (r.systems.length) out.push(results(r.systems.map(agencyItem)));
+      if (r.systems.length) out.push(index(r.systems.map(agencyItem)));
       else out.push(...message(`No agency found for \u201c${q}\u201d. ${r.suggestion ? `Did you mean \u201c${r.suggestion}\u201d?` : 'Try the city, or the agency\u2019s full name.'}`));
       if (r.more) out.push(...message(`${r.more} more. Add a word to narrow the search.`));
       for (const p of r.problems ?? []) out.push(...message(p));
-      if (r.credits) out.push(credits(r.credits));
-      return out;
+      return { shown: out, credits: r.credits };
     },
   });
-  root.append(...f.nodes);
-  f.input.focus();
-  f.search();
+  verified();
+}
+
+// verified lists the systems that the project checks itself, beside the search.
+async function verified() {
+  const others = block('What else works', el('p', 'pull', 'Any agency that publishes a GTFS timetable, from the New York subway to Lisbon\u2019s Metro.'));
+  others.classList.add('amber');
+  let known;
+  try {
+    const { systems } = await load('/systems', AbortSignal.timeout(20_000));
+    known = index(systems.map((s) => item(address({ system: s.id }), s.title, s.place || s.id)));
+  } catch (e) {
+    [known] = failure(e);
+  }
+  $('rail').append(block('Checked by this project', known), others);
 }
 
 // tags are the lines at a stop, and where they go.
@@ -114,7 +131,7 @@ function towards(lines) {
 
 function stopItem(s) {
   const sub = [s.station ? 'whole station' : '', towards(s.lines), s.id].filter(Boolean).join(', ');
-  return item(address({ system, stop: s.id }), s.name, sub, tags(s.lines));
+  return item(address({ system, stop: s.id }), s.name, sub, el('span', 'side', ...tags(s.lines)));
 }
 
 const needs = (s) => `Live times need ${s.unset.join(' and ')}, which ${s.unset.length > 1 ? 'are' : 'is'} not set where Urbanist Timetable runs.`;
@@ -129,35 +146,35 @@ async function describe() {
 
 async function stops() {
   const s = await describe();
-  root.append(picked(s.title, '/find'));
+  crumbs(start(), el('b', '', s.title));
   if (s.failed) {
-    root.append(...failure(s.failed));
+    root.append(el('h1', 'sr', s.title), ...failure(s.failed));
     return;
   }
+  $('rail').append(block('The agency', el('p', 'title', s.title), ...(s.place ? [el('p', '', s.place)] : []), el('p', '', link('/find', 'Choose another'))));
   if (s.unset?.length) {
     const p = el('p', 'none', needs(s), ' ', outside(s.key_info || s.info_url, 'Get a key'));
     root.append(p);
   }
-  const f = field({
+  lookup({
     id: 'stop',
     label: 'Stop',
-    hint: 'Part of its name, or its ID',
+    eyebrow: s.title,
+    title: 'Which stop?',
+    hint: 'Part of its name',
+    help: 'The start of its name is enough. Its ID works too.',
+    credits: s.credits,
     busy: 'Searching. The first search can take a few minutes, while the schedule downloads.',
-    idle: async () => message('Type part of the stop\u2019s name.'),
     find: async (q, signal) => {
       const r = await load(path(system, `/stops?${new URLSearchParams({ q })}`), signal);
-      if (!r.stops.length) return message(`No stop found for \u201c${q}\u201d. ${r.suggestion ? `Did you mean \u201c${r.suggestion}\u201d?` : 'Try fewer words, or only the start of one.'}`);
-      const out = [results(r.stops.map(stopItem))];
+      if (!r.stops.length) return { shown: message(`No stop found for \u201c${q}\u201d. ${r.suggestion ? `Did you mean \u201c${r.suggestion}\u201d?` : 'Try fewer words, or only the start of one.'}`) };
+      const out = [index(r.stops.map(stopItem))];
       if (r.more) out.push(...message(`${r.more} more. Add a word to narrow the search.`));
       const station = r.stops.find((s) => s.station);
       if (station && !r.stops.some((s) => !s.station)) out.push(...message(`For one direction, search for a station\u2019s ID, such as ${station.id}, and pick a platform.`));
-      return out;
+      return { shown: out };
     },
   });
-  root.append(...f.nodes);
-  $('after').append(credits(s.credits));
-  f.input.focus();
-  f.search();
 }
 
 // nameFrom is about what the server names a board after a stop.
@@ -190,7 +207,8 @@ async function keepForm(title) {
   const problem = el('div');
   problem.setAttribute('role', 'alert');
   const lead = config.clock ? 'Save it as a board on the Departures page and on the clock.' : 'Save it as a board on the Departures page.';
-  const form = el('form', 'form keep', el('h2', '', 'Keep this stop'), el('p', 'lead', lead), problem, ...fields.map((f) => f.node), el('div', 'actions', save));
+  const head = el('div', 'slip-head', el('span', 'label', '\u00a7 New board'), el('h2', '', 'Keep this stop'), el('span', 'label', 'For the front page'));
+  const form = el('form', 'form slip', head, el('div', 'slip-body', el('p', 'lead', lead), problem, ...fields.map((f) => f.node), el('div', 'actions', save)));
   form.noValidate = true;
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
@@ -215,7 +233,9 @@ async function keepForm(title) {
 }
 
 async function departures() {
-  root.append(picked(system, address({ system })));
+  const where = (title) => crumbs(start(), link(address({ system }), title), el('b', '', 'Departures'));
+  where(system);
+  root.append(el('h1', 'sr', 'Departures from this stop'));
   const described = describe();
   let form;
   follow(path(system, `/departures?${new URLSearchParams({ stop })}`), {
@@ -233,12 +253,12 @@ async function departures() {
         });
       }
       form?.offer?.(b.rows.map((r) => r.line));
-      return [];
     },
     empty: () => [],
   });
   const s = await described;
-  root.querySelector('.picked span').textContent = s.title;
+  where(s.title);
+  $('rail').append(block('Is this the one?', el('p', '', 'These are its departures now. If they look right, keep the stop below.'), el('p', '', link(address({ system }), 'Choose another stop'))));
   if (s.unset?.length) root.append(el('p', 'none', needs(s), ' ', outside(s.key_info || s.info_url, 'Get a key')));
 }
 
