@@ -136,9 +136,17 @@ func (s *Store) NewLink(ctx context.Context, account int64, lasts time.Duration)
 }
 
 func (s *Store) link(ctx context.Context, tx *sql.Tx, account int64, lasts time.Duration) (string, error) {
+	if err := s.removeExpired(ctx, tx); err != nil {
+		return "", err
+	}
 	token := newToken()
 	_, err := tx.ExecContext(ctx, `INSERT INTO links (hash, account, expires) VALUES (?, ?, ?)`, hashOf(token), account, s.now().Add(lasts).Unix())
 	return token, err
+}
+
+func (s *Store) removeExpired(ctx context.Context, tx *sql.Tx) error {
+	_, err := tx.ExecContext(ctx, `DELETE FROM links WHERE expires <= ?`, s.now().Unix())
+	return err
 }
 
 // SignIn uses up a link and starts a session for device.
@@ -153,7 +161,7 @@ func (s *Store) SignIn(ctx context.Context, link, device string) (session string
 		if err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM links WHERE expires <= ?`, now.Unix()); err != nil {
+		if err := s.removeExpired(ctx, tx); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE seen <= ?`, oldest(now)); err != nil {

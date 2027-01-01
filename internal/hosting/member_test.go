@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/mjrossi/urbanist-timetable/internal/accounts"
+	"github.com/mjrossi/urbanist-timetable/internal/app"
+	"github.com/mjrossi/urbanist-timetable/internal/configedit"
 	"github.com/mjrossi/urbanist-timetable/internal/logs"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit"
 )
@@ -344,4 +346,42 @@ func TestSearchLimit(t *testing.T) {
 		sam.want(http.StatusOK, http.MethodGet, "/api/v1"+paths[0], "")
 		s.end()
 	})
+}
+
+// Each of these is a race that a request can lose by a hair.
+func TestLateForAMember(t *testing.T) {
+	internet.reset(t, nil)
+	s := newSite(t)
+	d := s.member("Sam")
+	d.add("home", "bart", "HALL")
+	id := s.account("Sam").ID
+	m, done, err := s.members.acquire(t.Context(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done()
+	ended := m.waits
+	if _, done, err = s.members.acquire(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	done()
+	if s.members.expire(id, m, ended); s.members.count() != 1 {
+		t.Error("a wait that ended just before a request dropped its account")
+	}
+
+	f, err := s.members.read(t.Context(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.store.SaveDocument(t.Context(), id, f.Text, f.Text+"# elsewhere\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.members.save(id, m, f, f.Text+"# here\n"); !errors.Is(err, configedit.ErrChanged) {
+		t.Errorf("saving over another process's change: %v", err)
+	}
+
+	s.members.drop(id)
+	if st := m.state(s.app, f.File); !errors.Is(st.OpenErr, app.ErrNoBoards) {
+		t.Errorf("a save opened the systems of an account that is gone: %v", st.OpenErr)
+	}
 }

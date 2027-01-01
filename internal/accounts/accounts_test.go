@@ -461,3 +461,17 @@ func TestEndingADeviceCancelsLinks(t *testing.T) {
 		})
 	}
 }
+
+func TestNewLinkRemovesExpired(t *testing.T) {
+	s, c := newStore(t)
+	_, sam := member(t, s, "Sam")
+	for range 3 {
+		must[string](t)(s.NewLink(t.Context(), sam.ID, DeviceLasts))
+	}
+	c.pass(DeviceLasts)
+	must[string](t)(s.NewLink(t.Context(), sam.ID, DeviceLasts))
+	var left int
+	if err := s.db.QueryRowContext(t.Context(), `SELECT count(*) FROM links`).Scan(&left); err != nil || left != 1 {
+		t.Errorf("%d links, want the new one alone: %v", left, err)
+	}
+}

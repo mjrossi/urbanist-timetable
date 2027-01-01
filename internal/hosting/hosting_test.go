@@ -389,8 +389,8 @@ func TestAccount(t *testing.T) {
 	}
 	laptop.want(http.StatusOK, http.MethodGet, "/api/v1/account", "")
 	phone.want(http.StatusNoContent, http.MethodDelete, path(devices["Firefox on Linux"]), "")
-	if w := laptop.send(http.MethodGet, "/api/v1/account", ""); w.Code != http.StatusUnauthorized || laptop.cookie != nil {
-		t.Errorf("the laptop after its end: %d, cookie %v", w.Code, laptop.cookie)
+	if w := laptop.send(http.MethodGet, "/api/v1/account", ""); w.Code != http.StatusUnauthorized {
+		t.Errorf("the laptop after its end: %d", w.Code)
 	}
 
 	third := s.device("")
@@ -534,4 +534,46 @@ func TestTokensAreNotLogged(t *testing.T) {
 			t.Errorf("the log has %s: %s", secret, log)
 		}
 	}
+}
+
+// An answer that comes late must not undo a sign-in made meanwhile.
+func TestRefusalKeepsTheCookie(t *testing.T) {
+	s := newSite(t)
+	for _, token := range []string{"", "ended"} {
+		r := s.device(iPhone).request(http.MethodGet, "/api/v1/account", "")
+		if token != "" {
+			r.AddCookie(&http.Cookie{Name: cookieName, Value: token})
+		}
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, r)
+		if got := w.Header()["Set-Cookie"]; w.Code != http.StatusUnauthorized || len(got) != 0 {
+			t.Errorf("%q: %d, sets %v", token, w.Code, got)
+		}
+	}
+}
+
+func TestStoreFailureIsLoggedOnce(t *testing.T) {
+	s := newSite(t)
+	working := s.config.Store
+	broken, err := accounts.Open(t.Context(), filepath.Join(t.TempDir(), "accounts.db"), time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = broken.Close()
+	check := func(want, lines int) {
+		t.Helper()
+		for range 5 {
+			if w := s.device(iPhone).send(http.MethodGet, "/healthz", ""); w.Code != want {
+				t.Errorf("%d, want %d", w.Code, want)
+			}
+		}
+		if got := strings.Count(s.log.String(), "\n"); got != lines {
+			t.Errorf("%d lines, want %d: %s", got, lines, s.log)
+		}
+	}
+	check(http.StatusOK, 0)
+	s.config.Store = broken
+	check(http.StatusServiceUnavailable, 1)
+	s.config.Store = working
+	check(http.StatusOK, 2)
 }
