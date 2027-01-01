@@ -30,6 +30,8 @@ version may break configuration.
 
 ### Fixed
 
+- A trip that its agency's live feed gives to two vehicles shows once where both have
+  the same time, as some of New York's buses do before they set off.
 - A problem that lasts, such as an agency that is down or a clock that is off, is logged
   once for each board when it starts, changes and ends, not at every try.
 - An open page no longer repeats the same warning in the log at every refresh while an

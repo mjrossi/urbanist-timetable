@@ -16,11 +16,11 @@ const (
 
 // merge turns timetabled trips into departures, with the prediction of the
 // matching trip update where a feed has one. It returns the updates it
-// used, which departures then leaves out.
-func merge(st *static, plans []planned, feeds []feed, q transit.Query) ([]transit.Departure, map[*tripUpdate]bool) {
-	used := map[*tripUpdate]bool{}
+// used and the predictions it has shown, which departures then leaves out.
+func merge(st *static, plans []planned, feeds []feed, q transit.Query) ([]transit.Departure, map[*tripUpdate]bool, map[prediction]bool) {
+	used, shown := map[*tripUpdate]bool{}, map[prediction]bool{}
 	if len(plans) == 0 {
-		return nil, used
+		return nil, used, shown
 	}
 	byTrip := map[string][]*tripUpdate{}
 	byStart := map[tripStart]*tripUpdate{}
@@ -70,6 +70,7 @@ func merge(st *static, plans []planned, feeds []feed, q transit.Query) ([]transi
 				if ok {
 					at = at.In(q.Now.Location())
 					d.Predicted = &at
+					shown[predictionOf(tu, at)] = true
 				}
 			}
 		}
@@ -78,7 +79,21 @@ func merge(st *static, plans []planned, feeds []feed, q transit.Query) ([]transi
 			out = append(out, d)
 		}
 	}
-	return out, used
+	return out, used, shown
+}
+
+// prediction is when a trip's update has it at a stop. New York's buses can
+// have an update for each of two vehicles on one trip. Two times are two buses
+// on the road, but one time is a trip that has not started, with a vehicle too
+// many.
+type prediction struct {
+	trip, date, start string
+	relation          int
+	at                int64
+}
+
+func predictionOf(tu *tripUpdate, at time.Time) prediction {
+	return prediction{tu.tripID, tu.startDate, tu.startTime, tu.relation, at.Unix()}
 }
 
 // tripStart identifies a trip without its ID, as GTFS-RT allows: route,
@@ -222,8 +237,8 @@ func duplicatedLines(merged, live []transit.Departure) map[string]bool {
 const minUnmatched = 2
 
 // departures returns the realtime departures in f at q's stop, leaving out
-// the updates in used, which merge has already shown.
-func departures(st *static, f feed, q transit.Query, used map[*tripUpdate]bool) []transit.Departure {
+// the updates in used and the predictions in shown. It adds its own to those.
+func departures(st *static, f feed, q transit.Query, used map[*tripUpdate]bool, shown map[prediction]bool) []transit.Departure {
 	var out []transit.Departure
 	for ti := range f.trips {
 		tu := &f.trips[ti]
@@ -252,6 +267,13 @@ func departures(st *static, f feed, q transit.Query, used map[*tripUpdate]bool) 
 			t := time.Unix(ev.time, 0).In(q.Now.Location())
 			if !q.Contains(t) {
 				continue
+			}
+			if tu.tripID != "" {
+				p := predictionOf(tu, t)
+				if shown[p] {
+					continue
+				}
+				shown[p] = true
 			}
 			out = append(out, transit.Departure{
 				Line:      st.line(*tu),

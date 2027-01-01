@@ -954,6 +954,39 @@ func TestDetours(t *testing.T) {
 	}
 }
 
+// New York's buses can have an update for each of two vehicles on one trip.
+func TestTwoVehiclesOnOneTrip(t *testing.T) {
+	update := func(trip string, mm int) []byte {
+		return tripEntity(trip, "20260330", "R1", 0, stopUpdate(2, "S1", 0, timeOf(at(2026, 3, 30, 8, mm))), stopUpdate(3, "U", 0, timeOf(at(2026, 3, 30, 8, mm+10))))
+	}
+	for name, tt := range map[string]struct {
+		feed [][]byte
+		want []string
+	}{
+		"one time, so one departure":           {[][]byte{update("t1", 12), update("t1", 12)}, []string{"Mon 08:12"}},
+		"two times, so two buses":              {[][]byte{update("t1", 12), update("t1", 16)}, []string{"Mon 08:12", "Mon 08:16"}},
+		"three, two with one time":             {[][]byte{update("t1", 12), update("t1", 16), update("t1", 16)}, []string{"Mon 08:12", "Mon 08:16"}},
+		"a trip that the timetable lacks":      {[][]byte{update("x9", 12), update("x9", 12)}, []string{"Mon 08:10", "Mon 08:12"}},
+		"two trips at one time are not a copy": {[][]byte{update("t1", 12), update("x9", 12)}, []string{"Mon 08:12", "Mon 08:12"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newTown(t, town)
+			s.setFeed(tt.feed...)
+			deps, err := s.provider(t, true).Departures(t.Context(), transit.Query{StopID: "S1", Now: monday8, Window: 30 * time.Minute})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for _, r := range rows(deps) {
+				got = append(got, r.Time)
+			}
+			if diff := cmp.Diff(tt.want, got); diff != "" {
+				t.Errorf("mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
 // Runs of a frequency trip share its trip ID, so a detour's update is a copy
 // only of its own run's.
 func TestDetourOnOneRun(t *testing.T) {
