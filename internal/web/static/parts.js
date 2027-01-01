@@ -14,11 +14,14 @@ export function el(tag, cls, ...kids) {
   return e;
 }
 
-const numerals = ['i', 'ii', 'iii', 'iv', 'v', 'vi', 'vii', 'viii', 'ix'];
+const roman = (n) => [[10, 'x'], [9, 'ix'], [5, 'v'], [4, 'iv'], [1, 'i']].reduce((out, [value, letters]) => {
+  for (; n >= value; n -= value) out += letters;
+  return out;
+}, '');
 
 // numeral is decoration: the heading beside it says what follows.
 export function numeral(n) {
-  const e = el('span', 'num', `${numerals[n - 1] ?? n}.`);
+  const e = el('span', 'num', `${roman(n)}.`);
   e.setAttribute('aria-hidden', 'true');
   return e;
 }
