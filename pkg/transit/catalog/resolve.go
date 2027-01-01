@@ -24,9 +24,13 @@ func (e *MissingOptionsError) Error() string {
 	return fmt.Sprintf("system %q needs %s", e.System, strings.Join(e.Options, " and "))
 }
 
-// EnvName is the environment variable that conventionally holds option for
-// this system, such as METRO_LISBOA_CLIENT_ID.
+// EnvName is the environment variable that holds option for this system: the
+// one in EnvNames, or else one named after the system, such as
+// METRO_LISBOA_CLIENT_ID.
 func (s System) EnvName(option string) string {
+	if v := s.EnvNames[option]; v != "" {
+		return v
+	}
 	return strings.ToUpper(strings.ReplaceAll(s.ID+"_"+option, "-", "_"))
 }
 

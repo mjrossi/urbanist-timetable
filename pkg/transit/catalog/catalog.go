@@ -72,6 +72,9 @@ type System struct {
 	// OptionalOptions are settings the system works without, such as an
 	// API key that raises a rate limit.
 	OptionalOptions []string `toml:"optional_options"`
+	// EnvNames are the environment variables of options whose variable is not
+	// named after the system, such as a key that several systems share.
+	EnvNames map[string]string `toml:"env_names"`
 	// MobilityDB and TransitlandFeeds name the same system in those
 	// directories, so a search can show this entry instead.
 	MobilityDB       []string       `toml:"mobility_db"`
@@ -150,6 +153,11 @@ func parseSystem(file string, b []byte) (System, error) {
 		return System{}, fmt.Errorf("catalog %s: agency, provider and sample_stop are required", file)
 	case s.Status != StatusMaintained && s.Status != StatusCommunity:
 		return System{}, fmt.Errorf("catalog %s: status %q must be %q or %q", file, s.Status, StatusMaintained, StatusCommunity)
+	}
+	for k := range s.EnvNames {
+		if !slices.Contains(s.EnvOptions(), k) {
+			return System{}, fmt.Errorf("catalog %s: env_names has %s, which is not a required or optional option", file, k)
+		}
 	}
 	if s.Options == nil {
 		s.Options = map[string]any{}

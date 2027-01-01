@@ -174,7 +174,7 @@ func TestDepartureRules(t *testing.T) {
 		// Feeds that publish only the next stop give no hint of the end.
 		{tripID: "next", routeID: "R", stops: []stopTimeUpdate{{stopID: "S", arrival: at(10)}}},
 	}}
-	deps := departures(nil, f, transit.Query{StopID: "S", Now: now, Window: time.Hour}, nil)
+	deps := departures(nil, f, transit.Query{StopID: "S", Now: now, Window: time.Hour}, nil, map[prediction]bool{})
 	var got []string
 	for _, d := range deps {
 		got = append(got, string(d.Status))

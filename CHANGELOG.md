@@ -9,6 +9,9 @@ version may break configuration.
 
 ### Added
 
+- New York's buses, with live times: `mta-bus-manhattan`, `mta-bus-bronx`,
+  `mta-bus-brooklyn`, `mta-bus-queens`, `mta-bus-staten-island` and
+  `mta-bus-company`. All read one free key from `MTA_BUSTIME_KEY`.
 - The web app shows in the search which systems need a key that is not set, gives the
   steps to add it on a stop's page and after saving, and lists in Settings the keys
   that your boards use, as set or not set.
@@ -27,6 +30,8 @@ version may break configuration.
 
 ### Fixed
 
+- A trip that its agency's live feed gives to two vehicles shows once where both have
+  the same time, as some of New York's buses do before they set off.
 - A problem that lasts, such as an agency that is down or a clock that is off, is logged
   once for each board when it starts, changes and ends, not at every try.
 - An open page no longer repeats the same warning in the log at every refresh while an

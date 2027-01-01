@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -40,8 +41,9 @@ func TestAgenciesSearch(t *testing.T) {
 		t.Fatal(err)
 	}
 	lines := strings.Split(strings.TrimSpace(out), "\n")
-	if len(lines) < 3 || !strings.HasPrefix(lines[0], "AGENCY") || !strings.HasPrefix(lines[1], "MTA ") || !strings.Contains(lines[1], "mta-subway") || !strings.Contains(lines[1], "verified") || !strings.Contains(lines[2], "mdb-507") {
-		t.Errorf("output:\n%s\nwant the catalog's mta-subway first, then LIRR", out)
+	subway := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, "mta-subway") })
+	if subway < 1 || subway+1 >= len(lines) || !strings.HasPrefix(lines[0], "AGENCY") || !strings.HasPrefix(lines[subway], "MTA ") || !strings.Contains(lines[subway], "verified") || !strings.Contains(lines[subway+1], "mdb-507") {
+		t.Errorf("output:\n%s\nwant the catalog's MTA systems first, then LIRR", out)
 	}
 	if strings.Contains(out, "mdb-516") {
 		t.Errorf("the catalog's feed listed again:\n%s", out)

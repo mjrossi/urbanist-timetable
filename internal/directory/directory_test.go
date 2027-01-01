@@ -106,13 +106,15 @@ func TestSearch(t *testing.T) {
 	}{
 		// The catalog's entry stands in for the same feed in the list;
 		// realtime systems rank above the schedule-only variant.
-		"agency with several systems": {words: "mta", want: []string{"mta-subway", "mdb-507", "mdb-511", "mdb-512"}},
+		"agency with several systems": {words: "mta", want: []string{"mta-bus-bronx", "mta-bus-brooklyn", "mta-bus-company", "mta-bus-manhattan", "mta-bus-queens", "mta-bus-staten-island", "mta-subway", "mdb-507", "mdb-511"}},
 		// Metro-North is listed under its own name, not MTA's.
 		"system name":       {words: "metro-north", want: []string{"mdb-524"}},
 		"acronym":           {words: "hsl", want: []string{"hsl"}},
 		"accent-folded":     {words: "lisboa", without: []string{"mdb-2027", "tld-716"}},
 		"place":             {words: "san mateo", want: []string{"mdb-54"}},
 		"a city's initials": {words: "nyc subway", want: []string{"mta-subway", "mdb-511"}},
+		"a city's buses":    {words: "nyc bus", want: []string{"mta-bus-bronx", "mta-bus-brooklyn", "mta-bus-company", "mta-bus-manhattan", "mta-bus-queens", "mta-bus-staten-island"}},
+		"in several files":  {words: "queens buses", want: []string{"mta-bus-company", "mta-bus-queens"}},
 		"national feeds":    {words: "ovapi", want: []string{"mdb-1077"}},
 	}
 	d := newServer(t).directory(t.TempDir(), "")

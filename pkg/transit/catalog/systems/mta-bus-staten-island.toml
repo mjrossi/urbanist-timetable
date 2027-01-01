@@ -1,0 +1,28 @@
+agency = "MTA"
+name = "Staten Island Buses"
+city = "New York"
+aliases = ["NYC"]
+country = "US"
+modes = ["bus"]
+provider = "gtfsrt"
+status = "community"
+verified = "2027-01-01"
+sample_stop = "200176"
+info_url = "https://bustime.mta.info/wiki/Developers/Index"
+data_license = "MTA data feed terms"
+credit = "Data from the MTA, New York."
+credit_url = "https://www.mta.info/developers/terms-and-conditions"
+required_options = ["api_key"]
+notes = """
+Routes starting with S, and the SIM express routes.
+Needs a free MTA Bus Time key, the same one for all MTA buses."""
+mobility_db = ["mdb-514"]
+transitland_feeds = ["f-dr5r-mtanyctbusstatenisland"]
+
+[env_names]
+api_key = "MTA_BUSTIME_KEY"
+
+[options]
+static_url = "https://rrgtfsfeeds.s3.amazonaws.com/gtfs_si.zip"
+realtime_urls = ["https://gtfsrt.prod.obanyc.com/tripUpdates"]
+api_key_param = "key"

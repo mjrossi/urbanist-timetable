@@ -217,10 +217,10 @@ func (p *Provider) Departures(ctx context.Context, q transit.Query) ([]transit.D
 		return nil, err
 	}
 
-	out, used := merge(st, plans, feeds, q)
+	out, used, shown := merge(st, plans, feeds, q)
 	var live []transit.Departure
 	for _, f := range feeds {
-		live = append(live, departures(st, f, q, used)...)
+		live = append(live, departures(st, f, q, used, shown)...)
 	}
 	if dup := duplicatedLines(out, live); len(dup) > 0 {
 		out = slices.DeleteFunc(out, func(d transit.Departure) bool { return dup[d.Line.ID] && !d.Realtime() })

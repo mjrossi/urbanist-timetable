@@ -301,6 +301,12 @@ IDs and any settings their feeds need:
 | `carris-metropolitana` | Carris Metropolitana | Lisbon | bus |
 | `tfl` | Transport for London | London | metro, rail, tram, bus, ferry (optional API key) |
 | `mta-subway` | MTA | New York | metro |
+| `mta-bus-manhattan` | MTA | New York | bus (needs a free API key, the same for all MTA buses) |
+| `mta-bus-bronx` | MTA | New York | bus (needs a free API key, the same for all MTA buses) |
+| `mta-bus-brooklyn` | MTA | New York | bus (needs a free API key, the same for all MTA buses) |
+| `mta-bus-queens` | MTA | New York | bus (needs a free API key, the same for all MTA buses) |
+| `mta-bus-staten-island` | MTA | New York | bus (needs a free API key, the same for all MTA buses) |
+| `mta-bus-company` | MTA | New York | bus (needs a free API key, the same for all MTA buses) |
 | `bart` | BART | San Francisco Bay Area | metro |
 | `mbta` | MBTA | Boston | metro, tram, bus, rail, ferry |
 | `cta` | CTA | Chicago | metro, bus (needs a free API key) |

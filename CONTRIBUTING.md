@@ -32,7 +32,8 @@ in the Mobility Database (`mobility_db`) and Transitland
 instead. Settings users must add, such as API keys, go in
 `required_options`; ones it works without, such as a key that raises a
 rate limit, in `optional_options`. Both are read from the environment as
-`<ID>_<OPTION>`.
+`<ID>_<OPTION>`, unless `[env_names]` gives another name, as for a key that
+several systems share.
 
 ## Adding a provider
 
