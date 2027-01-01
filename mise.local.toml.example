@@ -22,6 +22,10 @@
 # (https://www.transitchicago.com/developers/gtfs/), for the `cta` system.
 # CTA_API_KEY = ""
 
+# Metra GTFS-Realtime key from https://metra.com/developers, for the `metra`
+# system.
+# METRA_API_KEY = ""
+
 # Transitland API key from https://www.transit.land/, as named in
 # config.example.toml.
 # TRANSITLAND_API_KEY = ""
