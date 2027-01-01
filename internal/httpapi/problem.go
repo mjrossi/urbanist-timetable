@@ -48,8 +48,15 @@ func writeBody(w http.ResponseWriter, status int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
+// words tells problems to those who run the program, or to guests, who cannot
+// see its log, file or environment.
+type words struct{ guest bool }
+
 // notSet says that vars are not in the environment.
-func notSet(vars []string) string {
+func (w words) notSet(vars []string) string {
+	if w.guest {
+		return "Live times for this agency are not available here yet."
+	}
 	verb := " is"
 	if len(vars) > 1 {
 		verb = " are"
@@ -58,22 +65,35 @@ func notSet(vars []string) string {
 }
 
 // seeLog ends a sentence about an error whose text could hold a secret.
-const seeLog = " The log says why."
+func (w words) seeLog() string {
+	if w.guest {
+		return " Try again later."
+	}
+	return " The log says why."
+}
+
+// Unreadable is for a guest whose boards have a mistake.
+const Unreadable = "Your boards cannot be read. Tell the person who invited you."
 
 // mistake is all that is told of a mistake in the configuration file.
-const mistake = "The configuration file has a mistake." + seeLog
+func (w words) mistake() string {
+	if w.guest {
+		return Unreadable
+	}
+	return "The configuration file has a mistake." + w.seeLog()
+}
 
 // notOffered is all that is told of a system that the rules do not allow.
 const notOffered = "This system is not offered here."
 
 // explain says what is wrong in words that are safe to show, or otherwise
 // that the log has them.
-func explain(err error, otherwise string) string {
+func (w words) explain(err error, otherwise string) string {
 	var timeout net.Error
 	var dial *net.OpError
 	var refused *app.NotOfferedError
 	if vars := app.MissingVars(err); len(vars) > 0 {
-		return notSet(vars)
+		return w.notSet(vars)
 	}
 	if s := sentences(err); len(s) > 0 {
 		return strings.Join(s, " ")
@@ -88,7 +108,7 @@ func explain(err error, otherwise string) string {
 	case errors.As(err, &dial) && dial.Op == "dial":
 		return "The agency's server could not be reached."
 	}
-	return otherwise + seeLog
+	return otherwise + w.seeLog()
 }
 
 // sentences tells the upstream problems in errs without the servers' own
@@ -107,7 +127,7 @@ func sentences(errs ...error) []string {
 }
 
 // systemProblem is why the system called id cannot be used.
-func systemProblem(id string, err error) *problem {
+func (w words) systemProblem(id string, err error) *problem {
 	var p *problem
 	var unknown *app.UnknownSystemError
 	var refused *app.NotOfferedError
@@ -123,7 +143,7 @@ func systemProblem(id string, err error) *problem {
 	case errors.Is(err, catalog.ErrUnknownSystem), errors.Is(err, directory.ErrUnknownID):
 		return newProblem(http.StatusNotFound, "There is no system with this ID.")
 	case len(app.MissingVars(err)) > 0:
-		return newProblem(http.StatusUnprocessableEntity, explain(err, ""))
+		return newProblem(http.StatusUnprocessableEntity, w.explain(err, ""))
 	}
-	return newProblem(http.StatusBadGateway, explain(err, "The system "+id+" could not be loaded."))
+	return newProblem(http.StatusBadGateway, w.explain(err, "The system "+id+" could not be loaded."))
 }

@@ -44,7 +44,10 @@ func (a *api) status(*http.Request) (any, error) {
 		Keys:          a.App.Keys(a.File),
 	}
 	if a.mistaken() {
-		body.Configuration.Error = mistake
+		body.Configuration.Error = a.words().mistake()
+	}
+	if a.Guest {
+		body.Configuration.Unset, body.Keys = nil, nil
 	}
 	var c app.ClockState
 	if a.Clock != nil {
@@ -61,11 +64,12 @@ func (a *api) status(*http.Request) (any, error) {
 }
 
 func clockFor(c app.ClockState) clockBody {
+	var w words // a guest has no clock
 	body := clockBody{Unset: c.Unset, Sent: c.Sent}
 	if len(c.Unset) > 0 {
-		body.Error = notSet(c.Unset)
+		body.Error = w.notSet(c.Unset)
 	} else if c.Failed {
-		body.Error = "The clock cannot use the configuration." + seeLog
+		body.Error = "The clock cannot use the configuration." + w.seeLog()
 	}
 	switch {
 	case c.Running && body.Error != "":
@@ -73,7 +77,7 @@ func clockFor(c app.ClockState) clockBody {
 		body.State = "kept"
 	case c.Running && c.Failing:
 		body.State = "failing"
-		body.Error = "The clock does not take what it is sent. Check its address, and that it is on." + seeLog
+		body.Error = "The clock does not take what it is sent. Check its address, and that it is on." + w.seeLog()
 	case c.Running:
 		body.State = "running"
 	case body.Error != "":

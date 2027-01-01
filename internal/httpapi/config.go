@@ -84,6 +84,9 @@ func (s *Server) showConfig(w http.ResponseWriter, r *http.Request) {
 	body.Writable = body.ReadOnly == ""
 
 	for _, setting := range config.Settings() {
+		if s.config.App.Rules.NoClock && strings.HasPrefix(setting.Key, "clock.") {
+			continue
+		}
 		locked := app.Locked(f.File, setting)
 		if setting.Scope == config.ScopeFile {
 			if setting.Key == "clock.username" || setting.Key == "clock.password" {
@@ -196,7 +199,7 @@ func fileProblem(err error) *problem {
 	case errors.Is(err, app.ErrDanglingLink):
 		return newProblem(http.StatusConflict, "The configuration file is a link to a file that does not exist.")
 	case errors.As(err, &path):
-		return newProblem(http.StatusConflict, "The configuration file cannot be read."+seeLog)
+		return newProblem(http.StatusConflict, "The configuration file cannot be read."+words{}.seeLog())
 	}
 	return newProblem(http.StatusConflict, "The configuration file has a mistake, so it cannot be changed here. The log says where. Fix it in the file first.")
 }

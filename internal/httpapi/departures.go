@@ -91,8 +91,9 @@ type departureBody struct {
 }
 
 type scheduleOnlyBody struct {
-	System string   `json:"system"`
-	Vars   []string `json:"vars"`
+	System string `json:"system"`
+	// Vars is left out for guests.
+	Vars []string `json:"vars,omitempty"`
 }
 
 // fetched is a board to keep for a while. Its clock is added when it is shown.
@@ -113,7 +114,7 @@ func (a *api) savedDepartures(r *http.Request) (any, error) {
 	if a.mistaken() {
 		body := a.body(nil, nil)
 		body.Configured = true
-		body.Error = mistake
+		body.Error = a.words().mistake()
 		return body, nil
 	}
 	saved := a.Saved.Boards
@@ -264,10 +265,13 @@ func (a *api) fetch(ctx context.Context, b fetch.Board, perRow int, notes []app.
 	a.logProblems(ctx, b, r)
 	body := emptyBoard(b)
 	for _, n := range notes {
+		if a.Guest {
+			n.Vars = nil
+		}
 		body.ScheduleOnly = append(body.ScheduleOnly, scheduleOnlyBody(n))
 	}
 	if r.Err != nil {
-		body.Error = explain(r.Err, "These departures could not be loaded.")
+		body.Error = a.words().explain(r.Err, "These departures could not be loaded.")
 		return fetched{body: body}
 	}
 	body.Title = display.Clean(strings.TrimPrefix(r.Board.Title, b.Name+": "))
@@ -286,7 +290,7 @@ func (a *api) fetch(ctx context.Context, b fetch.Board, perRow int, notes []app.
 	if r.Hidden != nil {
 		body.Hidden = r.Hidden.Count
 	}
-	body.Problems = problemsOf(r.Board)
+	body.Problems = a.words().problemsOf(r.Board)
 	if body.AsOf != nil {
 		*body.AsOf = body.AsOf.In(loc)
 	}
@@ -331,7 +335,7 @@ func (a *api) logProblems(ctx context.Context, b fetch.Board, r fetch.Result) {
 }
 
 // problemsOf says what b lacks, and why where that is safe to show.
-func problemsOf(b display.Board) []string {
+func (w words) problemsOf(b display.Board) []string {
 	var out []string
 	if len(b.Fallbacks) > 0 {
 		out = append(out, "A stop's own source did not answer, so these are from its fallback.")
@@ -340,7 +344,7 @@ func problemsOf(b display.Board) []string {
 	if b.Partial {
 		s := "Some departures may be missing."
 		if len(why) == 0 {
-			s += seeLog
+			s += w.seeLog()
 		}
 		out = append(out, s)
 	}

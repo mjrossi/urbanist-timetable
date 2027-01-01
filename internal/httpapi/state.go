@@ -55,8 +55,10 @@ func (s *Server) Set(st State) {
 	}
 	if prev != nil && len(prev.Saved.Boards) > 0 && (st.mistaken() || errors.Is(st.OpenErr, fs.ErrNotExist)) {
 		kept := *prev
-		kept.newer = "The configuration file has a mistake, so these are the boards from before it." + seeLog
-		if !st.mistaken() {
+		kept.newer = "The configuration file has a mistake, so these are the boards from before it." + s.config.words().seeLog()
+		if s.config.Guest {
+			kept.newer = Unreadable
+		} else if !st.mistaken() {
 			kept.newer = "The configuration file is gone, so these are the boards it had."
 		}
 		s.now.Store(&kept)

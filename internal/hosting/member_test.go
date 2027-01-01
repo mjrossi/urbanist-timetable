@@ -1,6 +1,7 @@
 package hosting
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -17,6 +18,7 @@ import (
 	"github.com/mjrossi/urbanist-timetable/internal/app"
 	"github.com/mjrossi/urbanist-timetable/internal/configedit"
 	"github.com/mjrossi/urbanist-timetable/internal/logs"
+	"github.com/mjrossi/urbanist-timetable/internal/source"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit"
 )
 
@@ -257,9 +259,8 @@ func TestNoEnvironment(t *testing.T) {
 	s := newSite(t)
 	d := s.member("Sam")
 	d.add("home", "cta", "HALL")
-	keys := d.want(http.StatusOK, http.MethodGet, "/api/v1/status", "")["keys"].([]any)
-	if len(keys) != 1 || !strings.Contains(fmt.Sprint(keys[0]), "set:false") {
-		t.Errorf("keys %v, want one that is not set", keys)
+	if w := d.send(http.MethodGet, "/api/v1/departures", ""); !strings.Contains(w.Body.String(), `"schedule_only":[{"system":"cta"}]`) {
+		t.Errorf("the key in the environment was used: %s", w.Body)
 	}
 	folder, err := filepath.Abs(".")
 	if err != nil {
@@ -383,5 +384,93 @@ func TestLateForAMember(t *testing.T) {
 	s.members.drop(id)
 	if st := m.state(s.app, f.File); !errors.Is(st.OpenErr, app.ErrNoBoards) {
 		t.Errorf("a save opened the systems of an account that is gone: %v", st.OpenErr)
+	}
+}
+
+// texts collects what v, an answer, has to read: no names of fields.
+func texts(v any) []string {
+	var out []string
+	switch v := v.(type) {
+	case string:
+		out = append(out, v)
+	case []any:
+		for _, e := range v {
+			out = append(out, texts(e)...)
+		}
+	case map[string]any:
+		for _, e := range v {
+			out = append(out, texts(e)...)
+		}
+	}
+	return out
+}
+
+func TestGuestWords(t *testing.T) {
+	internet.reset(t, nil)
+	s := newSite(t)
+	d := s.member("Sam")
+	d.add("home", "cta", "HALL")
+	d.add("work", "bart", "HALL")
+	stale := d.version()
+	var said []string
+	ask := func(method, path, body string, headers ...string) {
+		t.Helper()
+		var v any
+		if err := json.Unmarshal(d.send(method, "/api/v1"+path, body, headers...).Body.Bytes(), &v); err != nil {
+			t.Fatal(err)
+		}
+		if m, ok := v.(map[string]any); ok {
+			// Help for the settings is the terminal's, and the pages have their own.
+			delete(m, "settings")
+		}
+		said = append(said, texts(v)...)
+	}
+	all := append(slices.Clone(reads), "/api/v1/systems/cta", "/api/v1/systems/cta/departures?stop=HALL", "/api/v1/systems/cta/stops?q=hall")
+	look := func() {
+		for _, path := range all {
+			if path != "/api/v1/account/export" {
+				ask(http.MethodGet, strings.TrimPrefix(path, "/api/v1"), "")
+			}
+		}
+	}
+	look()
+	ask(http.MethodPatch, "/boards/home", `{"values": {"per_row": 2}}`, "If-Match", stale)
+	ask(http.MethodPatch, "/boards/home", `{"values": {"per_row": 3}}`, "If-Match", stale)
+	ask(http.MethodPost, "/boards", `{"system": "cta", "stop": "MILL", "name": "x"}`, "If-Match", d.version())
+	s.Close()
+	internet.reset(t, func(*http.Request) error { return errors.New("the cause") })
+	s.app.Pool = &source.Pool{}
+	look()
+	text := strings.Join(said, "\n")
+	for _, no := range []string{"The log", "file", "onfiguration", "TIMETABLE_", "_KEY", "where Urbanist Timetable runs"} {
+		if strings.Contains(text, no) {
+			t.Errorf("a guest reads %q in:\n%s", no, text)
+		}
+	}
+	for _, want := range []string{"Try again later.", "Your boards changed on another device"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("nobody says %q:\n%s", want, text)
+		}
+	}
+	for _, v := range d.want(http.StatusOK, http.MethodGet, "/api/v1/config", "")["settings"].([]any) {
+		if key := v.(map[string]any)["key"].(string); strings.HasPrefix(key, "clock.") {
+			t.Errorf("%s is offered where there is no clock", key)
+		}
+	}
+}
+
+func TestBoardsThatCannotBeRead(t *testing.T) {
+	s := newSite(t)
+	d := s.member("Sam")
+	if err := s.store.SaveDocument(t.Context(), s.account("Sam").ID, "", "[[boards"); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/api/v1/departures", "/api/v1/config"} {
+		if got := d.want(http.StatusConflict, http.MethodGet, path, "")["detail"]; got != "Your boards cannot be read. Tell the person who invited you." {
+			t.Errorf("%s: %v", path, got)
+		}
+	}
+	if got := strings.Count(s.log.String(), "\n"); got != 1 {
+		t.Errorf("%d lines, want 1: %s", got, s.log)
 	}
 }
