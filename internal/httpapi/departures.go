@@ -47,6 +47,8 @@ type boardBody struct {
 	Error         string             `json:"error,omitempty"`
 	// Loading is set when the board needs longer than a reader should wait.
 	Loading bool `json:"loading,omitempty"`
+	// Refreshing is set when it does, but has the times from before.
+	Refreshing bool `json:"refreshing,omitempty"`
 }
 
 // sourceBody is a system that a board reads, and how.
@@ -91,6 +93,12 @@ type scheduleOnlyBody struct {
 type fetched struct {
 	body boardBody
 	loc  *time.Location
+}
+
+func newBoards(limit int) *memo[fetched] {
+	m := newMemo[fetched](departuresTTL, limit)
+	m.keep = departuresKeep
+	return m
 }
 
 func (a *api) savedDepartures(r *http.Request) (any, error) {
@@ -211,13 +219,17 @@ func (a *api) notesFor(b config.Board) []app.ScheduleOnly {
 	return out
 }
 
-// wait fetches b, or says that it is still loading after boardWait. The fetch
-// goes on for the next request.
+// wait fetches b. After boardWait it gives the times from before, or says that b
+// is still loading. The fetch goes on for the next request.
 func (a *api) wait(ctx context.Context, m *memo[fetched], key string, b fetch.Board, perRow int, notes []app.ScheduleOnly) (fetched, error) {
 	limited, cancel := context.WithTimeout(ctx, boardWait)
 	defer cancel()
 	f, err := m.get(limited, key, func(ctx context.Context) (fetched, error) { return a.fetch(ctx, b, perRow, notes), nil })
 	if err != nil && ctx.Err() == nil {
+		if old, ok := m.last(key); ok && old.body.Error == "" {
+			old.body.Refreshing = true
+			return old, nil
+		}
 		body := emptyBoard(b)
 		body.Loading = true
 		return fetched{body: body}, nil

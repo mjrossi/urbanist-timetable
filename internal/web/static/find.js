@@ -206,7 +206,12 @@ async function keepForm(title) {
   const layout = config.clock ? make('board', 'clock.layout') : null;
   const fields = [called, lines, headsigns, shown, layout].filter(Boolean);
   const its = { fields: [lines, headsigns], rows: [] };
-  const update = guide(fields, [its]);
+  const guided = guide(fields, [its]);
+  const onClock = () => shown?.get() ?? true;
+  const update = () => {
+    if (layout) layout.node.hidden = !onClock();
+    guided();
+  };
   const save = Object.assign(el('button', 'primary', 'Save board'), { type: 'submit' });
   const problem = el('div');
   problem.setAttribute('role', 'alert');
@@ -220,7 +225,7 @@ async function keepForm(title) {
     save.disabled = true;
     save.textContent = 'Saving\u2026';
     problem.replaceChildren();
-    const body = { system, stop, name: called.get() ?? '', lines: lines.get() ?? [], headsigns: headsigns.get() ?? [], layout: layout?.get() ?? '', on_clock: shown?.get() ?? true };
+    const body = { system, stop, name: called.get() ?? '', lines: lines.get() ?? [], headsigns: headsigns.get() ?? [], layout: (onClock() && layout?.get()) || '', on_clock: onClock() };
     try {
       // Adding a board leaves the rest as it is, so any version will do.
       const { version } = await load('/config', AbortSignal.timeout(20_000));

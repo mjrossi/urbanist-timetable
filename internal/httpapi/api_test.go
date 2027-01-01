@@ -351,7 +351,7 @@ func TestSlowBoardDoesNotHoldBackTheOthers(t *testing.T) {
 		h, _ := handler(t, src, map[string]transit.Provider{"town": town{}, "down": slow{}}, nil)
 		start := time.Now()
 		_, _, body := get(t, h, "/api/v1/departures")
-		if waited := time.Since(start); waited > 10*time.Second {
+		if waited := time.Since(start); waited > 3*time.Second {
 			t.Errorf("waited %v", waited)
 		}
 		if !strings.Contains(body, "Harbor") || !strings.Contains(body, `"name":"work","title":"W","stops":["down:W"],"window_minutes":60,"rows":[],"loading":true`) {
@@ -361,6 +361,46 @@ func TestSlowBoardDoesNotHoldBackTheOthers(t *testing.T) {
 		if _, _, body := get(t, h, "/api/v1/departures"); strings.Contains(body, "loading") {
 			t.Errorf("later: %s", body)
 		}
+	})
+}
+
+// hanging answers at once the first time, and later after 9 seconds, as a stop
+// does when its own source hangs and its fallback answers.
+type hanging struct{ calls *atomic.Int32 }
+
+func (p hanging) Departures(ctx context.Context, q transit.Query) ([]transit.Departure, error) {
+	if p.calls.Add(1) > 1 {
+		time.Sleep(9 * time.Second)
+	}
+	return town{}.Departures(ctx, q)
+}
+
+func TestSlowBoardKeepsItsLastTimes(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h, _ := handler(t, src, map[string]transit.Provider{"town": town{}, "down": hanging{new(atomic.Int32)}}, nil)
+		ask := func() (work string, waited time.Duration) {
+			t.Helper()
+			start := time.Now()
+			_, _, body := get(t, h, "/api/v1/departures")
+			_, work, _ = strings.Cut(body, `"name":"work"`)
+			return work, time.Since(start)
+		}
+		if work, _ := ask(); !strings.Contains(work, "Harbor") || strings.Contains(work, "refreshing") {
+			t.Errorf("at first: %s", work)
+		}
+		time.Sleep(time.Minute)
+		if work, waited := ask(); !strings.Contains(work, "Harbor") || !strings.Contains(work, `"refreshing":true`) || waited > 3*time.Second {
+			t.Errorf("while it hangs, after %v: %s", waited, work)
+		}
+		time.Sleep(8 * time.Second)
+		if work, _ := ask(); !strings.Contains(work, "Harbor") || strings.Contains(work, "refreshing") {
+			t.Errorf("once it answered: %s", work)
+		}
+		time.Sleep(11 * time.Minute)
+		if work, _ := ask(); strings.Contains(work, "Harbor") || !strings.Contains(work, `"loading":true`) {
+			t.Errorf("with times too old to show: %s", work)
+		}
+		time.Sleep(time.Minute)
 	})
 }
 

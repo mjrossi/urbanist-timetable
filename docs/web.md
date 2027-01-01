@@ -212,6 +212,10 @@ page cannot reach `serve`. On any screen, a notice then says how old the times a
 When only an agency does not answer, its board keeps its last times for up
 to 10 minutes and says how old they are.
 
+An agency that is slow to answer does not hold back the other boards: they show after
+2 seconds at most. The slow board shows its last times until the new ones come, or
+"Loading" when it has none from the last 10 minutes.
+
 "Sources", at the foot of the page, says how the times are obtained: from a timetable
 file, live feeds, the agency's own service, or Transitland, which limits requests.
 With several sources, a small letter beside a board's name points to its own. Settings

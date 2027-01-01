@@ -50,8 +50,9 @@ function whereOf(b, title) {
   return `${title ?? b.stops.map((s) => s.stop).join(' and ')}, ${systems.join(' and ')}`;
 }
 
-// titles puts the stops' names where there are only IDs, once they are known.
-async function titles(boards) {
+// titles puts the stops' names where there are only IDs, once they are known. A
+// slow board is asked for again.
+async function titles(boards, tries = 10) {
   try {
     const query = name ? `?${new URLSearchParams({ board: name })}` : '';
     const r = await load(`/departures${query}`, AbortSignal.timeout(20_000));
@@ -59,6 +60,7 @@ async function titles(boards) {
       const title = r.boards.find((o) => o.name === b.name)?.title;
       for (const e of document.querySelectorAll('[data-board]')) if (title && e.dataset.board === b.name) e.textContent = whereOf(b, title);
     }
+    if (r.boards.some((b) => b.loading) && tries > 1) setTimeout(titles, 3000, boards, tries - 1);
   } catch {
     // The IDs stay.
   }

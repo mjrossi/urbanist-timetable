@@ -62,8 +62,10 @@ section. Searches take 2 to 100 characters.
   board has loaded.
 - A board that could not be loaded has an `error` and no rows; the others still
   answer. `problems` are what may be missing from one that was.
-- A board still `loading` after 8 seconds, as when a schedule is downloaded for
-  the first time, is empty. Ask again in a few seconds.
+- A board that takes longer than 2 seconds does not hold back the others. With
+  `refreshing` it has the times from before, at most 10 minutes old. With `loading`
+  it has none, as when a schedule is downloaded for the first time. Ask again in a few
+  seconds.
 - `next` is the first departure past the window, when there is none in it.
   `hidden` counts what the board's filters left out, when that was everything.
 - `sources` are the systems that the board reads, and `via` is how: `schedule`, a GTFS

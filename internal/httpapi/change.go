@@ -276,7 +276,7 @@ func given(values app.Values, key string, list []string) []string {
 func (a *api) checkStop(ctx context.Context, sys directory.System, block directory.Block, id string, lines []string) (transit.Stop, []string, error) {
 	stop := transit.Stop{ID: id}
 	unchecked := []string{"The stop could not be checked."}
-	limited, cancel := context.WithTimeout(ctx, boardWait)
+	limited, cancel := context.WithTimeout(ctx, checkWait)
 	defer cancel()
 	open, err := a.system(limited, sys.ID)
 	if err != nil {
