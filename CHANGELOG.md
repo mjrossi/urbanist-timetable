@@ -40,6 +40,8 @@ version may break configuration.
 
 ### Fixed
 
+- In the web app, "Keep this stop" also appears when the stop's departures or your
+  configuration could not be read at first.
 - A trip that its agency's live feed gives to two vehicles shows once where both have
   the same time, as some of New York's buses do before they set off.
 - A problem that lasts, such as an agency that is down or a clock that is off, is logged

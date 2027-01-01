@@ -110,6 +110,28 @@ func TestHostedMark(t *testing.T) {
 	}
 }
 
+// Members did not install the site, and a public report could say where they
+// live.
+func TestHostedFoot(t *testing.T) {
+	foot := regexp.MustCompile(`(?s)<footer class="foot">.*?</footer>`)
+	const project = "https://github.com/mjrossi/urbanist-timetable"
+	for name, site := range sites {
+		for _, path := range site.pages {
+			got := foot.FindString(from(t, site.handler, path).Body.String())
+			for text, want := range map[string]bool{
+				`href="` + project + `"`:                       true,
+				`href="` + project + `/blob/main/docs/web.md"`: name == "serve",
+				`href="` + project + `/issues"`:                name == "serve",
+				"Tell the person who invited you.":             name == "hosted",
+			} {
+				if strings.Contains(got, text) != want {
+					t.Errorf("%s %s: %q in the foot is %t, want %t", name, path, text, !want, want)
+				}
+			}
+		}
+	}
+}
+
 // The pages have no template, so each holds a copy of the frame.
 func TestPagesShareTheirFrame(t *testing.T) {
 	const current = ` aria-current="page"`

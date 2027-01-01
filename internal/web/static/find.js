@@ -193,13 +193,14 @@ const loaded = {
   transitland: 'Its stops come from Transitland. Each search counts against your monthly requests.',
 };
 
-// keepForm saves the stop as a board.
+// keepForm saves the stop as a board. With again, node says why that cannot be
+// done now, and a later try may work.
 async function keepForm(title, key) {
   let config;
   try {
     config = await load('/config', AbortSignal.timeout(20_000));
   } catch (e) {
-    return { node: notice('This stop cannot be saved now.', e instanceof Refusal ? e.message : 'Can\u2019t reach Urbanist Timetable.') };
+    return { node: notice('This stop cannot be saved now.', e instanceof Refusal ? e.message : 'Can\u2019t reach Urbanist Timetable.'), again: true };
   }
   if (!config.writable) return { node: notice('This stop cannot be saved here.', config.read_only) };
   const setting = (scope, key) => config.settings.find((s) => s.scope === scope && s.key === key);
@@ -263,21 +264,30 @@ async function departures() {
   const another = el('p', '', link(address({ system }), 'Choose another stop'));
   const about = block('Is this the one?', another);
   let form;
+  let tried;
+  let making = false;
+  // keep makes the form once, from the first answer b that allows it.
+  const keep = async (b) => {
+    if (form || making || b === tried || b.loading) return;
+    tried = b;
+    making = true;
+    const s = await described;
+    // An unknown stop is not worth keeping; one that lacks a key is.
+    if (!b.error || s.unset?.length) {
+      const made = await keepForm(b.title, keyOf(s));
+      show($('keep'), [made.node]);
+      if (!made.again) form = made;
+      if (form?.offer) another.before(el('p', '', 'These are its departures now. If they look right, ', link('#keep', 'keep this stop'), '.'));
+      form?.offer?.(b.rows);
+    }
+    making = false;
+  };
   follow(path(system, `/departures?${new URLSearchParams({ stop })}`), {
     // Opening a directory's system can take a while the first time.
     patience: 60_000,
     after: ({ boards: [b] }) => {
-      if (!form && b && !b.loading) {
-        form = {};
-        described.then(async (s) => {
-          // An unknown stop is not worth keeping; one that lacks a key is.
-          if (b.error && !s.unset?.length) return;
-          form = await keepForm(b.title, keyOf(s));
-          form.offer?.(b.rows);
-          $('keep').replaceChildren(form.node);
-          if (form.offer) another.before(el('p', '', 'These are its departures now. If they look right, ', link('#keep', 'keep this stop'), '.'));
-        });
-      }
+      if (!b) return;
+      keep(b);
       form?.offer?.(b.rows);
     },
     empty: () => [],

@@ -62,16 +62,18 @@ export function show(root, kids) {
 }
 
 export class Refusal extends Error {
-  constructor({ detail, field }, status) {
+  constructor({ detail, field }, status, wait) {
     super(detail);
     this.status = status;
     this.field = field;
+    // The milliseconds to wait before asking again, if the server said.
+    this.wait = wait;
   }
 }
 
-// load reads the API. A Refusal has the server's own explanation; any other
-// error is a server that did not answer.
-export const load = (path, signal) => ask(path, { signal });
+// load reads the API, as JSON or as the text of another type. A Refusal has the
+// server's own explanation; any other error is a server that did not answer.
+export const load = (path, signal, as) => ask(path, { signal, as });
 
 // send changes the version of the configuration that was read.
 export const send = (method, path, version, body) =>
@@ -109,7 +111,7 @@ if (hosted) {
   });
 }
 
-async function ask(path, { headers, ...options }) {
+async function ask(path, { headers, as = 'json', ...options }) {
   const r = await fetch(`/api/v1${path}`, { ...options, headers: { Accept: 'application/json', ...headers } });
   const type = r.headers.get('Content-Type') ?? '';
   if (hosted && r.status === 401) {
@@ -117,9 +119,9 @@ async function ask(path, { headers, ...options }) {
     throw new Refusal({ detail: signedOut }, 401);
   }
   if (r.status === 204) return null;
-  if (!r.ok) throw new Refusal(type.includes('json') ? await r.json() : { detail: `The server answered ${r.status}.` }, r.status);
-  if (!type.includes('json')) throw new Error('not the API');
-  return r.json();
+  if (!r.ok) throw new Refusal(type.includes('json') ? await r.json() : { detail: `The server answered ${r.status}.` }, r.status, Number(r.headers.get('Retry-After')) * 1000 || undefined);
+  if (!type.includes(as)) throw new Error('not the API');
+  return as === 'json' ? r.json() : r.text();
 }
 
 // Dark or white text, whichever contrasts more with the line's color.
@@ -149,6 +151,29 @@ export function link(href, text) {
 // button is a link that looks like one.
 export const button = (href, text) => Object.assign(link(href, text), { className: 'button' });
 
+// linkField shows a link to copy by hand.
+export function linkField(url, label) {
+  const field = Object.assign(el('input', 'link'), { type: 'text', readOnly: true, value: url });
+  field.setAttribute('aria-label', label);
+  field.addEventListener('focus', () => field.select());
+  return field;
+}
+
+// copier is a button that copies url. refused is for a browser that does not
+// allow it.
+export function copier(text, url, refused) {
+  const b = Object.assign(el('button', '', text), { type: 'button' });
+  b.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(url);
+      b.textContent = 'Copied';
+    } catch {
+      refused();
+    }
+  });
+  return b;
+}
+
 // block is a part of the column beside the main one.
 export const block = (title, ...kids) => el('section', 'block', el('h2', 'label', title), ...kids);
 
@@ -161,14 +186,16 @@ export function outside(href, text) {
   return a;
 }
 
-// leave keeps what to say for the page that opens next.
-export function leave(message, href) {
+// leave keeps what to say for the page that opens next. With replace, Back does
+// not return to this one.
+export function leave(message, href, { replace = false } = {}) {
   try {
     sessionStorage.setItem('flash', JSON.stringify(message));
   } catch {
     // Without storage the next page only shows the result.
   }
-  location.assign(href);
+  if (replace) location.replace(href);
+  else location.assign(href);
 }
 
 export function arrive() {
@@ -439,6 +466,7 @@ export function follow(path, { after, empty, patience = 20_000 }) {
   let got = 0;
   let asked = 0;
   let timer;
+  let held = 0; // until when the server wants no requests
   let trouble = '';
   let done = false;
 
@@ -462,7 +490,7 @@ export function follow(path, { after, empty, patience = 20_000 }) {
     $('live').classList.toggle('off', !!trouble);
     put('live', trouble ? 'Not connected' : 'Connected');
     dateline();
-    $('connection-age').textContent = `${data ? `These times are ${ageOf(age)} old. ` : ''}Trying again every 30 seconds.`;
+    $('connection-age').textContent = `${data ? `These times are ${ageOf(age)} old. ` : ''}${held > Date.now() ? 'The page tries again by itself.' : 'Trying again every 30 seconds.'}`;
   };
 
   // keep gives each board the time of its answer, and puts back what it had
@@ -496,7 +524,7 @@ export function follow(path, { after, empty, patience = 20_000 }) {
       trouble = '';
     } catch (e) {
       if (mine !== asked) return;
-      if (!data && e instanceof Refusal && e.status < 500) {
+      if (!data && e instanceof Refusal && e.status < 500 && e.status !== 429) {
         // Asking again gets the same answer.
         clearInterval(ticking);
         done = true;
@@ -504,6 +532,10 @@ export function follow(path, { after, empty, patience = 20_000 }) {
         return;
       }
       trouble = e instanceof Refusal ? e.message : 'Can\u2019t reach Urbanist Timetable.';
+      if (e.wait) {
+        pause = e.wait;
+        held = Date.now() + pause;
+      }
     }
     draw();
     timer = setTimeout(refresh, pause);
@@ -513,7 +545,7 @@ export function follow(path, { after, empty, patience = 20_000 }) {
     if (document.hidden || done) return;
     draw();
     clearTimeout(timer);
-    timer = setTimeout(refresh, Math.max(0, asked + refreshEvery / 2 - Date.now()));
+    timer = setTimeout(refresh, Math.max(0, Math.max(held, asked + refreshEvery / 2) - Date.now()));
   });
   wide.addEventListener('change', () => data && draw());
   const ticking = setInterval(() => document.hidden || (!data && !trouble) || draw(), 1000);

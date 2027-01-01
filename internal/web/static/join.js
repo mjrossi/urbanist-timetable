@@ -1,21 +1,28 @@
-import { $, button, el, leave, load, notice, post, Refusal, unanswered } from './parts.js';
+import { $, button, copier, el, leave, linkField, load, notice, post, Refusal, unanswered } from './parts.js';
 
 const root = $('page');
 const card = (title, ...kids) => root.replaceChildren(el('div', 'spread', el('div', 'welcome lookup', el('div', 'label', '\u00a7 Your invitation'), el('h1', '', title), ...kids)));
 
 async function offer(link) {
-  const go = Object.assign(el('button', 'primary', 'Sign in on this device'), { type: 'button', disabled: true });
+  const go = Object.assign(el('button', 'primary', 'Sign this browser in'), { type: 'button', disabled: true });
   const problem = el('div');
   problem.setAttribute('role', 'alert');
   const now = el('div');
-  card('Sign in to your timetable.', el('p', '', 'The link works once. This device then stays signed in.'), now, problem, el('div', 'actions', go));
+  const byHand = el('div');
+  const url = `${location.origin}/join#${link}`;
+  const copy = copier('Copy the link', url, () => {
+    const field = linkField(url, 'Your link');
+    byHand.replaceChildren(el('p', '', 'This browser does not let the page copy. Copy the link from here:'), field);
+    field.focus();
+  });
+  card('Sign in to your timetable.', el('p', '', 'The link works once. This browser then stays signed in.'), now, el('p', '', 'If you see this inside another app, such as your messages, copy the link and open it in the browser you normally use.'), problem, el('div', 'actions', go, copy), byHand);
   // Nothing is sent before this, so a preview of the link does not use it up.
   go.addEventListener('click', async () => {
     go.disabled = true;
     problem.replaceChildren();
     try {
       const { name } = await post('POST', '/session', { link });
-      leave({ text: `Signed in as ${name}.`, notes: [] }, '/');
+      leave({ text: `Signed in as ${name}.`, notes: [] }, '/', { replace: true });
     } catch (e) {
       go.disabled = false;
       problem.replaceChildren(notice(e instanceof Refusal ? e.message : unanswered('try again')));

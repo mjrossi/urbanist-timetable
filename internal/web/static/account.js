@@ -1,4 +1,4 @@
-import { $, arrive, block, button, crumbs, el, flash, leave, link, load, notice, numeral, post, Refusal, unanswered } from './parts.js';
+import { $, arrive, block, copier, crumbs, el, flash, leave, link, linkField, load, notice, numeral, post, Refusal, unanswered } from './parts.js';
 
 const root = $('page');
 crumbs(link('/settings', 'Settings'), el('b', '', 'Your account'));
@@ -31,18 +31,54 @@ async function doing(b, work) {
 
 const signOut = () => post('DELETE', '/session').then(() => location.replace('/welcome'));
 
+let linkWorksUntil = 0; // for the last one made on this page
+
+// download saves the boards as a file. A plain link to them would say nothing
+// when that fails.
+async function download() {
+  const text = await load('/account/export', AbortSignal.timeout(20_000), 'toml');
+  const a = link(URL.createObjectURL(new Blob([text], { type: 'application/toml' })), '');
+  a.download = 'urbanist-timetable.toml';
+  a.click();
+  // Some browsers read it only after the click.
+  setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
+}
+
+// confirmation asks in row before this device is signed out. back undoes that.
+async function confirmation(row, back) {
+  // Another device can have signed in since the page was drawn.
+  const { devices } = await load('/account', AbortSignal.timeout(20_000));
+  const yes = act('Sign out', 'primary');
+  const no = act('Stay signed in');
+  const text = devices.length > 1 ? 'To come back, add this device again from another one that is signed in.' : 'No other device is signed in, so to come back you need a new link from the person who runs this site.';
+  const lost = linkWorksUntil > Date.now() ? [el('p', '', 'The link you just made stops working too, if it was not used yet.')] : [];
+  const box = el('div', '', el('strong', '', 'Sign out this device?'), el('p', '', `Your boards are kept. ${text}`), ...lost, el('div', 'actions', yes, no));
+  yes.addEventListener('click', () => doing(yes, signOut));
+  no.addEventListener('click', back);
+  box.addEventListener('keydown', (e) => e.key === 'Escape' && back());
+  row.replaceChildren(box);
+  no.focus();
+}
+
 function deviceRow(d) {
+  const row = el('li');
   const b = act('Sign out');
   b.setAttribute('aria-label', d.current ? 'Sign out this device' : `Sign out ${d.device}`);
   b.addEventListener('click', () =>
     doing(b, async () => {
-      if (d.current) return signOut();
+      if (d.current) return confirmation(row, back);
       await post('DELETE', `/account/sessions/${d.id}`);
       return draw();
     }),
   );
   const used = d.current ? 'This device' : `Last used ${day(d.seen)}`;
-  return el('li', '', el('div', '', el('strong', '', d.device), el('em', '', `${used}. Signed in ${day(d.created)}.`)), b);
+  const about = el('div', '', el('strong', '', d.device), el('em', '', `${used}. Signed in ${day(d.created)}.`));
+  const back = () => {
+    row.replaceChildren(about, b);
+    b.focus();
+  };
+  row.append(about, b);
+  return row;
 }
 
 function adding() {
@@ -50,19 +86,11 @@ function adding() {
   const b = act('Add a device', 'primary');
   b.addEventListener('click', () =>
     doing(b, async () => {
-      const { url } = await post('POST', '/account/links');
-      const field = Object.assign(el('input', 'link'), { type: 'text', readOnly: true, value: url });
-      field.setAttribute('aria-label', 'Link for the other device');
-      field.addEventListener('focus', () => field.select());
-      const copy = act('Copy', 'primary');
-      copy.addEventListener('click', async () => {
-        try {
-          await navigator.clipboard.writeText(url);
-          copy.textContent = 'Copied';
-        } catch {
-          field.focus();
-        }
-      });
+      const { url, expires } = await post('POST', '/account/links');
+      linkWorksUntil = Date.parse(expires);
+      const field = linkField(url, 'Link for the other device');
+      const copy = copier('Copy', url, () => field.focus());
+      copy.className = 'primary';
       box.replaceChildren(el('p', 'lead', 'Open this link on the other device. It works once, for 15 minutes, and signs in whoever opens it, so send it only to yourself.'), field, el('div', 'actions', copy));
       b.textContent = 'Make another link';
       b.className = '';
@@ -106,6 +134,8 @@ async function draw() {
     root.replaceChildren(el('div', 'head', el('h1', '', 'Your account')), notice(e instanceof Refusal ? e.message : unanswered('load this page again')));
     return;
   }
+  // Signing out a device, after which the page is drawn again, cancels every link.
+  linkWorksUntil = 0;
   const devices = el('ul', 'devices', ...me.devices.map(deviceRow));
   devices.setAttribute('role', 'list');
   const [link, add] = adding();
@@ -115,8 +145,8 @@ async function draw() {
     others.addEventListener('click', () => doing(others, () => post('DELETE', '/account/sessions').then(draw)));
     row.append(others);
   }
-  const save = button('/api/v1/account/export', 'Download your boards');
-  save.download = '';
+  const save = act('Download your boards', 'button');
+  save.addEventListener('click', () => doing(save, download));
   const danger = part(3, 'Delete this account', removal(me.name));
   danger.classList.add('danger');
   const main = el(

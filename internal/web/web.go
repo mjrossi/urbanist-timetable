@@ -49,11 +49,22 @@ var (
 	accounts = map[string]string{"welcome.html": "/welcome", "join.html": "/join", "account.html": "/account"}
 )
 
+const project = "https://github.com/mjrossi/urbanist-timetable"
+
+// asHosted marks a page for its scripts. Its foot leads members to the person who
+// runs the site: the guide is about installing serve, and a report on GitHub is
+// public, where someone could write the stop they live at.
+var asHosted = strings.NewReplacer(
+	`<html lang="en">`, `<html lang="en" data-hosted>`,
+	`<li><a href="`+project+`/blob/main/docs/web.md">Guide to these pages</a></li>`, "",
+	`<li><a href="`+project+`/issues">Report a problem</a></li>`, "<li><span>Something wrong? Tell the person who invited you.</span></li>",
+)
+
 // Handler serves the pages at /, /find and /settings, and their files under /static/.
 func Handler() http.Handler { return serve(false) }
 
-// Hosted serves the same pages for a site with accounts, marked as such for
-// their scripts, and /welcome, /join and /account.
+// Hosted serves the same pages, changed by asHosted for a site with accounts,
+// and /welcome, /join and /account.
 func Hosted() http.Handler { return serve(true) }
 
 func serve(hosted bool) http.Handler {
@@ -76,7 +87,7 @@ func serve(hosted bool) http.Handler {
 		case !page:
 			at = "/static/" + name
 		case hosted:
-			b = bytes.Replace(b, []byte(`<html lang="en">`), []byte(`<html lang="en" data-hosted>`), 1)
+			b = []byte(asHosted.Replace(string(b)))
 		}
 		sum := sha256.Sum256(b)
 		files[at] = file{b, contentTypes[path.Ext(name)], `"` + hex.EncodeToString(sum[:8]) + `"`}

@@ -237,7 +237,7 @@ export function field(s, value, { at = s.key, locked } = {}) {
   const meanwhile = (was) => {
     other.hidden = same(was, first);
     const shown = worded(first) || text(s.default) || 'empty';
-    other.textContent = `Now ${shown} in the file. Saving puts yours in its place.`;
+    other.textContent = `Now ${shown}${hosted ? ', as saved meanwhile' : ' in the file'}. Saving puts yours in its place.`;
   };
   return { at, key: s.key, label: w.label, node, first, meanwhile, get: f.get, set: f.set, offer: f.offer, limit: f.limit, fail, changed: () => !same(f.get(), first) };
 }
