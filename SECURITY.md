@@ -137,7 +137,8 @@ promises above holds, with these differences.
 - **The log** has no names, tokens, boards or stops (`hosting.PrivateLog`).
 - **What is stored:** a name, the boards, and for each device its kind and when it was
   last used. Boards say which stops someone uses. Backups have the same, and the
-  bucket's rule deletes them after 30 days.
+  bucket's rule deletes them after 30 days. Fly.io's daily snapshots of the volume are
+  kept for 5.
 - **The operator can see all of it,** and so can whoever has the accounts at Fly.io,
   Cloudflare or GitHub that run it. A merge to `main` changes the site.
 

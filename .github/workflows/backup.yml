@@ -34,6 +34,7 @@ jobs:
         with:
           install_args: aqua:superfly/flyctl
       - name: Copy the database
+        timeout-minutes: 5
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
         run: |
@@ -42,22 +43,25 @@ jobs:
           trap remove EXIT
           flyctl ssh console --app "$FLY_APP" -C "urbanist-timetable host backup $copy"
           flyctl ssh sftp get --app "$FLY_APP" "$copy" accounts.db
-      # flyctl does not always pass on that a command failed.
       - name: Check the copy
         run: |
           test "$(sqlite3 accounts.db 'PRAGMA integrity_check')" = ok
           sqlite3 accounts.db 'SELECT count(*) FROM accounts' > /dev/null
           gzip accounts.db
       - name: Keep it in R2
+        timeout-minutes: 5
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           AWS_DEFAULT_REGION: auto
+          # R2 does not promise to take every checksum that newer versions add.
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
           AWS_ENDPOINT_URL: https://${{ secrets.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
           R2_BUCKET: ${{ secrets.R2_BUCKET }}
         run: aws s3 cp --only-show-errors accounts.db.gz "s3://$R2_BUCKET/accounts-$(date -u +%Y-%m-%d-%H%M).db.gz"
       - name: Open an issue if it failed
-        if: failure()
+        # A job that runs out of time is cancelled, and has not failed.
+        if: failure() || cancelled()
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

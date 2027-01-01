@@ -67,4 +67,5 @@ again before a site opens to the public or takes money.
 How the site keeps to them: the sources are credited at the foot of each page with departures, and
 so is that times can be late, wrong or missing and that no agency endorses the site. A board says
 when its live times are more than a minute old. People never get the keys, and
-[taking a system off](./hosting.md#changes) deletes its data.
+[taking a system off](./hosting.md#changes) deletes its data, and Fly.io's snapshots of the
+volume lose it within 5 days.

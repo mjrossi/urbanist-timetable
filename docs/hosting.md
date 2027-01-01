@@ -42,6 +42,9 @@ For a site of your own, change `app` and `TIMETABLE_PUBLIC_URL` in `fly.toml`.
    fly volumes create timetable_data --region iad --size 1
    ```
 
+   Fly.io advises two volumes, and asks whether to go on. Answer yes, and make only this one:
+   the site runs on one machine.
+
 2. Set the keys. This reads them from what you type, so that they stay out of your shell's
    history. Write one `NAME=value` on a line, then press Ctrl-D:
 
@@ -72,9 +75,9 @@ For a site of your own, change `app` and `TIMETABLE_PUBLIC_URL` in `fly.toml`.
    In Cloudflare, set these records to "DNS only". Behind Cloudflare's proxy, every visitor
    would seem to come from Cloudflare.
 
-5. Set up [backups](#backups), and put one back for practice.
+5. Invite yourself, as [below](#people), and save a board.
 
-6. Invite yourself, as below.
+6. Set up [backups](#backups), and put one back for practice.
 
 ## People
 
@@ -117,6 +120,10 @@ sends an email when it does. Turn it on again under "Actions".
 A backup holds everyone's names and stops. The links and sessions in it are hashes, which
 sign nobody in.
 
+Fly.io also takes a snapshot of the volume each day, and keeps it for 5 days. For when R2
+has nothing newer, `fly volumes snapshots list ID` shows them, with the ID from
+`fly volumes list`.
+
 ### Putting one back
 
 Everything since the backup is lost. Accounts that were deleted since then are back: delete
@@ -146,6 +153,8 @@ Then delete your copy. `just host-check` tries these steps with the local image.
   fly ssh console -C "urbanist-timetable cache clear"
   fly machine restart
   ```
+
+  Fly.io's snapshots of the volume have copies for up to 5 days more.
 
   The site loads the other systems again. Boards for the system stay in people's accounts,
   and say that it is not offered here.
