@@ -15,7 +15,7 @@ async function offer(link) {
     problem.replaceChildren();
     try {
       const { name } = await post('POST', '/session', { link });
-      leave({ text: `Signed in as ${name}.`, notes: [] }, '/');
+      leave({ text: `Signed in as ${name}.`, notes: [] }, '/', { replace: true });
     } catch (e) {
       go.disabled = false;
       problem.replaceChildren(notice(e instanceof Refusal ? e.message : unanswered('try again')));

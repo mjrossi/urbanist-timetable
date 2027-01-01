@@ -163,14 +163,16 @@ export function outside(href, text) {
   return a;
 }
 
-// leave keeps what to say for the page that opens next.
-export function leave(message, href) {
+// leave keeps what to say for the page that opens next. With replace, Back does
+// not return to this one.
+export function leave(message, href, { replace = false } = {}) {
   try {
     sessionStorage.setItem('flash', JSON.stringify(message));
   } catch {
     // Without storage the next page only shows the result.
   }
-  location.assign(href);
+  if (replace) location.replace(href);
+  else location.assign(href);
 }
 
 export function arrive() {
