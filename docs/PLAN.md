@@ -4,8 +4,8 @@ Urbanist Timetable is a small Go tool that shows public transit
 departures in a terminal, in a web browser and on an AWTRIX NG pixel clock
 (Ulanzi TC002, 52 × 16). The service runs in Docker, for example on a NAS. Its
 packages under `pkg/` can be imported by other Go programs. It is meant to
-be usable by anyone, in any city. It belongs to the Urbanist family, alongside *The Urbanist Lexicon*
-and *Urbanist Atlas*.
+be usable by anyone, in any city. It belongs to the Urbanist family, alongside
+*The Urbanist Lexicon* and *Urbanist Atlas*.
 
 ## Goals
 
@@ -28,13 +28,10 @@ and *Urbanist Atlas*.
 
 ## Direction
 
-The terminal tool, the clock and the library are in place, and since
-v0.7 `gtfsrt` shows timetabled departures and a system can be found by
-agency or city (`agencies`, `config add`). The next work comes
-from "Later", and a version is cut when there is a reason to; each
-release ships the image and binaries for Linux, macOS and Windows. A
-Homebrew tap and a mise or aqua registry entry wait until someone asks:
-`mise use github:...` already works without one.
+The terminal tool, the clock, the library, the web app and the site for invited
+people are in place. The next work comes from "Later", and a version is cut when
+there is a reason to. A Homebrew tap and a mise or aqua registry entry wait until
+someone asks: `mise use github:...` already works without one.
 
 The web app (`serve`) shows departures, finds stops, and changes boards and
 settings, on a laptop or on a home server beside the clock. `host` shows the same pages
@@ -81,7 +78,8 @@ lacks). New adapters are frozen unless the maintainer needs one.
 - For users: setting up the clock and its layouts,
   [clock.md](./clock.md); provider settings, [providers.md](./providers.md);
   Transitland plans and quota, [transitland.md](./transitland.md); the web
-  app, [web.md](./web.md) and its [API](./api.md); whose data it is,
+  app, [web.md](./web.md) and its [API](./api.md); a site for several people,
+  [hosting.md](./hosting.md); whose data it is,
   [data.md](./data.md).
 - TC002 layouts and design rules: [rendering.md](./rendering.md).
 - Security model: [SECURITY.md](../SECURITY.md).

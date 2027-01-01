@@ -132,7 +132,7 @@ setting updates the `justfile`, `mise.toml`, `mise.local.toml.example` and the
 README's table of recipes with it, and docs and messages to the maintainer give
 the recipe where there is one. `just ci` runs CI's checks except
 `just release-check` (the GoReleaser config), the `oldest-go` job and the
-Docker build (`just docker-build`). After an intended layout change, `just golden` rewrites the renderer's golden files; review the
+Docker job (`just docker-build`, then `just compose-check` and `just host-check`). After an intended layout change, `just golden` rewrites the renderer's golden files; review the
 diff.
 
 ## Go conventions

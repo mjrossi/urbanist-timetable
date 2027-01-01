@@ -32,13 +32,18 @@ serve, which opens each provider once (App.OpenSaved) for the pages and the cloc
   config.toml, read every 5 s and on Look (reload.Watcher) ──▶ App.OpenSaved, keeping unchanged providers
       ├─▶ httpapi.Server.Set: requests under way keep the configuration they began with
       └─▶ service.Live.Apply: restarts the boards that changed, hides those that went
+
+host, which runs no clock (internal/hosting):
+  browser ──▶ httpapi.Secure ──▶ session ──▶ the account's limit ──▶ its own httpapi.Server, as above
+  a change in the browser ──▶ app.CheckDocument ──▶ internal/accounts (SQLite)
 ```
 
-The `departures` command does not use the scheduler: it has no last-good
-cache and no backoff, and it ignores a board's clock settings. A stop that fails is a warning while another stop on the board
-answers, and a board that fails is a warning while another board answers;
-the command fails only when everything does. Boards need no `[clock]`;
-the clock commands check for one with `Config.RequireClock`.
+The `departures` command does not use the scheduler: it has no last-good cache
+and no backoff, and it ignores a board's clock settings. A stop that fails is a
+warning while another stop on the board answers, and a board that fails is a
+warning while another board answers; the command fails only when everything
+does. Boards need no `[clock]`; the clock commands check for one with
+`Config.RequireClock`.
 
 The scheduler knows nothing about displays. It produces a `Snapshot` per
 board and hands it to a `scheduler.Output`. A snapshot keeps each stop's
@@ -60,11 +65,12 @@ directory IDs.
 
 | Package | Owns | Imports (project) |
 |---|---|---|
-| `pkg/transit` | `Departure`, `Line`, `Provider`, `Query`, `PartialError`, `Problem`, `Problems`, `ErrUnknownStop`, `StopNamer`, `StopTimezoner`, `StopLiner`, `StopLine`, `AddStopLine`, `CompareLines`, `Metered`, `Quota`, `Filter`, `Group`, `MatchesSearch`, `ModeForRouteType` | `internal/fold` |
+| `pkg/transit` | `Departure`, `Line`, `Provider`, `Query`, `PartialError`, `ScheduleError`, `Problem`, `Problems`, `ErrUnknownStop`, `StopNamer`, `StopTimezoner`, `StopLiner`, `StopLine`, `AddStopLine`, `CompareLines`, `Metered`, `Quota`, `Filter`, `Group`, `MatchesSearch`, `ModeForRouteType` | `internal/fold` |
 | `pkg/transit/registry` | building providers by name from configuration: `Registry`, `Options`, `RegisterConfig` | `transit` |
 | `pkg/transit/transittest` | the provider contract suite | `transit` |
-| `pkg/transit/providers/<name>` | one data source each | `transit`, `registry` |
-| `pkg/transit/providers` | the built-in registry, and `Open` | every provider, `catalog` |
+| `pkg/transit/providers/<name>` | one data source each | `transit`, `registry`, `upstream` |
+| `pkg/transit/internal/upstream` | what providers share for reading upstream APIs: a cache for loaded data (`Cache`), URL checks, HTTP redirects | none |
+| `pkg/transit/providers` | the built-in registry, and `Open` | every provider, `transit`, `registry`, `catalog` |
 | `pkg/transit/catalog` | embedded system entries (`systems/*.toml`), and what a provider block reads (`Identify`, `Resolve`, `Options`) | none |
 | `pkg/awtrix` | typed AWTRIX NG HTTP client and payload types | none |
 | `internal/render` | departure rows → TC002 `awtrix.Layout` | `transit`, `awtrix` |
@@ -211,10 +217,11 @@ Rules, from [CLAUDE.md](../CLAUDE.md):
 | Situation | What happens |
 |---|---|
 | A provider returns an error | That source backs off: `poll_interval × 2^failures`, at most ×64 and at most 10 min. The warning is logged when it starts and changes, and every failure at debug level; `departures fetched again` marks its end. |
+| A key is not set | `File.ConfigForClock` fails only for a variable of `[clock]`. A system that lacks one is read from its schedule alone, where it has one; else each fetch for it fails, and only its boards stay off. |
 | A source's last refresh failed, but its last good data is younger than `keep_old_for` (default 10 min) | The snapshot keeps the cached departures and marks the source `Failing`. The clock shows them schedule-only (no live marker), because their predictions are as old as the last good fetch. |
 | Every source is failing with nothing younger than `keep_old_for` | Nothing is published, which is logged when it starts. The app's `lifetimeMs` (default 3 × `poll_interval`) removes it from the clock instead of showing "No departures". |
 | No source on a board has departures left in the window | The runner asks each for the next day (`transit.Next`) and the clock shows "Next 5:42". The answer is kept until that departure has left, and forgotten when the window fills again or when a fetch reaches its time without it, such as a canceled trip. After a look-ahead that finds nothing, fails, or finds a departure the board's own fetch reached without returning, it waits 15 min. A failed look-ahead does not count as a failed fetch. |
-| A provider returns departures with a `*transit.PartialError` (such as one of several feeds failing) | The departures are used. The problem is logged when it starts, changes and clears, not on every poll. |
+| A provider returns departures with a `*transit.PartialError` (such as one of several feeds failing) | The departures are used. The problem is logged when it starts and changes (`departures incomplete`) and when it clears (`departures complete again`), not on every poll. |
 | An upstream server answers with an HTTP error | The provider wraps a `*transit.Problem` (status, title, the URL that answered and, after a redirect, the URL first asked, both without their query, hint, retryable) in its error, from `transit.NewProblem` with its own hint where it knows better. Its RFC 9457 type is always `about:blank`: the HTTP status alone describes it, and nothing would read a type URI. For that type the RFC asks that the title be the status's phrase, so what is particular to the source goes in the detail and hint. Logs carry its fields under `problems`; the terminal tells it as a sentence under the board and in warnings, naming the host first asked too when a redirect led to another; `--json` lists it in `problems`. |
 | The service stops | Every push carries `lifetimeMs` with `lifetimeExpiry: remove`, so the app leaves the clock. |
 | Outside `active_hours`, or in `quiet_hours` | No provider calls, and in `quiet_hours` no cleanup attempts. The board is withdrawn once; on the clock the app expires at once (see "Removed boards"). A failed withdrawal is retried until the app's lifetime has passed. A runner that starts then sends nothing, because it has pushed nothing to withdraw. |
@@ -277,7 +284,8 @@ A block becomes a provider in `catalog.Resolve`, and
 1. `system = "ID"`: the catalog entry's provider and options, overlaid with
    the block's other keys. The entry's `required_options` must be present.
    For a bare system ID on the command line, the entry's required and
-   optional options are read from the environment as `<ID>_<OPTION>`.
+   optional options are read from the environment as `<ID>_<OPTION>`, or by the
+   entry's own names (`env_names`).
 2. Otherwise `type = "..."` names the provider.
 3. Otherwise a block with `static_url` or `realtime_urls` is `gtfsrt`.
 4. Otherwise NAME is the catalog system, or else the provider type.

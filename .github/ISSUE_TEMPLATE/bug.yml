@@ -21,6 +21,8 @@ body:
       label: Where
       options:
         - Terminal (departures, stops, agencies, ...)
+        - Web app (serve)
+        - Site with accounts (host)
         - Clock (clock run or clock preview, in Docker)
         - Clock (clock run, outside Docker)
         - Go packages under pkg/
