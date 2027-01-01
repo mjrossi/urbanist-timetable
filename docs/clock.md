@@ -8,6 +8,7 @@ clock, and the clock rotates through its apps.
 - [Setup](#setup)
 - [Layouts](#layouts)
 - [When boards are shown](#when-boards-are-shown)
+- [A fallback for each stop](#a-fallback-for-each-stop)
 - [How it behaves](#how-it-behaves)
 - [The data volume](#the-data-volume)
 - [Troubleshooting](#troubleshooting)
@@ -102,9 +103,9 @@ Pick a [layout](#layouts) for the board, and delete the demo boards and
 providers you do not use. [`config.example.toml`](../config.example.toml)
 documents every setting. With the binary installed,
 `urbanist-timetable --config config.toml config add` adds the board
-for you, with a `[providers]` section if it needs one, and asks for the board's layout. The alias mounts the file
-read-only, so through Docker print the new file with `--stdout` and replace
-it yourself:
+for you, with a `[providers]` section if it needs one, and asks for the board's
+layout. The alias mounts the file read-only, so through Docker print the new file
+with `--stdout` and replace it yourself:
 
 ```bash
 urbanist-timetable config add --system bart --stop MONT --layout grid --stdout > config.new && cat config.new > config.toml && rm config.new
@@ -346,8 +347,8 @@ The design rules behind the layouts are in [rendering.md](./rendering.md).
 Two settings take a daily window such as `"06:30-23:30"`, which may run past
 midnight:
 
-- A board's `active_hours`, in its `[boards.clock]`, are the hours you want to see it, such as your
-  commute. They are not the agency's service hours.
+- A board's `active_hours`, in its `[boards.clock]`, are the hours you want to see it,
+  such as your commute. They are not the agency's service hours.
 - `quiet_hours`, in `[clock]`, are a night mode for the whole service. They
   hide every board, whatever its `active_hours`, and always follow the
   `timezone` in `[clock]`.
@@ -477,7 +478,8 @@ or a stop's [fallback](#a-fallback-for-each-stop) is standing in; or from
 the last good fetch, while the source is failing. See
 [Reading the display](#reading-the-display).
 
-**"The schedule ended" or "the schedule starts".** The agency's published
+**"The schedule ended" or "the schedule starts",** or in the web app "The agency's
+timetable ended" or "starts". The agency's published
 schedule doesn't cover today, so its times and line names may be out of
 date. While it is out of date, the service checks for a new one daily, or
 hourly where the agency's server supports conditional requests, so there

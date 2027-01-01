@@ -146,6 +146,7 @@ timezone = "Europe/Lisbon"
 # api_key = "${MY_KEY}"    # or, for feeds that take the key in the URL,
 # api_key_param = "key"    # added to each realtime URL as ?key=...
 # timetable = false   # realtime trips only, for feeds whose trips do not match the schedule's
+# shared_realtime = true   # leave out other systems' trips, for a feed that several share
 #
 # Any section can say whose data it is, for the web app to show under "Sources".
 # Without these it names the publisher in the schedule, and says that the license is

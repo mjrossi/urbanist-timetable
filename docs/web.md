@@ -6,9 +6,8 @@ is part of the same program as the terminal commands.
 
 You host it yourself, and choose the stops and lines. That makes it a
 departure board for a phone by the door, a spare tablet, or
-[a monitor on the wall](#on-a-wall-screen).
-
-It needs version 0.13 or later.
+[a monitor on the wall](#on-a-wall-screen). It is for one household: for a site where
+several people keep their own boards, see [hosting.md](./hosting.md).
 
 - [On a laptop](#on-a-laptop)
 - [On a NAS or home server](#on-a-nas-or-home-server), with Docker
@@ -294,8 +293,6 @@ it at their next refresh.
   key too. A system without such a timetable, such as Metro de Lisboa, needs its key
   before its stops can be searched. Settings lists the keys that your boards use, and
   which are not set.
-- **The log** has a problem with a board when it starts, changes and ends, not at
-  every refresh of an open page. Wrong passwords are logged, at most once a minute.
 - **Restart `serve`** after setting a variable, since a program reads its
   environment once, and after changing one of the settings below.
 
@@ -314,6 +311,9 @@ API keys are read from the environment of `serve`, so set them where it runs.
 
 ## Troubleshooting
 
+The log says more than the pages do. It has a problem with a board when it starts, changes
+and ends, not at every refresh of an open page, and wrong passwords at most once a minute.
+
 | What you see | What to do |
 |---|---|
 | "Urbanist Timetable does not answer to this name" | Open it by IP address, or allow the name with `--public-url` |
@@ -322,5 +322,6 @@ API keys are read from the environment of `serve`, so set them where it runs.
 | "These settings can only be read" | The program cannot replace the file. In Docker, it can be mounted without its folder, or the folder can belong to another user: see [With the file in a folder](#with-the-file-in-a-folder) |
 | "The configuration file has a mistake" | Run `urbanist-timetable config validate` and fix it. In Docker: `docker compose exec timetable urbanist-timetable config validate` |
 | "… is not set where Urbanist Timetable runs" | Set that variable for `serve`, and restart |
+| "The agency's timetable ended on …", or "starts on …" | The agency's published timetable does not cover today. `serve` looks for a new one [by itself](./clock.md#troubleshooting) |
 | "Loading" for minutes | A schedule is downloading for the first time. Large ones, such as Helsinki's, take a while |
 | "The configuration file is gone", but it is there, or a change does not show within a minute | In Docker, mount [the folder](#with-the-file-in-a-folder), not the file: the container lost sight of it when it was replaced. Otherwise, look in the log for a mistake |

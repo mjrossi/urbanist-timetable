@@ -8,7 +8,7 @@ does not know:
 | Feed | Section |
 |---|---|
 | [Verified](../README.md#systems), no key, such as `mbta` | none |
-| Verified, with a key, such as `cta` | none: the key is read from `CTA_API_KEY` |
+| Verified, with a key, such as `cta` | none: the key is read from the variable that `systems ID` names, such as `CTA_API_KEY` |
 | Not verified, no key | the feed addresses |
 | Not verified, with a key | the feed addresses, with `${NAME}` for the key |
 
@@ -98,9 +98,9 @@ urbanist-timetable config add --static https://example.org/gtfs.zip \
 Use `--key-header X-Api-Key` in place of `--key-param` for a key that goes in a
 header. The file names the variable, not the key. An address with a key that is
 recognized in it is refused, or at a terminal, changed to read the variable; a
-note names any other parameters that are saved as they are. With a schedule and live times, `--key-param` adds the key to the
-live times only; if the schedule needs it too, write `${MYAGENCY_API_KEY}` in
-its address.
+note names any other parameters that are saved as they are. With a schedule and live
+times, `--key-param` adds the key to the live times only; if the schedule needs it
+too, write `${MYAGENCY_API_KEY}` in its address.
 
 ### Settings
 
@@ -109,7 +109,7 @@ its address.
 | `static_url` | The GTFS schedule zip. Gives line names and colors, stop names, destinations and the timetable. Needed for `stops`. |
 | `realtime_urls` | GTFS-Realtime TripUpdates feeds. Agencies that split their network, like the New York subway, list several. |
 | `timetable` | `false` shows only trips a feed predicts. Default `true`. |
-| `shared_realtime` | `true` leaves out live trips on routes that this schedule has no trips of, for a feed that carries other systems' trips too, as New York's six bus systems share one. Default `false`, which shows every live trip, also on a route that the agency added today. |
+| `shared_realtime` | `true` leaves out live trips on routes that this schedule has no trips of, for a feed that carries other systems' trips too, as New York's six bus systems share one. Needs both addresses. Default `false`, which shows every live trip, also on a route that the agency added today. |
 | `headers` | Sent with every request, for feeds that need a key: `headers = { "X-Api-Key" = "${MY_KEY}" }`. |
 | `api_key`, `api_key_param` | For feeds that take their key in the URL: `api_key = "${MY_KEY}"` and `api_key_param = "key"` add `?key=…` to every realtime URL. Set both or neither. |
 
@@ -129,19 +129,23 @@ Either URL may be left out:
 Stop IDs are the schedule's `stop_id`s; `stops` finds them by name, and
 matches common short forms, such as "Sq" for "square". A station ID covers
 all its platforms, and a platform ID, such as the New York subway's `127N`,
-narrows to one direction: `stops mta-subway 127` lists the platforms. Where several stops share
-a name, `stops` lists the lines leaving each and where they go.
+narrows to one direction: `stops mta-subway 127` lists the platforms. Where several
+stops share a name, `stops` lists the lines leaving each and where they go.
 
 Times in the terminal are in the stop's zone: `stop_timezone` in the
-schedule, a station's for its platforms, else the agency's. Without a schedule the zone is unknown, so your
-own is used and named.
+schedule, a station's for its platforms, else the agency's. Without a schedule the
+zone is unknown, so your own is used and named.
+
+A departure's destination is what the schedule says at that stop (`stop_headsign`), else
+for the whole trip (`trip_headsign`), else the name of the trip's last stop. So one trip
+can have different destinations along its way, as Chicago's trains around the Loop do. A
+`destinations` filter needs the text that `departures` shows at your stop.
 
 ### When realtime and schedule disagree
 
 Realtime trips are matched to the timetable by trip ID, or by route and
 start time for feeds that name them that way, such as HSL's. A delay sent
-without a time, or carried forward from an earlier stop, applies. Trips
-without a destination are named after their last stop.
+without a time, or carried forward from an earlier stop, applies.
 
 Some agencies' realtime trips do not match their schedule's at all. Then,
 on lines with realtime trips, only those are shown, so a train is not
