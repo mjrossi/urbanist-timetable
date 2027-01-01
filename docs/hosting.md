@@ -65,7 +65,7 @@ For a site of your own, change `app` and `TIMETABLE_PUBLIC_URL` in `fly.toml`.
    ```
 
    The last command deploys `main`. From now on, each [release](../CONTRIBUTING.md#releasing)
-   updates the site, and a merge to `main` does not: run that command again for a change that
+   updates the site, and a merge to `main` does not: run `just site-deploy` for a change that
    cannot wait. The token works for a year: make a new one the same way before it ends.
 
    `FLY_APP` also turns on the nightly [backup](#backups), which fails, and opens an issue,
@@ -229,7 +229,7 @@ everyone's stops and costs money: `fly volumes destroy vol_OLD`.
 ## Changes
 
 A change to `fly.toml` or the code reaches the site with the next release, or when you run
-`gh workflow run publish.yml` after merging it.
+`just site-deploy` after merging it.
 
 - **Another key:** `fly secrets import` again. The site restarts.
 - **Another system:** read its terms and add a record to [data.md](./data.md#the-hosted-site).
@@ -261,8 +261,8 @@ named after its version, such as `0.15.0`, and one deployed by hand has the firs
 characters of its commit, as `sha-XXXXXXX`:
 
 ```bash
-fly deploy --image ghcr.io/mjrossi/urbanist-timetable:0.15.0 --ha=false
-fly status
+just site-rollback 0.15.0
+just site-status
 ```
 
 If the machine had stopped, a deploy leaves it stopped: open the site, or run
@@ -298,7 +298,7 @@ Then [put a backup back](#putting-one-back), but in place of `fly machine restar
 the image that the site had, from `fly releases --image`. That also ends the sleep:
 
 ```bash
-fly deploy --image ghcr.io/mjrossi/urbanist-timetable:0.15.0 --ha=false
+just site-rollback 0.15.0
 ```
 
 ### Not tried yet

@@ -90,7 +90,7 @@ worth installing. Fixes go out as patch versions. There is no schedule.
 1. Set `version` in `cmd/urbanist-timetable/main.go` to the new version, for
    builds outside the image. In `CHANGELOG.md`, rename `Unreleased` to the
    version and date, and update the compare links. Merge both to `main`.
-2. Tag and push: `git tag v1.2.3 && git push origin v1.2.3`. The `publish`
+2. Run `just release 1.2.3`, which checks `main`, tags it and pushes the tag. The `publish`
    workflow runs `just ci`, then pushes the multi-arch image and, with
    GoReleaser, creates the GitHub release: archives for Linux, macOS and
    Windows on amd64 and arm64, `checksums.txt`, build provenance, and that

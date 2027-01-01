@@ -77,6 +77,11 @@ release-check:
     goreleaser check
     goreleaser build --snapshot --clean --single-target
 
+# known vulnerabilities that the code can reach, in Go and the modules; asks vuln.go.dev
+[group('verify')]
+vuln:
+    go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+
 # lint, tests, the example importer and the example config; CI also runs release-check, the oldest Go and a Docker build
 [group('verify')]
 ci: lint test example
@@ -181,3 +186,70 @@ host-check:
     as_root urbanist-timetable host sign-out Sam
     refused
     echo "the host works"
+
+# the live site's machine and its checks, and what /healthz answers
+[group('site')]
+site-status:
+    fly status
+    curl -sS -w ' (%{http_code})\n' "$(sed -n "s/^TIMETABLE_PUBLIC_URL *= *'\(.*\)'$/\1/p" fly.toml)/healthz"
+
+# follow the live site's log
+[group('site')]
+site-logs:
+    fly logs
+
+# who has an account on the live site
+[group('site')]
+site-accounts:
+    fly ssh console -C "urbanist-timetable host accounts"
+
+# make an account on the live site and print its link; with --again, another link for someone who has one
+[group('site')]
+site-invite name *flags:
+    fly ssh console -C {{quote('urbanist-timetable host invite "' + name + '" ' + flags)}}
+
+# sign out all of someone's devices on the live site
+[group('site')]
+site-sign-out name:
+    fly ssh console -C {{quote('urbanist-timetable host sign-out "' + name + '"')}}
+
+# delete someone's account on the live site, and its boards
+[group('site')]
+[confirm("Delete this account and its boards from the live site? [y/N]")]
+site-delete name:
+    fly ssh console -C {{quote('urbanist-timetable host delete "' + name + '" --yes')}}
+
+# back up the live site's accounts to R2 now
+[group('site')]
+site-backup:
+    gh workflow run backup.yml --ref main
+
+# deploy main to the live site now, for a fix that cannot wait for a release
+[group('site')]
+[confirm("Deploy main to the live site? [y/N]")]
+site-deploy:
+    gh workflow run publish.yml --ref main
+
+# put an earlier image on the live site, such as 0.15.0 or sha-34b9a9e; `fly releases --image` lists them
+[group('site')]
+[confirm("Replace what the live site runs? [y/N]")]
+site-rollback tag:
+    fly deploy --image ghcr.io/mjrossi/urbanist-timetable:{{tag}} --ha=false
+
+# tag main as a version, such as 0.15.0, and push the tag: that publishes it and deploys the live site
+[group('release')]
+[confirm("Publish this version, and deploy it to the live site? It cannot be taken back. [y/N]")]
+release version:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    no() { echo "not released: $1" >&2; exit 1; }
+    [[ "{{version}}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || no "{{version}} is not a version such as 1.2.3"
+    git fetch --quiet --tags origin
+    [ "$(git branch --show-current)" = main ] || no "switch to main first"
+    [ -z "$(git status --porcelain)" ] || no "there are changes that are not committed"
+    [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || no "main is not the same as on GitHub"
+    ! git rev-parse --quiet --verify "refs/tags/v{{version}}" >/dev/null || no "v{{version}} exists"
+    grep -qF 'var version = "{{version}}"' cmd/urbanist-timetable/main.go || no "main.go has another version"
+    grep -qF '## [{{version}}]' CHANGELOG.md || no "CHANGELOG.md has no section for {{version}}"
+    git tag "v{{version}}"
+    git push origin "v{{version}}"
