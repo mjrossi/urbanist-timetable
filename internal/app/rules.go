@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"fmt"
 	"slices"
 
@@ -35,8 +36,20 @@ func (a *App) Offered() ([]catalog.System, error) {
 	return slices.DeleteFunc(slices.Clone(all), func(s catalog.System) bool { return !slices.Contains(a.Rules.Only, s.ID) }), nil
 }
 
-// allowed says why the system that file means by name may not be used, or nil.
-func (a *App) allowed(file *config.File, name string) error {
+// Search finds systems that may be used, as Directory.Search does.
+func (a *App) Search(ctx context.Context, words string) (directory.Results, error) {
+	if a.Rules.Only == nil {
+		return a.Dir.Search(ctx, words)
+	}
+	systems, err := a.Offered()
+	if err != nil {
+		return directory.Results{}, err
+	}
+	return directory.SearchCatalog(systems, words), nil
+}
+
+// Allowed says why the system that file means by name may not be used, or nil.
+func (a *App) Allowed(file *config.File, name string) error {
 	settings, written := file.Blocks()[name]
 	if !written {
 		return a.allowedSystem(name)
@@ -50,7 +63,7 @@ func (a *App) allowed(file *config.File, name string) error {
 	return nil
 }
 
-// allowedSystem is allowed for the ID of a system.
+// allowedSystem is Allowed for the ID of a system.
 func (a *App) allowedSystem(id string) error {
 	if a.Rules.Only == nil || slices.Contains(a.Rules.Only, id) {
 		return nil

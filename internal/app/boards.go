@@ -181,7 +181,7 @@ func (a *App) open(file *config.File, names []string, tolerant bool, prev Saved)
 	out := Saved{Providers: map[string]transit.Provider{}, Broken: map[string]error{}, opened: map[string]opened{}, earlier: map[string]opened{}}
 	toOpen := blocksFor(cfg, saved)
 	for _, name := range slices.Sorted(maps.Keys(toOpen)) {
-		err := a.allowed(file, name)
+		err := a.Allowed(file, name)
 		if err == nil {
 			continue
 		}

@@ -63,11 +63,15 @@ const seeLog = " The log says why."
 // mistake is all that is told of a mistake in the configuration file.
 const mistake = "The configuration file has a mistake." + seeLog
 
+// notOffered is all that is told of a system that the rules do not allow.
+const notOffered = "This system is not offered here."
+
 // explain says what is wrong in words that are safe to show, or otherwise
 // that the log has them.
 func explain(err error, otherwise string) string {
 	var timeout net.Error
 	var dial *net.OpError
+	var refused *app.NotOfferedError
 	if vars := app.MissingVars(err); len(vars) > 0 {
 		return notSet(vars)
 	}
@@ -75,6 +79,8 @@ func explain(err error, otherwise string) string {
 		return strings.Join(s, " ")
 	}
 	switch {
+	case errors.As(err, &refused):
+		return notOffered
 	case errors.Is(err, transit.ErrUnknownStop):
 		return "The agency does not know this stop."
 	case errors.Is(err, context.DeadlineExceeded), errors.As(err, &timeout) && timeout.Timeout():
@@ -104,9 +110,12 @@ func sentences(errs ...error) []string {
 func systemProblem(id string, err error) *problem {
 	var p *problem
 	var unknown *app.UnknownSystemError
+	var refused *app.NotOfferedError
 	switch {
 	case errors.As(err, &p):
 		return p
+	case errors.As(err, &refused):
+		return newProblem(http.StatusNotFound, notOffered)
 	case errors.As(err, &unknown) && unknown.Renamed != "":
 		return newProblem(http.StatusNotFound, "This system is now called "+unknown.Renamed+".")
 	case errors.As(err, &unknown) && unknown.Suggestion != "":

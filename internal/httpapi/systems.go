@@ -35,9 +35,12 @@ func (a *api) system(ctx context.Context, id string) (*system, error) {
 	if err := checkID(id, "system"); err != nil {
 		return nil, err
 	}
+	if err := a.App.Allowed(a.File, id); err != nil {
+		return nil, err
+	}
 	name := id
 	if _, verified := catalog.Get(id); verified {
-		if n, ok := a.File.BlockFor(map[string]any{"system": id}, false); ok {
+		if n, ok := a.File.BlockFor(map[string]any{"system": id}, false); ok && a.App.Allowed(a.File, n) == nil {
 			name = n
 		}
 	}
@@ -131,7 +134,7 @@ func (a *api) systemBody(sys directory.System, b directory.Block) systemBody {
 }
 
 func (a *api) listSystems(r *http.Request) (any, error) {
-	all, err := catalog.All()
+	all, err := a.App.Offered()
 	if err != nil {
 		return nil, err
 	}
@@ -149,6 +152,9 @@ func (a *api) listSystems(r *http.Request) (any, error) {
 func (a *api) showSystem(r *http.Request) (any, error) {
 	id := r.PathValue("id")
 	if err := checkID(id, "system"); err != nil {
+		return nil, err
+	}
+	if err := a.App.Allowed(a.File, id); err != nil {
 		return nil, err
 	}
 	if _, ok := a.File.Blocks()[id]; ok {
@@ -186,7 +192,7 @@ func (a *api) searchAgencies(r *http.Request) (any, error) {
 	}
 	key := strings.ToLower(q)
 	res, err := a.agencies.get(r.Context(), key, func(ctx context.Context) (directory.Results, error) {
-		return a.App.Dir.Search(ctx, q)
+		return a.App.Search(ctx, q)
 	})
 	if err != nil {
 		return nil, err

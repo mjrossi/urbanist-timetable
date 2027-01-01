@@ -19,7 +19,7 @@ import (
 // OpenSource opens the block, system or provider type called name. only is set
 // when its keys are missing, and p gives its schedule alone.
 func (a *App) OpenSource(ctx context.Context, file *config.File, name string) (p transit.Provider, only *ScheduleOnly, err error) {
-	if err := a.allowed(file, name); err != nil {
+	if err := a.Allowed(file, name); err != nil {
 		return nil, nil, err
 	}
 	o := a.Opener()
@@ -73,7 +73,7 @@ func (a *App) OpenNew(ctx context.Context, file *config.File, sys directory.Syst
 
 // OpenNamed is OpenNew for a system as a board in file names it.
 func (a *App) OpenNamed(ctx context.Context, file *config.File, name string) (p transit.Provider, missing []string, err error) {
-	if err := a.allowed(file, name); err != nil {
+	if err := a.Allowed(file, name); err != nil {
 		return nil, nil, err
 	}
 	if _, ok := file.Blocks()[name]; ok {

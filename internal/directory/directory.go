@@ -247,20 +247,14 @@ func (d *Directory) Search(ctx context.Context, words string) (Results, error) {
 	if err != nil {
 		return res, err
 	}
+	found, texts := searchCatalog(cat, words)
 	known := map[string]bool{}
-	var texts []string
-	var found []System
 	for _, s := range cat {
 		for _, id := range slices.Concat(s.MobilityDB, s.TransitlandFeeds) {
 			known[id] = true
 		}
 		if u, ok := s.Options["static_url"].(string); ok {
 			known[u] = true
-		}
-		text := strings.Join(append([]string{s.ID, s.Agency, s.Name, s.City, s.Country}, s.Aliases...), " ")
-		texts = append(texts, text)
-		if matches(text, words) {
-			found = append(found, catalogSystem(s))
 		}
 	}
 
@@ -291,14 +285,7 @@ func (d *Directory) Search(ctx context.Context, words string) (Results, error) {
 		}
 	}
 
-	slices.SortStableFunc(found, func(a, b System) int {
-		return cmp.Or(cmp.Compare(rank(a, words), rank(b, words)), cmp.Compare(sourceOrder(a.Source), sourceOrder(b.Source)))
-	})
-	if len(found) > SearchLimit {
-		res.More = len(found) - SearchLimit
-		found = found[:SearchLimit]
-	}
-	res.Systems = found
+	res.fill(found, words)
 	if len(found) == 0 && len(res.Problems) > 0 {
 		return res, errors.Join(res.Problems...)
 	}
@@ -309,6 +296,42 @@ func (d *Directory) Search(ctx context.Context, words string) (Results, error) {
 		res.Suggestion = suggest.Search(words, texts, matches)
 	}
 	return res, nil
+}
+
+// SearchCatalog is Search among systems alone, without a request.
+func SearchCatalog(systems []catalog.System, words string) Results {
+	var res Results
+	found, texts := searchCatalog(systems, words)
+	res.fill(found, words)
+	if len(found) == 0 {
+		res.Suggestion = suggest.Search(words, texts, matches)
+	}
+	return res
+}
+
+// searchCatalog gives the systems that words find, and the text of each of
+// systems that was searched.
+func searchCatalog(systems []catalog.System, words string) (found []System, texts []string) {
+	for _, s := range systems {
+		text := strings.Join(append([]string{s.ID, s.Agency, s.Name, s.City, s.Country}, s.Aliases...), " ")
+		texts = append(texts, text)
+		if matches(text, words) {
+			found = append(found, catalogSystem(s))
+		}
+	}
+	return found, texts
+}
+
+// fill puts the best of found in r.
+func (r *Results) fill(found []System, words string) {
+	slices.SortStableFunc(found, func(a, b System) int {
+		return cmp.Or(cmp.Compare(rank(a, words), rank(b, words)), cmp.Compare(sourceOrder(a.Source), sourceOrder(b.Source)))
+	})
+	if len(found) > SearchLimit {
+		r.More = len(found) - SearchLimit
+		found = found[:SearchLimit]
+	}
+	r.Systems = found
 }
 
 // matches reports whether every word of search starts a word of text,

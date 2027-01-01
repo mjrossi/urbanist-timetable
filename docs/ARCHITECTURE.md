@@ -132,6 +132,10 @@ Rules, from [CLAUDE.md](../CLAUDE.md):
   whatever section or search asks for it. It stays open while something holds it:
   the configuration's boards (`app.Saved`, until the next one takes its place) or a
   search of the last 15 minutes (`App.Holding`).
+- Every way to open a system goes through `app.App`. What may differ between places
+  that run it is data there: `App.Env` finds the agencies' keys, and `App.Rules` limits
+  the systems and refuses a file's own sections. Every command uses the environment
+  and no rules.
 - Shared caches inside providers let boards on the same feed share one
   download:
 
