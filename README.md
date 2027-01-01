@@ -15,10 +15,11 @@ Which setup do you want?
 
 | You want | Use | You need |
 |---|---|---|
-| Departures in a terminal | [The program](#in-your-terminal) | Linux, macOS or Windows. No account, and no configuration for most agencies |
+| Departures in a terminal | [`departures`](#in-your-terminal) | Linux, macOS or Windows. No account, and no configuration for most agencies |
 | Departures in a browser on your computer | [`serve`](#in-a-web-browser), in the same program | The same |
 | A departure board on a monitor, a tablet or a wall screen, or on every device at home, with or without a clock | [`serve` with Docker](docs/web.md#on-a-nas-or-home-server) or [on Linux](docs/web.md#on-linux-without-docker) | A machine that stays on, such as a NAS or a Raspberry Pi |
 | Only a pixel clock, and no web page | [`clock run` with Docker](#on-a-pixel-clock) | The same, and a TC002 with AWTRIX NG. No Home Assistant, MQTT or open ports |
+| A site on the internet where people you invite keep their own boards | [`host`](docs/hosting.md) | A server with HTTPS. The guide uses Fly.io, which costs money |
 | Departures in your own Go program | [The library](#use-it-from-go) | Go |
 
 A companion to [*The Urbanist Lexicon*](https://mjrossi.com/blog) and
@@ -67,10 +68,10 @@ urbanist-timetable departures mta-subway 127N # its next departures
 urbanist-timetable departures mta-subway 127N --lines 1,2,3 --watch
 ```
 
-Systems that need no key work without a configuration file. For one that
-does, set its variables, which `systems ID` names (such as
-`METRO_LISBOA_CLIENT_ID`). Every result's ID works this way, verified or
-not (`departures mdb-2929 3801`). Feed URLs work directly too:
+Systems that need no key work without a configuration file. For one that does,
+set its variables, which `systems ID` names (such as `CTA_API_KEY`). Without its
+key, a system shows its timetable if it has one. Every result's ID works this
+way, verified or not (`departures mdb-2929 3801`). Feed URLs work directly too:
 
 ```bash
 urbanist-timetable departures --static https://example.org/gtfs.zip \
@@ -137,8 +138,8 @@ With `--json`, each board's `problems` lists these as
 answered; after a redirect, `requested` is the URL first asked. Both leave
 out credentials, the query and the fragment.
 
-Tab completion of commands, systems and sources is available for bash, zsh
-and fish; `urbanist-timetable completion --help` shows how to turn it on.
+Tab completion of commands, systems and sources is available for bash, zsh,
+fish and PowerShell; `urbanist-timetable completion --help` shows how to turn it on.
 It also offers the systems and stop IDs that `agencies` and
 `stops` found, so `departures mta-subway <TAB>` lists the stops you
 looked up there; they are kept in the cache directory.
@@ -189,8 +190,8 @@ walks through the setup step by step, with Docker Compose, and explains
 the layouts, when boards are shown, and how the service behaves. If
 nothing appears, see [troubleshooting](./docs/clock.md#troubleshooting).
 
-Before 1.0, a minor version may change the configuration, so pin a tag
-such as `:0.12` rather than `:latest`. To upgrade, read the
+Before 1.0, a minor version may change the configuration, so pin a
+[minor version's tag](./docs/clock.md#setup) rather than `:latest`. To upgrade, read the
 [changelog](./CHANGELOG.md) and then change the tag.
 
 ## Questions
@@ -236,11 +237,15 @@ urbanist-timetable config tidy                  # put it in order
 urbanist-timetable config validate              # check the configuration
 urbanist-timetable config example               # print an example that explains every setting
 urbanist-timetable cache clear                  # delete cached GTFS schedules, the feed list and remembered searches
+urbanist-timetable serve                        # the web app, and the clock if the file has one
 urbanist-timetable clock run                    # poll and push until stopped (the image's default)
 urbanist-timetable clock preview [--board NAME] # fetch once, print rows and payload
 urbanist-timetable clock preview --push         # ...and push it to the clock once
 urbanist-timetable clock preview --json         # print only the payload
-urbanist-timetable completion SHELL             # tab completion for bash, zsh or fish
+urbanist-timetable host                         # a site for people you invite; see docs/hosting.md
+urbanist-timetable host invite NAME             # make a link that signs a device in
+urbanist-timetable host accounts                # list the accounts; also host sign-out, delete and backup
+urbanist-timetable completion SHELL             # tab completion for bash, zsh, fish or pwsh
 ```
 
 SYSTEM is an ID from `agencies` or `systems`, or a `[providers.NAME]`
@@ -302,12 +307,12 @@ IDs and any settings their feeds need:
 | `carris-metropolitana` | Carris Metropolitana | Lisbon | bus |
 | `tfl` | Transport for London | London | metro, rail, tram, bus, ferry (optional API key) |
 | `mta-subway` | MTA | New York | metro |
-| `mta-bus-manhattan` | MTA | New York | bus (needs a free API key, the same for all MTA buses) |
-| `mta-bus-bronx` | MTA | New York | bus (needs a free API key, the same for all MTA buses) |
-| `mta-bus-brooklyn` | MTA | New York | bus (needs a free API key, the same for all MTA buses) |
-| `mta-bus-queens` | MTA | New York | bus (needs a free API key, the same for all MTA buses) |
-| `mta-bus-staten-island` | MTA | New York | bus (needs a free API key, the same for all MTA buses) |
-| `mta-bus-company` | MTA | New York | bus (needs a free API key, the same for all MTA buses) |
+| `mta-bus-manhattan` | MTA | New York | bus (needs a free API key, one for all six) |
+| `mta-bus-bronx` | MTA | New York | bus (needs a free API key, one for all six) |
+| `mta-bus-brooklyn` | MTA | New York | bus (needs a free API key, one for all six) |
+| `mta-bus-queens` | MTA | New York | bus (needs a free API key, one for all six) |
+| `mta-bus-staten-island` | MTA | New York | bus (needs a free API key, one for all six) |
+| `mta-bus-company` | MTA | New York | bus (needs a free API key, one for all six) |
 | `bart` | BART | San Francisco Bay Area | metro |
 | `mbta` | MBTA | Boston | metro, tram, bus, rail, ferry |
 | `cta` | CTA | Chicago | metro, bus (needs a free API key) |
@@ -393,9 +398,9 @@ for _, row := range transit.Group(deps, 0, 3) {
 ## Development
 
 ```bash
-mise install     # Go, just, golangci-lint, GoReleaser
+mise install     # Go, just and the other tools in mise.toml
 just             # list commands
-just ci          # lint, test, validate the example config
+just ci          # lint, test, build the example importer, validate the example config
 ```
 
 | Command | Does |
@@ -404,7 +409,8 @@ just ci          # lint, test, validate the example config
 | `just serve [config]` | The web app at <http://127.0.0.1:8080>, and the clock if the file has one. `just serve config.example.toml` tries it with generated departures |
 | `just host [systems]` / `just host-invite NAME` | The site with accounts at <http://localhost:8080>, and a link to join it. Use Chrome or Firefox: Safari stays signed in only over HTTPS |
 | `just build` | Builds `bin/urbanist-timetable` |
-| `just test` / `just lint` / `just fmt` | Tests with the race detector; lint; format |
+| `just test` / `just lint` / `just fmt` | Tests with the race detector; lints the code and the workflows; formats |
+| `just vuln` | Looks for known vulnerabilities in the code and its modules |
 | `just golden` | Rewrites the renderer's golden files after an intended layout change |
 | `just catalog-check` | Checks every verified system against its live feeds |
 | `just example` | Builds the example importer, a module of its own |
@@ -412,12 +418,18 @@ just ci          # lint, test, validate the example config
 | `just docker-build` / `just docker-run [config]` / `just docker-serve [config]` | Builds the image; runs the clock, or the web app, in it against `config.toml`. The folder is mounted read-only |
 | `just host-check` | Checks the site with the local image: joining, keeping boards, and putting a backup back |
 | `just compose-up` / `just compose-down` / `just compose-check` | Starts and stops `compose.yaml` with the local image; checks that it starts, saves a change and keeps it |
+| `just site-status` / `just site-logs` | The [hosted site](./docs/hosting.md)'s machine, its checks and what `/healthz` answers; follows its log |
+| `just site-accounts` / `just site-invite NAME [--again]` | Who has an account there; invites someone, or makes another link |
+| `just site-sign-out NAME` / `just site-delete NAME` | Signs out all of someone's devices; deletes an account and its boards, after asking |
+| `just site-backup` | Runs the backup workflow now |
+| `just site-deploy` / `just site-rollback TAG` | Deploys `main` now, for a fix that cannot wait for a release; deploys an earlier image, such as `0.15.0` or `sha-XXXXXXX`. Both ask first |
+| `just release VERSION` | Checks that `main` is ready, then tags and pushes, after asking |
 
 Secrets for local runs go in `mise.local.toml` (gitignored); copy
 [`mise.local.toml.example`](./mise.local.toml.example). `just
-catalog-check` reads system keys as `<SYSTEM>_<OPTION>`, such as
-`METRO_LISBOA_CLIENT_ID`, skips systems without them, and uses optional
-keys such as `TFL_APP_KEY` when set.
+catalog-check` reads each system's keys from the variables that `systems ID`
+names, skips systems whose keys are not set, and uses optional keys such as
+`TFL_APP_KEY` when set.
 
 See [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md) for how the code fits
 together, [`CLAUDE.md`](./CLAUDE.md) for conventions,
