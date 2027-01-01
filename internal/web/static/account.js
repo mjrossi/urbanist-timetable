@@ -1,4 +1,4 @@
-import { $, arrive, block, button, copier, crumbs, el, flash, leave, link, linkField, load, notice, numeral, post, Refusal, unanswered } from './parts.js';
+import { $, arrive, block, copier, crumbs, el, flash, leave, link, linkField, load, notice, numeral, post, Refusal, unanswered } from './parts.js';
 
 const root = $('page');
 crumbs(link('/settings', 'Settings'), el('b', '', 'Your account'));
@@ -32,6 +32,17 @@ async function doing(b, work) {
 const signOut = () => post('DELETE', '/session').then(() => location.replace('/welcome'));
 
 let linkWorksUntil = 0; // for the last one made on this page
+
+// download saves the boards as a file. A plain link to them would say nothing
+// when that fails.
+async function download() {
+  const text = await load('/account/export', AbortSignal.timeout(20_000), 'toml');
+  const a = link(URL.createObjectURL(new Blob([text], { type: 'application/toml' })), '');
+  a.download = 'urbanist-timetable.toml';
+  a.click();
+  // Some browsers read it only after the click.
+  setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
+}
 
 // confirmation asks in row before this device is signed out. back undoes that.
 async function confirmation(row, back) {
@@ -134,8 +145,8 @@ async function draw() {
     others.addEventListener('click', () => doing(others, () => post('DELETE', '/account/sessions').then(draw)));
     row.append(others);
   }
-  const save = button('/api/v1/account/export', 'Download your boards');
-  save.download = '';
+  const save = act('Download your boards', 'button');
+  save.addEventListener('click', () => doing(save, download));
   const danger = part(3, 'Delete this account', removal(me.name));
   danger.classList.add('danger');
   const main = el(

@@ -71,9 +71,9 @@ export class Refusal extends Error {
   }
 }
 
-// load reads the API. A Refusal has the server's own explanation; any other
-// error is a server that did not answer.
-export const load = (path, signal) => ask(path, { signal });
+// load reads the API, as JSON or as the text of another type. A Refusal has the
+// server's own explanation; any other error is a server that did not answer.
+export const load = (path, signal, as) => ask(path, { signal, as });
 
 // send changes the version of the configuration that was read.
 export const send = (method, path, version, body) =>
@@ -111,7 +111,7 @@ if (hosted) {
   });
 }
 
-async function ask(path, { headers, ...options }) {
+async function ask(path, { headers, as = 'json', ...options }) {
   const r = await fetch(`/api/v1${path}`, { ...options, headers: { Accept: 'application/json', ...headers } });
   const type = r.headers.get('Content-Type') ?? '';
   if (hosted && r.status === 401) {
@@ -120,8 +120,8 @@ async function ask(path, { headers, ...options }) {
   }
   if (r.status === 204) return null;
   if (!r.ok) throw new Refusal(type.includes('json') ? await r.json() : { detail: `The server answered ${r.status}.` }, r.status, Number(r.headers.get('Retry-After')) * 1000 || undefined);
-  if (!type.includes('json')) throw new Error('not the API');
-  return r.json();
+  if (!type.includes(as)) throw new Error('not the API');
+  return as === 'json' ? r.json() : r.text();
 }
 
 // Dark or white text, whichever contrasts more with the line's color.
