@@ -105,7 +105,7 @@ func (s *Server) save(r *http.Request, do change) (changedBody, error) {
 	s.config.Log.InfoContext(r.Context(), "the configuration was changed in the browser", attrs...)
 	now := app.File{Text: e.Text}
 	if file, err := config.Decode([]byte(e.Text)); err == nil {
-		body.Unset = app.NewlyUnset(f.File, file)
+		body.Unset = s.config.App.NewlyUnset(f.File, file)
 	}
 	body.Version = s.versionOf(now)
 	return body, nil
@@ -291,7 +291,7 @@ func (a *api) checkStop(ctx context.Context, sys directory.System, block directo
 		if ctx.Err() != nil {
 			return stop, nil, ctx.Err()
 		}
-		if len(app.MissingFor(a.File, sys, block)) == 0 {
+		if len(a.App.MissingFor(a.File, sys, block)) == 0 {
 			a.Log.WarnContext(ctx, "the stop of a new board could not be checked", logs.Err(err))
 		}
 		return stop, unchecked, nil

@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"os"
 	"reflect"
 	"slices"
 	"strings"
@@ -161,7 +160,7 @@ func (a *App) Boards(file *config.File, names []string) (boards []SavedBoard, no
 // open opens the boards called names, or all of them when names is nil. With
 // tolerant, a source that cannot be opened becomes one that always fails.
 func (a *App) open(file *config.File, names []string, tolerant bool, prev Saved) (Saved, error) {
-	cfg, missing, err := file.ConfigWithoutKeys(os.LookupEnv)
+	cfg, missing, err := file.ConfigWithoutKeys(a.env())
 	if err != nil {
 		return Saved{}, err
 	}

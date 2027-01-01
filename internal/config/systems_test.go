@@ -2,6 +2,7 @@ package config_test
 
 import (
 	"errors"
+	"os"
 	"slices"
 	"testing"
 
@@ -156,13 +157,13 @@ stop = "y"
 func TestFileProviderReadsAVerifiedSystemsKey(t *testing.T) {
 	f := decode(t, "[providers.chicago]\nsystem = \"cta\"\n")
 	t.Setenv("CTA_API_KEY", "k")
-	got, _, err := f.Provider("chicago")
+	got, _, err := f.Provider("chicago", os.LookupEnv)
 	if diff := cmp.Diff(map[string]any{"system": "cta", "api_key": "k"}, got); err != nil || diff != "" {
 		t.Errorf("err %v, settings (-want +got):\n%s", err, diff)
 	}
 	t.Setenv("CTA_API_KEY", "")
 	var missing *config.MissingEnvError
-	if _, _, err := f.Provider("chicago"); !errors.As(err, &missing) {
+	if _, _, err := f.Provider("chicago", os.LookupEnv); !errors.As(err, &missing) {
 		t.Errorf("err = %v, want the variable named", err)
 	}
 }

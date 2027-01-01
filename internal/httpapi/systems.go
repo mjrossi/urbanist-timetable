@@ -123,10 +123,10 @@ type systemBody struct {
 }
 
 func (a *api) systemBody(sys directory.System, b directory.Block) systemBody {
-	missing := app.MissingFor(a.File, sys, b)
+	missing := a.App.MissingFor(a.File, sys, b)
 	return systemBody{
 		System: sys, Title: display.Clean(sys.Title()), Via: app.ViaOf("", b.Settings()), InfoURL: sys.InfoURL,
-		Unset: missing, OptionalUnset: app.UnsetOptional(b), ScheduleWithout: len(missing) > 0 && app.HasSchedule("", b.Settings()),
+		Unset: missing, OptionalUnset: a.App.UnsetOptional(b), ScheduleWithout: len(missing) > 0 && app.HasSchedule("", b.Settings()),
 	}
 }
 
@@ -152,7 +152,7 @@ func (a *api) showSystem(r *http.Request) (any, error) {
 		return nil, err
 	}
 	if _, ok := a.File.Blocks()[id]; ok {
-		title, settings, missing := titleOf(a.File, id), a.File.Blocks()[id], app.MissingIn(a.File, id)
+		title, settings, missing := titleOf(a.File, id), a.File.Blocks()[id], a.App.MissingIn(a.File, id)
 		return systemBody{
 			System: directory.System{ID: id, Agency: title, Source: directory.SourceGiven},
 			Title:  title, Via: app.ViaOf(id, settings), InfoURL: app.InfoURL(id, settings),
@@ -193,7 +193,7 @@ func (a *api) searchAgencies(r *http.Request) (any, error) {
 	}
 	body := agenciesBody{Systems: make([]systemBody, len(res.Systems)), More: res.More, Suggestion: res.Suggestion, Transitland: !res.NoTransitland}
 	for i, s := range res.Systems {
-		body.Systems[i] = systemBody{System: s, Title: display.Clean(s.Title()), InfoURL: s.InfoURL, Unset: app.MissingFor(a.File, s, directory.Block{System: s.ID})}
+		body.Systems[i] = systemBody{System: s, Title: display.Clean(s.Title()), InfoURL: s.InfoURL, Unset: a.App.MissingFor(a.File, s, directory.Block{System: s.ID})}
 	}
 	if slices.ContainsFunc(res.Systems, func(s directory.System) bool { return s.Source == directory.SourceTransitland }) {
 		body.Credits = []app.Credit{app.SearchCredit}

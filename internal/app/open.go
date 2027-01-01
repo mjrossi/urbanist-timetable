@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"os"
 	"slices"
 	"strings"
 
@@ -50,7 +49,7 @@ func MissingVars(err error) []string {
 // OpenNew opens the system of a board to add. When its keys are missing, p is
 // its schedule alone, or nil if that needs a key too.
 func (a *App) OpenNew(ctx context.Context, file *config.File, sys directory.System, b directory.Block) (p transit.Provider, missing []string, err error) {
-	if missing = MissingFor(file, sys, b); len(missing) > 0 {
+	if missing = a.MissingFor(file, sys, b); len(missing) > 0 {
 		p, err = a.Opener().OpenSchedule(b)
 		return p, missing, err
 	}
@@ -73,16 +72,16 @@ func (a *App) OpenNamed(ctx context.Context, file *config.File, name string) (p 
 
 // MissingFor lists the environment variables a board of sys needs that are
 // not set. A section in the file that it would read says which those are.
-func MissingFor(file *config.File, sys directory.System, b directory.Block) []string {
+func (a *App) MissingFor(file *config.File, sys directory.System, b directory.Block) []string {
 	if name, ok := file.BlockFor(b.Settings(), sys.Source == directory.SourceGiven); ok {
-		return MissingIn(file, name)
+		return a.MissingIn(file, name)
 	}
-	return unset(sys.Needs)
+	return a.unset(sys.Needs)
 }
 
 // MissingIn is MissingFor for the section of file called name.
-func MissingIn(file *config.File, name string) []string {
-	_, _, err := file.Provider(name)
+func (a *App) MissingIn(file *config.File, name string) []string {
+	_, _, err := file.Provider(name, a.env())
 	return MissingVars(err)
 }
 
@@ -102,7 +101,10 @@ func InfoURL(name string, settings map[string]any) string {
 
 // IsSet reports whether the environment has the variable called name. One that
 // is empty counts as not set.
-func IsSet(name string) bool { return os.Getenv(name) != "" }
+func (a *App) IsSet(name string) bool {
+	v, _ := a.env()(name)
+	return v != ""
+}
 
 // Key is an environment variable that the boards' systems read.
 type Key struct {
@@ -113,7 +115,7 @@ type Key struct {
 }
 
 // Keys lists the variables that the boards' systems need, by name.
-func Keys(file *config.File) []Key {
+func (a *App) Keys(file *config.File) []Key {
 	cfg, needed, err := file.ConfigWithoutKeys(func(string) (string, bool) { return "", false })
 	if err != nil {
 		return nil
@@ -123,7 +125,7 @@ func Keys(file *config.File) []Key {
 		id, _ := catalog.Identify(name, cfg.Providers[name])
 		sys, _ := catalog.Get(id)
 		for _, v := range needed[name] {
-			k := Key{Name: v, Set: IsSet(v)}
+			k := Key{Name: v, Set: a.IsSet(v)}
 			if slices.Contains(catalogVars(sys), v) {
 				k.URL = sys.InfoURL
 			}
@@ -132,7 +134,7 @@ func Keys(file *config.File) []Key {
 			}
 		}
 	}
-	return slices.SortedFunc(maps.Values(keys), func(a, b Key) int { return strings.Compare(a.Name, b.Name) })
+	return slices.SortedFunc(maps.Values(keys), func(x, y Key) int { return strings.Compare(x.Name, y.Name) })
 }
 
 func catalogVars(s catalog.System) []string {
@@ -144,29 +146,29 @@ func catalogVars(s catalog.System) []string {
 }
 
 // UnsetOptional lists the variables b works without that are not set.
-func UnsetOptional(b directory.Block) []string {
+func (a *App) UnsetOptional(b directory.Block) []string {
 	vars := make([]string, len(b.Optional))
 	for i, o := range b.Optional {
 		vars[i] = o.Var
 	}
-	return unset(vars)
+	return a.unset(vars)
 }
 
-func unset(vars []string) []string {
-	return slices.DeleteFunc(slices.Clone(vars), IsSet)
+func (a *App) unset(vars []string) []string {
+	return slices.DeleteFunc(slices.Clone(vars), a.IsSet)
 }
 
 // UnsetIn lists the variables that file reads and the environment lacks.
-func UnsetIn(file *config.File) []string {
-	_, err := file.Config(os.LookupEnv)
+func (a *App) UnsetIn(file *config.File) []string {
+	_, err := file.Config(a.env())
 	return MissingVars(err)
 }
 
 // NewlyUnset lists the variables that after reads and the environment lacks,
 // without those that before lacked too.
-func NewlyUnset(before, after *config.File) []string {
-	old := UnsetIn(before)
-	return slices.DeleteFunc(UnsetIn(after), func(v string) bool { return slices.Contains(old, v) })
+func (a *App) NewlyUnset(before, after *config.File) []string {
+	old := a.UnsetIn(before)
+	return slices.DeleteFunc(a.UnsetIn(after), func(v string) bool { return slices.Contains(old, v) })
 }
 
 // UnknownSystemError is an ID that is no system's. At most one of Renamed, its

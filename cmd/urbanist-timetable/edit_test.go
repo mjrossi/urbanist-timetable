@@ -49,6 +49,7 @@ func runEdit(t *testing.T, src, board, answers string) (file, out string, err er
 	}
 	var stdout, prompts bytes.Buffer
 	e := editor{
+		unset:    (&app.App{}).NewlyUnset,
 		prompter: prompter{in: bufio.NewReader(strings.NewReader(answers)), out: &prompts},
 		read:     read,
 		src:      src,

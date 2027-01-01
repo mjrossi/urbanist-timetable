@@ -70,7 +70,7 @@ func envList(label string, s catalog.System, options []string) string {
 	}
 	vars := envNames(s, options)
 	for i := range vars {
-		if app.IsSet(vars[i]) {
+		if isSet(vars[i]) {
 			vars[i] += " (set)"
 		}
 	}

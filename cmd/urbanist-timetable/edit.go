@@ -54,7 +54,7 @@ func editCommand() *cli.Command {
 			if !canAsk(c) {
 				return newUsageError(c, "edit asks questions, which needs a terminal; without one, change %s itself", file.Path)
 			}
-			e := editor{prompter: newPrompter(c), read: file, src: file.Text, open: core.OpenNamed}
+			e := editor{prompter: newPrompter(c), read: file, src: file.Text, open: core.OpenNamed, unset: core.NewlyUnset}
 			return e.save(ctx, c.Root().Writer, board, c.Bool("stdout"))
 		}),
 	}
@@ -72,6 +72,8 @@ type editor struct {
 	// open opens a system as a board names it. missing lists the variables it
 	// lacks, and with them p can be nil.
 	open func(ctx context.Context, file *config.File, system string) (p transit.Provider, missing []string, err error)
+	// unset is App.NewlyUnset.
+	unset func(before, after *config.File) []string
 }
 
 // save asks for the changes, then saves them all or prints the result to w.
@@ -101,7 +103,7 @@ func (e *editor) save(ctx context.Context, w io.Writer, board string, stdout boo
 		return err
 	}
 	fmt.Fprintf(w, "Saved %s.\n", e.read.Path)
-	if unset := app.NewlyUnset(e.read.File, e.file()); len(unset) > 0 {
+	if unset := e.unset(e.read.File, e.file()); len(unset) > 0 {
 		fmt.Fprintf(w, "Set %s in the environment. Until then, a system that needs it gives what it can, and a clock that needs it does not run.\n", strings.Join(unset, " and "))
 	}
 	if e.file().HasClock() {
