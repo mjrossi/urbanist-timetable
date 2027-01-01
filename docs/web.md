@@ -184,8 +184,9 @@ computer, leave out `--listen`, or write `"127.0.0.1:8080:8080"` under `ports` i
   several open pages cost the agencies little more than one.
 - **Find a stop** searches by agency or city, then by stop, and shows the stop's
   departures. If it is the right one, "Keep this stop" saves it as a board, with the
-  lines and destinations you want: for one direction, pick where it goes. The systems
-  that this project checks itself are listed beside the search.
+  lines and destinations you want: for one direction, pick where it goes. While the
+  departures cannot be had, the page tries again, and then offers to keep the stop.
+  The systems that this project checks itself are listed beside the search.
 - **Settings** has each board's settings, the clock's, and a button to remove a
   board. A change is saved whole or not at all, and comments in the file stay, but
   for those inside a list or a table of short names that you change. If the
