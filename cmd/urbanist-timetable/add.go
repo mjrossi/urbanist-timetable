@@ -17,9 +17,9 @@ import (
 	"github.com/mjrossi/urbanist-timetable/internal/config"
 	"github.com/mjrossi/urbanist-timetable/internal/configedit"
 	"github.com/mjrossi/urbanist-timetable/internal/directory"
+	"github.com/mjrossi/urbanist-timetable/internal/display"
 	"github.com/mjrossi/urbanist-timetable/internal/recent"
 	"github.com/mjrossi/urbanist-timetable/internal/render"
-	"github.com/mjrossi/urbanist-timetable/internal/termout"
 	"github.com/mjrossi/urbanist-timetable/pkg/awtrix"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit"
 )
@@ -85,7 +85,7 @@ func addConfig(ctx context.Context, c *cli.Command) error {
 		return err
 	}
 	if name, ok := existing.BlockFor(a.Block.Settings(), true); ok && a.System.Source == directory.SourceGiven {
-		fmt.Fprintf(c.Root().ErrWriter, "note: [providers.%s] in the file already reads this feed, and stays as it is\n", termout.Clean(name))
+		fmt.Fprintf(c.Root().ErrWriter, "note: [providers.%s] in the file already reads this feed, and stays as it is\n", display.Clean(name))
 	}
 	src, added, err := configedit.Append(existing.Text, a)
 	if err != nil {
@@ -145,7 +145,7 @@ func printKeyHint(w io.Writer, sys directory.System, missing []string, then stri
 // about its data does.
 func printKeySource(w io.Writer, sys directory.System) {
 	if u := cmp.Or(sys.KeyInfo, sys.InfoURL); u != "" {
-		fmt.Fprintf(w, "Get a key at %s\n", termout.Clean(u))
+		fmt.Fprintf(w, "Get a key at %s\n", display.Clean(u))
 	}
 }
 
@@ -287,7 +287,7 @@ func checkStops(ctx context.Context, c *cli.Command, core *app.App, existing *co
 // noteAbsentLines says that no departure is on the lines in absent, which is
 // no mistake if they do not run at this hour.
 func noteAbsentLines(w io.Writer, absent []string, deps []transit.Departure) {
-	fmt.Fprintf(w, "note: nothing on %s in the next %d minutes; lines here then: %s\n", strings.Join(absent, ", "), int(config.DefaultWindow.Minutes()), strings.Join(termout.LineNames(deps), ", "))
+	fmt.Fprintf(w, "note: nothing on %s in the next %d minutes; lines here then: %s\n", strings.Join(absent, ", "), int(config.DefaultWindow.Minutes()), strings.Join(display.LineNames(deps), ", "))
 }
 
 func parseLayout(c *cli.Command, s string) (render.Layout, error) {
@@ -328,7 +328,7 @@ func chooseFeeds(ctx context.Context, w io.Writer, core *app.App, f directory.Fe
 	}
 	for _, a := range append([]string{f.Static}, f.Realtime...) {
 		if params := directory.LiteralParams(a); len(params) > 0 {
-			fmt.Fprintf(w, "note: the file keeps what the address gives for %s; if that is a key, write ${NAME} there and set the variable NAME\n", termout.Clean(strings.Join(params, ", ")))
+			fmt.Fprintf(w, "note: the file keeps what the address gives for %s; if that is a key, write ${NAME} there and set the variable NAME\n", display.Clean(strings.Join(params, ", ")))
 		}
 	}
 	warnLarge(ctx, w, core.Dir, sys)

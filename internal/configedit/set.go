@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	"github.com/mjrossi/urbanist-timetable/internal/config"
-	"github.com/mjrossi/urbanist-timetable/internal/termout"
+	"github.com/mjrossi/urbanist-timetable/internal/display"
 	"github.com/mjrossi/urbanist-timetable/internal/tomlout"
 )
 
@@ -221,7 +221,7 @@ func (p place) replace(key []string, c Change) (string, bool) {
 					rest := p.src[it.kv.stop:it.end]
 					end := strings.TrimSuffix(rest, "\r")
 					after = beside(c.Comment) + rest[len(end):] + p.src[it.end:]
-					if trail := it.kv.trail; trail != "" && strings.TrimSpace(strings.TrimPrefix(trail, "#")) != termout.Clean(c.Was) {
+					if trail := it.kv.trail; trail != "" && strings.TrimSpace(strings.TrimPrefix(trail, "#")) != display.Clean(c.Was) {
 						line := strings.LastIndexByte(p.src[:it.kv.from], '\n') + 1
 						indent := p.src[line:it.kv.from]
 						return p.src[:line] + indent + trail + lineEnd(p.src) + p.src[line:it.kv.start] + c.Value + after, true
@@ -243,7 +243,7 @@ func (p place) replace(key []string, c Change) (string, bool) {
 }
 
 func beside(comment string) string {
-	if comment = termout.Clean(comment); comment == "" {
+	if comment = display.Clean(comment); comment == "" {
 		return ""
 	}
 	return "  # " + comment

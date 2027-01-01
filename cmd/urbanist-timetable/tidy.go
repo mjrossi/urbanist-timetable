@@ -17,8 +17,8 @@ import (
 	"github.com/mjrossi/urbanist-timetable/internal/app"
 	"github.com/mjrossi/urbanist-timetable/internal/config"
 	"github.com/mjrossi/urbanist-timetable/internal/configedit"
+	"github.com/mjrossi/urbanist-timetable/internal/display"
 	"github.com/mjrossi/urbanist-timetable/internal/linediff"
-	"github.com/mjrossi/urbanist-timetable/internal/termout"
 	"github.com/mjrossi/urbanist-timetable/internal/tomlout"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit/catalog"
 )
@@ -100,7 +100,7 @@ func noteRenamed(w io.Writer, old *config.File, src string) {
 			continue
 		}
 		if id, _ := catalog.Identify(name, old.Blocks()[name]); id != name {
-			fmt.Fprintf(w, "note: without [providers.%s], commands such as `departures %s` need %s in its place\n", termout.Clean(name), termout.Clean(name), id)
+			fmt.Fprintf(w, "note: without [providers.%s], commands such as `departures %s` need %s in its place\n", display.Clean(name), display.Clean(name), id)
 			if strings.Contains(src, tomlout.String(name)) {
 				fmt.Fprintf(w, "note: a comment still names %s, perhaps in a board that is commented out: write system = %s there\n", tomlout.String(name), tomlout.String(id))
 			}
@@ -132,7 +132,7 @@ func readText(path string) (string, error) {
 // showChange prints how src differs from old, with secrets hidden.
 func showChange(w io.Writer, old, src string) {
 	for l := range strings.Lines(linediff.Lines(configedit.Mask(old), configedit.Mask(src))) {
-		fmt.Fprintln(w, termout.Clean(strings.TrimSuffix(l, "\n")))
+		fmt.Fprintln(w, display.Clean(strings.TrimSuffix(l, "\n")))
 	}
 }
 

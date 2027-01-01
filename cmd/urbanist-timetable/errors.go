@@ -16,6 +16,7 @@ import (
 	"github.com/mjrossi/urbanist-timetable/internal/config"
 	"github.com/mjrossi/urbanist-timetable/internal/configedit"
 	"github.com/mjrossi/urbanist-timetable/internal/directory"
+	"github.com/mjrossi/urbanist-timetable/internal/display"
 	"github.com/mjrossi/urbanist-timetable/internal/fetch"
 	"github.com/mjrossi/urbanist-timetable/internal/source"
 	"github.com/mjrossi/urbanist-timetable/internal/suggest"
@@ -122,7 +123,7 @@ func explain(err error) []string {
 	case *fetch.ContextError:
 		lines := explain(e.Err)
 		for i, l := range lines {
-			lines[i] = termout.Clean(e.Context) + ": " + l
+			lines[i] = display.Clean(e.Context) + ": " + l
 		}
 		return lines
 	case interface{ Unwrap() []error }:
@@ -144,7 +145,7 @@ func explain(err error) []string {
 func withHints(lines []string, err error) []string {
 	var hints []string
 	for _, p := range transit.Problems(err) {
-		if h := termout.Clean(p.Hint); h != "" && !slices.Contains(hints, h) {
+		if h := display.Clean(p.Hint); h != "" && !slices.Contains(hints, h) {
 			hints = append(hints, h)
 		}
 	}
@@ -183,7 +184,7 @@ func printError(w io.Writer, err error) {
 		}
 	}
 	if h := hint(err); h != "" {
-		fmt.Fprintln(w, "hint: "+termout.Clean(h))
+		fmt.Fprintln(w, "hint: "+display.Clean(h))
 	}
 }
 
@@ -201,7 +202,7 @@ func oneLine(err error) string {
 func errorLines(err error) []string {
 	var lines []string
 	for l := range strings.SplitSeq(err.Error(), "\n") {
-		if l = strings.TrimSpace(termout.Clean(l)); l != "" {
+		if l = strings.TrimSpace(display.Clean(l)); l != "" {
 			lines = append(lines, l)
 		}
 	}

@@ -31,6 +31,7 @@ Part of the Urbanist family with *The Urbanist Lexicon* (mjrossi.com) and
   [`CONTRIBUTING.md`](./CONTRIBUTING.md).
 - **Everything past a provider sees only `transit.Departure`.** The
   scheduler, renderer and clock client never import a provider package.
+  `internal/layers_test.go` checks this and the other rules on imports.
 - **Providers must pass `transittest.Run`** against recorded responses in
   their `testdata/`, or hand-written ones where the source's terms restrict
   redistribution. Tests never call live APIs.
@@ -78,6 +79,8 @@ Part of the Urbanist family with *The Urbanist Lexicon* (mjrossi.com) and
   inline script or style, and feed text only as text (`el` in `parts.js`).
 - `internal/config/` — TOML loading and validation.
 - `internal/render/` — departure rows to TC002 layouts.
+- `internal/display/` — what the terminal and the API share to show departures: the
+  board, and making text safe.
 - `internal/termout/` — departures and stop lists to terminal text and
   JSON.
 - `internal/fold/` — lowercase, unaccented text, shared by stop search

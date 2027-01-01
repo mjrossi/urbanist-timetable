@@ -16,6 +16,7 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
+	"github.com/mjrossi/urbanist-timetable/internal/display"
 	"github.com/mjrossi/urbanist-timetable/internal/termout"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit"
 )
@@ -49,8 +50,8 @@ func directed(d transit.Departure, dir string) transit.Departure {
 	return d
 }
 
-func board(deps ...transit.Departure) termout.Board {
-	return termout.Board{Source: "mta-subway", Title: "Times Sq-42 St", At: at, Window: 90 * time.Minute, Departures: deps}
+func board(deps ...transit.Departure) display.Board {
+	return display.Board{Source: "mta-subway", Title: "Times Sq-42 St", At: at, Window: 90 * time.Minute, Departures: deps}
 }
 
 var live = board(
@@ -87,7 +88,7 @@ func TestText(t *testing.T) {
 	canceled := dep(bus, "Cais do Sodré", 12, false)
 	canceled.Status = transit.StatusCanceled
 	tests := map[string]struct {
-		b    termout.Board
+		b    display.Board
 		opts termout.Options
 	}{
 		"live":          {live, termout.Options{PerRow: 3}},
@@ -120,7 +121,7 @@ func TestText(t *testing.T) {
 	}
 }
 
-func withNext(b termout.Board, next time.Time) termout.Board {
+func withNext(b display.Board, next time.Time) display.Board {
 	b.Next = next
 	return b
 }
@@ -151,7 +152,7 @@ func TestJSON(t *testing.T) {
 }
 
 func TestControlCharactersAreRemoved(t *testing.T) {
-	b := termout.Board{Title: "A\x1b[2J", At: at, Window: time.Hour, Departures: []transit.Departure{{
+	b := display.Board{Title: "A\x1b[2J", At: at, Window: time.Hour, Departures: []transit.Departure{{
 		Line: transit.Line{ID: "1", ShortName: "1\n"}, Headsign: "B\x1b]0;x\x07\u009bC", Scheduled: at.Add(time.Minute), Status: transit.StatusScheduled,
 	}}}
 	var out bytes.Buffer
@@ -162,12 +163,6 @@ func TestControlCharactersAreRemoved(t *testing.T) {
 		if unicode.IsControl(r) && r != '\n' {
 			t.Errorf("control character %U in %q", r, out.String())
 		}
-	}
-}
-
-func TestCleanRemovesControlAndFormatCharacters(t *testing.T) {
-	if got := termout.Clean("a\x1b]0;x\x07b\u202ec\u009bd\ne"); got != "a]0;xbcde" {
-		t.Errorf("Clean = %q", got)
 	}
 }
 
@@ -492,7 +487,7 @@ func TestTomorrowWithoutAMidnight(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b := termout.Board{At: time.Date(2026, 9, 5, 0, 30, 0, 0, loc), Next: time.Date(2026, 9, 6, 1, 0, 0, 0, loc)}
+	b := display.Board{At: time.Date(2026, 9, 5, 0, 30, 0, 0, loc), Next: time.Date(2026, 9, 6, 1, 0, 0, 0, loc)}
 	var out bytes.Buffer
 	if err := termout.Text(&out, b, termout.Options{}); err != nil || !strings.Contains(out.String(), "next at 01:00 tomorrow") {
 		t.Errorf("err %v, text:\n%s", err, out.String())
@@ -529,7 +524,7 @@ func TestTimesAreInTheBoardsZone(t *testing.T) {
 		b.At.Add(24 * time.Hour).UTC():  "next at 00:50 on Monday\n",
 	} {
 		out.Reset()
-		if err := termout.Text(&out, withNext(termout.Board{At: b.At}, next), termout.Options{}); err != nil || !strings.Contains(out.String(), want) {
+		if err := termout.Text(&out, withNext(display.Board{At: b.At}, next), termout.Options{}); err != nil || !strings.Contains(out.String(), want) {
 			t.Errorf("err %v, want %q in:\n%s", err, want, out.String())
 		}
 	}

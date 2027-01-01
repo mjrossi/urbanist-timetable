@@ -4,14 +4,15 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"os"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/urfave/cli/v3"
 
+	"github.com/mjrossi/urbanist-timetable/internal/app"
 	"github.com/mjrossi/urbanist-timetable/internal/directory"
+	"github.com/mjrossi/urbanist-timetable/internal/display"
 	"github.com/mjrossi/urbanist-timetable/internal/recent"
 	"github.com/mjrossi/urbanist-timetable/internal/termout"
 )
@@ -41,7 +42,7 @@ func searchAgencies(ctx context.Context, c *cli.Command) error {
 	}
 	res, err := newDirectory(c).Search(ctx, strings.Join(c.Args().Slice(), " "))
 	for _, p := range res.Problems {
-		fmt.Fprintf(c.Root().ErrWriter, "warning: %s\n", termout.Clean(p.Error()))
+		fmt.Fprintf(c.Root().ErrWriter, "warning: %s\n", display.Clean(p.Error()))
 	}
 	if err != nil && len(res.Systems) == 0 {
 		return err
@@ -79,7 +80,7 @@ func writeSystems(c *cli.Command, res directory.Results) {
 		fmt.Fprintln(ew, unsureNote)
 	}
 	if len(res.Systems) > 0 && isTerminal(c.Root().Writer) {
-		fmt.Fprintf(ew, "\nFind a stop: urbanist-timetable stops %s <words...>\n", termout.Clean(res.Systems[0].ID))
+		fmt.Fprintf(ew, "\nFind a stop: urbanist-timetable stops %s <words...>\n", display.Clean(res.Systems[0].ID))
 	}
 }
 
@@ -156,7 +157,7 @@ func systemNote(s directory.System) string {
 	}
 	var needs []string
 	for _, v := range s.Needs {
-		if os.Getenv(v) != "" {
+		if app.IsSet(v) {
 			v += " (set)"
 		}
 		needs = append(needs, v)

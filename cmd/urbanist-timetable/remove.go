@@ -12,7 +12,7 @@ import (
 	"github.com/mjrossi/urbanist-timetable/internal/app"
 	"github.com/mjrossi/urbanist-timetable/internal/config"
 	"github.com/mjrossi/urbanist-timetable/internal/configedit"
-	"github.com/mjrossi/urbanist-timetable/internal/termout"
+	"github.com/mjrossi/urbanist-timetable/internal/display"
 )
 
 func removeCommand() *cli.Command {
@@ -98,7 +98,7 @@ func removeBoard(ctx context.Context, p prompter, w io.Writer, path, old, name s
 	if err := (app.File{Path: path, Text: old, Exists: true}).Save(src); err != nil {
 		return err
 	}
-	fmt.Fprintf(w, "Removed board %s from %s.\n", termout.Clean(name), path)
+	fmt.Fprintf(w, "Removed board %s from %s.\n", display.Clean(name), path)
 	noteUnused(w, unused)
 	return nil
 }
@@ -114,5 +114,5 @@ func noteUnused(w io.Writer, sections []string) {
 }
 
 func sectionNames(names []string, word string) string {
-	return termout.Clean("[providers." + strings.Join(names, "] "+word+" [providers.") + "]")
+	return display.Clean("[providers." + strings.Join(names, "] "+word+" [providers.") + "]")
 }

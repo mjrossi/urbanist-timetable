@@ -14,9 +14,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/mjrossi/urbanist-timetable/internal/display"
 	"github.com/mjrossi/urbanist-timetable/internal/logs"
 	"github.com/mjrossi/urbanist-timetable/internal/scheduler"
-	"github.com/mjrossi/urbanist-timetable/internal/termout"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit"
 )
 
@@ -35,7 +35,7 @@ type Board struct {
 
 // Result is what a fetch found.
 type Result struct {
-	Board termout.Board
+	Board display.Board
 	// Err is set only when every stop failed.
 	Err error
 	// UnknownStops reports that Err is only stops the source does not know.
@@ -114,7 +114,7 @@ func (b Board) fetch(ctx context.Context, now time.Time, log *slog.Logger) Resul
 // merge combines what the stops answered. shown is the source that answered
 // for each stop; a stop that failed keeps only its ID.
 func (b Board) merge(now time.Time, results []stopResult) (r Result, shown []scheduler.Source) {
-	r.Board = termout.Board{Name: b.Name, At: now, Window: b.Window}
+	r.Board = display.Board{Name: b.Name, At: now, Window: b.Window}
 	shown = make([]scheduler.Source, len(b.Stops))
 	sources := slices.Clone(b.Sources)
 	var failed []error
@@ -180,7 +180,7 @@ func (r *Result) explainHidden(now time.Time, shown []scheduler.Source, results 
 	if !narrowed || len(hidden) == 0 {
 		return
 	}
-	h := &Hidden{Count: len(hidden), Lines: termout.LineNames(hidden)}
+	h := &Hidden{Count: len(hidden), Lines: display.LineNames(hidden)}
 	h.ByDirection = slices.ContainsFunc(shown, func(s scheduler.Source) bool { return len(s.Filter.Directions) > 0 })
 	h.Directions, h.Headsigns = alternatives(now, shown, results)
 	r.Hidden = h

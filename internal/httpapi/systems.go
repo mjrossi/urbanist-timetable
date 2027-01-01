@@ -9,8 +9,8 @@ import (
 
 	"github.com/mjrossi/urbanist-timetable/internal/app"
 	"github.com/mjrossi/urbanist-timetable/internal/directory"
+	"github.com/mjrossi/urbanist-timetable/internal/display"
 	"github.com/mjrossi/urbanist-timetable/internal/logs"
-	"github.com/mjrossi/urbanist-timetable/internal/termout"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit/catalog"
 )
@@ -80,7 +80,7 @@ func (a *api) openSystem(ctx context.Context, id string) (*system, error) {
 	if p == nil {
 		return nil, newProblem(http.StatusUnprocessableEntity, notSet(missing))
 	}
-	s := &system{id: id, title: termout.Clean(sys.Title()), via: app.ViaOf("", b.Settings()), provider: p, credits: func() []app.Credit { return a.App.SystemCredits(sys, b) }}
+	s := &system{id: id, title: display.Clean(sys.Title()), via: app.ViaOf("", b.Settings()), provider: p, credits: func() []app.Credit { return a.App.SystemCredits(sys, b) }}
 	if len(missing) > 0 {
 		s.notes = []app.ScheduleOnly{{System: id, Vars: missing}}
 	}
@@ -111,7 +111,7 @@ type systemBody struct {
 func (a *api) systemBody(sys directory.System, b directory.Block) systemBody {
 	missing := app.MissingFor(a.File, sys, b)
 	return systemBody{
-		System: sys, Title: termout.Clean(sys.Title()), Via: app.ViaOf("", b.Settings()), InfoURL: sys.InfoURL,
+		System: sys, Title: display.Clean(sys.Title()), Via: app.ViaOf("", b.Settings()), InfoURL: sys.InfoURL,
 		Unset: missing, OptionalUnset: app.UnsetOptional(b), ScheduleWithout: len(missing) > 0 && app.HasSchedule("", b.Settings()),
 	}
 }
@@ -179,7 +179,7 @@ func (a *api) searchAgencies(r *http.Request) (any, error) {
 	}
 	body := agenciesBody{Systems: make([]systemBody, len(res.Systems)), More: res.More, Suggestion: res.Suggestion, Transitland: !res.NoTransitland}
 	for i, s := range res.Systems {
-		body.Systems[i] = systemBody{System: s, Title: termout.Clean(s.Title()), InfoURL: s.InfoURL, Unset: app.MissingFor(a.File, s, directory.Block{System: s.ID})}
+		body.Systems[i] = systemBody{System: s, Title: display.Clean(s.Title()), InfoURL: s.InfoURL, Unset: app.MissingFor(a.File, s, directory.Block{System: s.ID})}
 	}
 	if slices.ContainsFunc(res.Systems, func(s directory.System) bool { return s.Source == directory.SourceTransitland }) {
 		body.Credits = []app.Credit{app.SearchCredit}
@@ -241,7 +241,7 @@ func (a *api) searchStops(r *http.Request) (any, error) {
 		stops = stops[:min(len(stops), maxStops)]
 		lines := app.SharedNameLines(ctx, sys.provider, stops, a.App.Now())
 		for _, s := range stops {
-			sb := stopBody{ID: s.ID, Name: termout.Clean(cmp.Or(s.Name, s.ID)), Station: s.Station}
+			sb := stopBody{ID: s.ID, Name: display.Clean(cmp.Or(s.Name, s.ID)), Station: s.Station}
 			for _, l := range lines[s.ID] {
 				sb.Lines = append(sb.Lines, stopLineBody{lineFor(l.Line), l.Headsigns})
 			}

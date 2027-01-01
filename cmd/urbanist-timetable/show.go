@@ -12,6 +12,7 @@ import (
 
 	"github.com/mjrossi/urbanist-timetable/internal/config"
 	"github.com/mjrossi/urbanist-timetable/internal/configedit"
+	"github.com/mjrossi/urbanist-timetable/internal/display"
 	"github.com/mjrossi/urbanist-timetable/internal/termout"
 )
 
@@ -85,7 +86,7 @@ func boardRows(file *config.File) [][]string {
 
 func showBoard(w io.Writer, file *config.File, board int) {
 	b := file.Boards()[board]
-	fmt.Fprintln(w, termout.Clean(b.Name))
+	fmt.Fprintln(w, display.Clean(b.Name))
 	l := settingList{w: w, file: file, board: board, stop: -1, scope: config.ScopeStop}
 	if len(b.Stops) == 0 {
 		l.print("Its stop", false)
@@ -140,7 +141,7 @@ func (l settingList) print(heading string, clockOnly bool) {
 			*l.numbered = append(*l.numbered, placed{Setting: s, board: l.board, stop: l.stop})
 			number = fmt.Sprintf("%3d ", len(*l.numbered))
 		}
-		fmt.Fprintf(l.w, "%s %s\n      %s\n", number, termout.Clean(text), helpText(s))
+		fmt.Fprintf(l.w, "%s %s\n      %s\n", number, display.Clean(text), helpText(s))
 	}
 }
 

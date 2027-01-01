@@ -12,6 +12,7 @@ import (
 	"github.com/mjrossi/urbanist-timetable/internal/app"
 	"github.com/mjrossi/urbanist-timetable/internal/configedit"
 	"github.com/mjrossi/urbanist-timetable/internal/directory"
+	"github.com/mjrossi/urbanist-timetable/internal/display"
 	"github.com/mjrossi/urbanist-timetable/internal/termout"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit/catalog"
@@ -69,7 +70,7 @@ func envList(label string, s catalog.System, options []string) string {
 	}
 	vars := envNames(s, options)
 	for i := range vars {
-		if os.Getenv(vars[i]) != "" {
+		if app.IsSet(vars[i]) {
 			vars[i] += " (set)"
 		}
 	}
@@ -127,15 +128,15 @@ func envNames(s catalog.System, options []string) []string {
 // describeListed prints what a directory says about sys, as comments.
 // largeMB is the size of a schedule worth a warning, or 0.
 func describeListed(w io.Writer, sys directory.System, b directory.Block, largeMB int64) {
-	fmt.Fprintf(w, "# %s", termout.Clean(sys.Title()))
+	fmt.Fprintf(w, "# %s", display.Clean(sys.Title()))
 	if sys.Place != "" {
-		fmt.Fprintf(w, ", %s", termout.Clean(sys.Place))
+		fmt.Fprintf(w, ", %s", display.Clean(sys.Place))
 	}
-	fmt.Fprintf(w, " (%s)\n# %s\n", dataLabel(sys.Data, b.Type == "transitland"), termout.Clean(b.Comment))
+	fmt.Fprintf(w, " (%s)\n# %s\n", dataLabel(sys.Data, b.Type == "transitland"), display.Clean(b.Comment))
 	if len(sys.Needs) > 0 {
 		fmt.Fprintf(w, "# Needs %s", strings.Join(sys.Needs, ", "))
 		if sys.KeyInfo != "" {
-			fmt.Fprintf(w, "; get a key at %s", termout.Clean(sys.KeyInfo))
+			fmt.Fprintf(w, "; get a key at %s", display.Clean(sys.KeyInfo))
 		}
 		fmt.Fprintln(w)
 	}
