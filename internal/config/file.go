@@ -222,18 +222,18 @@ func (f *File) LongWaits() (LongWaits, error) {
 func (f *File) Ignored() []string { return f.ignored }
 
 // Provider returns the settings of the [providers.NAME] block, with its
-// ${NAME} references expanded and any keys its system needs read from the
-// environment. Only that block is read, so a missing variable or a mistake
+// ${NAME} references expanded and any keys its system needs, both through
+// lookup. Only that block is read, so a missing variable or a mistake
 // elsewhere does not stop a query. found is false when there is no such
 // block.
-func (f *File) Provider(name string) (settings map[string]any, found bool, err error) {
+func (f *File) Provider(name string, lookup Lookup) (settings map[string]any, found bool, err error) {
 	raw, found := f.cfg.Providers[name]
 	if !found {
 		return nil, false, nil
 	}
 	missing := map[string]bool{}
-	settings = withKeys(name, raw, false, os.LookupEnv, missing)
-	settings = expandTable(settings, expander(os.LookupEnv, missing))
+	settings = withKeys(name, raw, false, lookup, missing)
+	settings = expandTable(settings, expander(lookup, missing))
 	if err := missingError(missing); err != nil {
 		return nil, false, fmt.Errorf("config: providers.%s: %w", name, err)
 	}
@@ -243,7 +243,7 @@ func (f *File) Provider(name string) (settings map[string]any, found bool, err e
 // Config expands and validates the whole file. ${NAME} references in the
 // clock and provider settings are replaced with environment variables
 // through lookup, so secrets can stay out of the file.
-func (f *File) Config(lookup func(string) (string, bool)) (*Config, error) {
+func (f *File) Config(lookup Lookup) (*Config, error) {
 	c := f.cfg
 	// Validation fills in defaults, which must not show in f.
 	c.Boards = slices.Clone(c.Boards)
@@ -266,7 +266,7 @@ func (f *File) Config(lookup func(string) (string, bool)) (*Config, error) {
 // variables that are not set are no error. missing lists them for each
 // [providers] section that lacks any, whose settings are left unexpanded. The
 // clock's settings are not usable.
-func (f *File) ConfigWithoutKeys(lookup func(string) (string, bool)) (cfg *Config, missing map[string][]string, err error) {
+func (f *File) ConfigWithoutKeys(lookup Lookup) (cfg *Config, missing map[string][]string, err error) {
 	cfg, err = f.Config(func(name string) (string, bool) {
 		if v, _ := lookup(name); v != "" {
 			return v, true
@@ -297,7 +297,7 @@ func (f *File) ConfigWithoutKeys(lookup func(string) (string, bool)) (cfg *Confi
 
 // ConfigForClock is ConfigWithoutKeys with usable settings for the clock: a
 // variable that those need is an error when it is not set.
-func (f *File) ConfigForClock(lookup func(string) (string, bool)) (cfg *Config, missing map[string][]string, err error) {
+func (f *File) ConfigForClock(lookup Lookup) (cfg *Config, missing map[string][]string, err error) {
 	lacking := map[string]bool{}
 	clock := f.cfg.Clock
 	clock.expand(expander(lookup, lacking))
@@ -314,7 +314,7 @@ func (f *File) ConfigForClock(lookup func(string) (string, bool)) (cfg *Config, 
 }
 
 // Parse decodes, expands and validates a file's contents.
-func Parse(b []byte, lookup func(string) (string, bool)) (*Config, error) {
+func Parse(b []byte, lookup Lookup) (*Config, error) {
 	f, err := Decode(b)
 	if err != nil {
 		return nil, err

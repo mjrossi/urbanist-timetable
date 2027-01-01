@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"os"
 	"reflect"
 	"slices"
 	"strings"
@@ -161,7 +160,7 @@ func (a *App) Boards(file *config.File, names []string) (boards []SavedBoard, no
 // open opens the boards called names, or all of them when names is nil. With
 // tolerant, a source that cannot be opened becomes one that always fails.
 func (a *App) open(file *config.File, names []string, tolerant bool, prev Saved) (Saved, error) {
-	cfg, missing, err := file.ConfigWithoutKeys(os.LookupEnv)
+	cfg, missing, err := file.ConfigWithoutKeys(a.env())
 	if err != nil {
 		return Saved{}, err
 	}
@@ -181,9 +180,23 @@ func (a *App) open(file *config.File, names []string, tolerant bool, prev Saved)
 	}
 	out := Saved{Providers: map[string]transit.Provider{}, Broken: map[string]error{}, opened: map[string]opened{}, earlier: map[string]opened{}}
 	toOpen := blocksFor(cfg, saved)
+	for _, name := range slices.Sorted(maps.Keys(toOpen)) {
+		err := a.Allowed(file, name)
+		if err == nil {
+			continue
+		}
+		if !tolerant {
+			return Saved{}, err
+		}
+		out.opened[name] = opened{provider: source.Failing(err), settings: toOpen[name], err: err}
+		delete(toOpen, name)
+	}
 	for name, settings := range toOpen {
 		for _, o := range []opened{prev.opened[name], prev.earlier[name]} {
-			if o.provider != nil && reflect.DeepEqual(o.settings, settings) {
+			// Settings do not tell a section that was refused from a system that is
+			// offered.
+			var refused *NotOfferedError
+			if o.provider != nil && !errors.As(o.err, &refused) && reflect.DeepEqual(o.settings, settings) {
 				out.opened[name] = o
 				delete(toOpen, name)
 				break
@@ -225,8 +238,12 @@ func (a *App) open(file *config.File, names []string, tolerant bool, prev Saved)
 
 // OpenBoards opens the systems that cfg's boards read. missing lists the
 // variables that sections lack, as from config.File.ConfigForClock: those give
-// what works without them.
+// what works without them. An App with Rules refuses, since cfg does not tell
+// which sections are the file's own.
 func (a *App) OpenBoards(cfg *config.Config, missing map[string][]string) (map[string]transit.Provider, error) {
+	if a.Rules.Only != nil || a.Rules.NoSections {
+		return nil, errors.New("the systems of a clock cannot be limited")
+	}
 	all := map[string]opened{}
 	if err := a.openWithoutKeys(blocksFor(cfg, cfg.Boards), missing, false, all); err != nil {
 		return nil, err

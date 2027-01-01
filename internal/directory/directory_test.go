@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/google/go-cmp/cmp"
+	"github.com/google/go-cmp/cmp/cmpopts"
 
 	"github.com/mjrossi/urbanist-timetable/internal/directory"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit/catalog"
@@ -557,5 +558,28 @@ func TestSystemAsRow(t *testing.T) {
 	got := sys.As(directory.System{ID: "f-delfi~de", Agency: "Berliner Verkehrsbetriebe (BVG)", Name: "Germany (DELFI)", Place: "Berlin, Germany"})
 	if got.BlockName() != "bvg" || got.Title() != "Berliner Verkehrsbetriebe (BVG) Germany (DELFI)" || got.Place != "Berlin, Germany" {
 		t.Errorf("got %+v", got)
+	}
+}
+
+func TestSearchCatalog(t *testing.T) {
+	var two []catalog.System
+	for _, id := range []string{"bart", "mbta"} {
+		s, ok := catalog.Get(id)
+		if !ok {
+			t.Fatal(id)
+		}
+		two = append(two, s)
+	}
+	for words, want := range map[string][]string{"boston": {"mbta"}, "mta": nil} {
+		got := directory.SearchCatalog(two, words)
+		if diff := cmp.Diff(want, ids(got.Systems), cmpopts.EquateEmpty()); diff != "" {
+			t.Errorf("%s (-want +got):\n%s", words, diff)
+		}
+		if got.NoTransitland || len(got.Problems) > 0 {
+			t.Errorf("%s: %+v, want nothing missing", words, got)
+		}
+	}
+	if got := directory.SearchCatalog(two, "bostn").Suggestion; got != "boston" {
+		t.Errorf("suggestion %q, want boston", got)
 	}
 }

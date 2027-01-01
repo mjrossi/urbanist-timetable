@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"os"
 
 	"github.com/urfave/cli/v3"
 
@@ -19,6 +20,9 @@ import (
 func newApp(c *cli.Command) *app.App {
 	return &app.App{ConfigPath: c.String("config"), Dir: newDirectory(c), Options: providerOptions(c), Now: clock}
 }
+
+// isSet reports whether the environment has the variable called name.
+func isSet(name string) bool { return os.Getenv(name) != "" }
 
 // openSource opens the block, system or provider type a command names.
 func openSource(ctx context.Context, c *cli.Command, name string) (transit.Provider, error) {

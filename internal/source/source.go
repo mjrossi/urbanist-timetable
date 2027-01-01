@@ -22,6 +22,8 @@ type Opener struct {
 	Dir *directory.Directory
 	// Options configure every provider opened.
 	Options []providers.Option
+	// Env finds the systems' keys. Nil reads the environment.
+	Env config.Lookup
 	// Hold shares what is opened with the others of its Pool. Nil opens anew
 	// each time.
 	Hold *Hold
@@ -52,6 +54,13 @@ func (e *MissingKeysError) Error() string {
 }
 func (e *MissingKeysError) Unwrap() error { return e.Err }
 
+func (o Opener) env() config.Lookup {
+	if o.Env == nil {
+		return os.LookupEnv
+	}
+	return o.Env
+}
+
 // build builds every provider that an Opener opens. name and settings are as
 // for catalog.Resolve.
 func (o Opener) build(name string, settings map[string]any) (transit.Provider, error) {
@@ -72,7 +81,7 @@ func (o Opener) build(name string, settings map[string]any) (transit.Provider, e
 // environment, else a provider type that needs no settings. Only that block
 // is read, so a query works before the rest of the configuration does.
 func (o Opener) Open(ctx context.Context, file *config.File, name string) (transit.Provider, error) {
-	settings, found, err := file.Provider(name)
+	settings, found, err := file.Provider(name, o.env())
 	if err != nil {
 		return nil, err
 	}
@@ -80,7 +89,7 @@ func (o Opener) Open(ctx context.Context, file *config.File, name string) (trans
 		return o.build(name, settings)
 	}
 	if sys, ok := catalog.Get(name); ok {
-		p, err := o.build(name, envSettings(sys))
+		p, err := o.build(name, o.envSettings(sys))
 		var missing *catalog.MissingOptionsError
 		if errors.As(err, &missing) {
 			vars := make([]string, len(missing.Options))
@@ -204,7 +213,7 @@ func (o Opener) openDirectory(ctx context.Context, id string) (transit.Provider,
 
 // openBlock opens the block of a system that is not in the catalog.
 func (o Opener) openBlock(sys directory.System, b directory.Block) (transit.Provider, error) {
-	settings, err := config.ExpandSettings(sys.ID, b.Settings(), sys.Needs)
+	settings, err := config.ExpandSettings(sys.ID, b.Settings(), sys.Needs, o.env())
 	if err != nil {
 		var missing *config.MissingEnvError
 		if errors.As(err, &missing) {
@@ -217,10 +226,10 @@ func (o Opener) openBlock(sys directory.System, b directory.Block) (transit.Prov
 
 // envSettings is the settings block for sys, with each required or
 // optional option that is set in the environment.
-func envSettings(sys catalog.System) map[string]any {
+func (o Opener) envSettings(sys catalog.System) map[string]any {
 	settings := map[string]any{"system": sys.ID}
 	for _, k := range sys.EnvOptions() {
-		if v := os.Getenv(sys.EnvName(k)); v != "" {
+		if v, _ := o.env()(sys.EnvName(k)); v != "" {
 			settings[k] = v
 		}
 	}

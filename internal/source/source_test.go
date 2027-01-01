@@ -49,6 +49,17 @@ func TestOpen(t *testing.T) {
 		t.Errorf("err = %v, want client_secret missing", err)
 	}
 
+	keys := map[string]string{"METRO_LISBOA_CLIENT_ID": "id", "METRO_LISBOA_CLIENT_SECRET": "secret"}
+	given := Opener{Env: func(name string) (string, bool) { v, ok := keys[name]; return v, ok }}
+	if _, err := given.Open(t.Context(), none, "metro-lisboa"); err != nil {
+		t.Errorf("keys from elsewhere: %v", err)
+	}
+	keys["TT_ELSEWHERE"] = "k"
+	listed := directory.System{ID: "mdb-1", Needs: []string{"TT_ELSEWHERE"}}
+	if _, err := given.openBlock(listed, directory.Block{Type: "gtfsrt", Options: map[string]any{"static_url": "https://example.org/${TT_ELSEWHERE}"}}); err != nil {
+		t.Errorf("a directory's system with keys from elsewhere: %v", err)
+	}
+
 	var te *TypeError
 	if _, err := o.Open(t.Context(), none, "nowhere"); !errors.As(err, &te) || te.Name != "nowhere" || !errors.Is(err, registry.ErrUnknownProvider) {
 		t.Errorf("err = %v, want a TypeError for an unknown provider", err)
@@ -61,11 +72,11 @@ func TestEnvSettingsOptional(t *testing.T) {
 		t.Fatal("tfl missing")
 	}
 	t.Setenv("TFL_APP_KEY", "")
-	if diff := cmp.Diff(map[string]any{"system": "tfl"}, envSettings(sys)); diff != "" {
+	if diff := cmp.Diff(map[string]any{"system": "tfl"}, Opener{}.envSettings(sys)); diff != "" {
 		t.Errorf("without the key (-want +got):\n%s", diff)
 	}
 	t.Setenv("TFL_APP_KEY", "k")
-	if diff := cmp.Diff(map[string]any{"system": "tfl", "app_key": "k"}, envSettings(sys)); diff != "" {
+	if diff := cmp.Diff(map[string]any{"system": "tfl", "app_key": "k"}, Opener{}.envSettings(sys)); diff != "" {
 		t.Errorf("with the key (-want +got):\n%s", diff)
 	}
 }

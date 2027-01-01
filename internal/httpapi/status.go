@@ -39,9 +39,9 @@ type quotaBody struct {
 
 func (a *api) status(*http.Request) (any, error) {
 	body := statusBody{
-		Configuration: configurationBody{LoadedAt: a.loadedAt, Error: a.newer, Unset: app.UnsetIn(a.File)},
+		Configuration: configurationBody{LoadedAt: a.loadedAt, Error: a.newer, Unset: a.App.UnsetIn(a.File)},
 		Quota:         []quotaBody{},
-		Keys:          app.Keys(a.File),
+		Keys:          a.App.Keys(a.File),
 	}
 	if a.mistaken() {
 		body.Configuration.Error = mistake

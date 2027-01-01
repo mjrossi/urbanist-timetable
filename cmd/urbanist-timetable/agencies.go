@@ -10,7 +10,6 @@ import (
 
 	"github.com/urfave/cli/v3"
 
-	"github.com/mjrossi/urbanist-timetable/internal/app"
 	"github.com/mjrossi/urbanist-timetable/internal/directory"
 	"github.com/mjrossi/urbanist-timetable/internal/display"
 	"github.com/mjrossi/urbanist-timetable/internal/recent"
@@ -157,7 +156,7 @@ func systemNote(s directory.System) string {
 	}
 	var needs []string
 	for _, v := range s.Needs {
-		if app.IsSet(v) {
+		if isSet(v) {
 			v += " (set)"
 		}
 		needs = append(needs, v)

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io/fs"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -59,7 +60,7 @@ func TestFileDescribesWhatIsWritten(t *testing.T) {
 func TestFileProviderReadsOnlyItsBlock(t *testing.T) {
 	t.Setenv("TT_FEED", "https://feed.example")
 	f := decode(t, fileSrc)
-	got, found, err := f.Provider("b")
+	got, found, err := f.Provider("b", os.LookupEnv)
 	if err != nil || !found {
 		t.Fatalf("b: found %v, err %v", found, err)
 	}
@@ -72,13 +73,13 @@ func TestFileProviderReadsOnlyItsBlock(t *testing.T) {
 	if diff := cmp.Diff(raw, f.Blocks()["b"]); diff != "" {
 		t.Errorf("expanding changed the file (-want +got):\n%s", diff)
 	}
-	if _, found, err := f.Provider("a"); err != nil || !found {
+	if _, found, err := f.Provider("a", os.LookupEnv); err != nil || !found {
 		t.Errorf("a: found %v, err %v; resolving it is left to the caller", found, err)
 	}
-	if _, found, err := f.Provider("c"); err != nil || found {
+	if _, found, err := f.Provider("c", os.LookupEnv); err != nil || found {
 		t.Errorf("c: found %v, err %v", found, err)
 	}
-	if _, _, err := decode(t, "[providers.b]\nkey = \"${TT_UNSET}\"\n").Provider("b"); err == nil || !strings.Contains(err.Error(), "TT_UNSET") {
+	if _, _, err := decode(t, "[providers.b]\nkey = \"${TT_UNSET}\"\n").Provider("b", os.LookupEnv); err == nil || !strings.Contains(err.Error(), "TT_UNSET") {
 		t.Errorf("unset variable in the block: err = %v", err)
 	}
 }

@@ -92,7 +92,7 @@ func addConfig(ctx context.Context, c *cli.Command) error {
 		return fmt.Errorf("config add: %w", err)
 	}
 
-	missing := app.MissingFor(existing.File, a.System, a.Block)
+	missing := core.MissingFor(existing.File, a.System, a.Block)
 	w := c.Root().Writer
 	if c.Bool("stdout") {
 		if _, err := io.WriteString(w, src); err != nil {
@@ -119,7 +119,7 @@ func addConfig(ctx context.Context, c *cli.Command) error {
 		return err
 	}
 	fmt.Fprintln(w, saved+".")
-	if vars := app.UnsetOptional(a.Block); len(vars) > 0 && added == "" {
+	if vars := core.UnsetOptional(a.Block); len(vars) > 0 && added == "" {
 		fmt.Fprintf(w, "Optional: %s in the environment.\n", strings.Join(vars, " and "))
 	}
 	printTry(w, a.System, missing, try)

@@ -35,9 +35,12 @@ func (a *api) system(ctx context.Context, id string) (*system, error) {
 	if err := checkID(id, "system"); err != nil {
 		return nil, err
 	}
+	if err := a.App.Allowed(a.File, id); err != nil {
+		return nil, err
+	}
 	name := id
 	if _, verified := catalog.Get(id); verified {
-		if n, ok := a.File.BlockFor(map[string]any{"system": id}, false); ok {
+		if n, ok := a.File.BlockFor(map[string]any{"system": id}, false); ok && a.App.Allowed(a.File, n) == nil {
 			name = n
 		}
 	}
@@ -123,15 +126,15 @@ type systemBody struct {
 }
 
 func (a *api) systemBody(sys directory.System, b directory.Block) systemBody {
-	missing := app.MissingFor(a.File, sys, b)
+	missing := a.App.MissingFor(a.File, sys, b)
 	return systemBody{
 		System: sys, Title: display.Clean(sys.Title()), Via: app.ViaOf("", b.Settings()), InfoURL: sys.InfoURL,
-		Unset: missing, OptionalUnset: app.UnsetOptional(b), ScheduleWithout: len(missing) > 0 && app.HasSchedule("", b.Settings()),
+		Unset: missing, OptionalUnset: a.App.UnsetOptional(b), ScheduleWithout: len(missing) > 0 && app.HasSchedule("", b.Settings()),
 	}
 }
 
 func (a *api) listSystems(r *http.Request) (any, error) {
-	all, err := catalog.All()
+	all, err := a.App.Offered()
 	if err != nil {
 		return nil, err
 	}
@@ -151,8 +154,11 @@ func (a *api) showSystem(r *http.Request) (any, error) {
 	if err := checkID(id, "system"); err != nil {
 		return nil, err
 	}
+	if err := a.App.Allowed(a.File, id); err != nil {
+		return nil, err
+	}
 	if _, ok := a.File.Blocks()[id]; ok {
-		title, settings, missing := titleOf(a.File, id), a.File.Blocks()[id], app.MissingIn(a.File, id)
+		title, settings, missing := titleOf(a.File, id), a.File.Blocks()[id], a.App.MissingIn(a.File, id)
 		return systemBody{
 			System: directory.System{ID: id, Agency: title, Source: directory.SourceGiven},
 			Title:  title, Via: app.ViaOf(id, settings), InfoURL: app.InfoURL(id, settings),
@@ -186,14 +192,14 @@ func (a *api) searchAgencies(r *http.Request) (any, error) {
 	}
 	key := strings.ToLower(q)
 	res, err := a.agencies.get(r.Context(), key, func(ctx context.Context) (directory.Results, error) {
-		return a.App.Dir.Search(ctx, q)
+		return a.App.Search(ctx, q)
 	})
 	if err != nil {
 		return nil, err
 	}
 	body := agenciesBody{Systems: make([]systemBody, len(res.Systems)), More: res.More, Suggestion: res.Suggestion, Transitland: !res.NoTransitland}
 	for i, s := range res.Systems {
-		body.Systems[i] = systemBody{System: s, Title: display.Clean(s.Title()), InfoURL: s.InfoURL, Unset: app.MissingFor(a.File, s, directory.Block{System: s.ID})}
+		body.Systems[i] = systemBody{System: s, Title: display.Clean(s.Title()), InfoURL: s.InfoURL, Unset: a.App.MissingFor(a.File, s, directory.Block{System: s.ID})}
 	}
 	if slices.ContainsFunc(res.Systems, func(s directory.System) bool { return s.Source == directory.SourceTransitland }) {
 		body.Credits = []app.Credit{app.SearchCredit}

@@ -241,22 +241,25 @@ func DefaultPath() string {
 	return filepath.Join(dir, "urbanist-timetable", "config.toml")
 }
 
+// Lookup finds a variable, such as an agency's key, as os.LookupEnv does.
+type Lookup = func(name string) (string, bool)
+
 // ExpandSettings expands ${NAME} references in a provider block's settings
-// from the environment, as File.Provider does, for blocks that come from
+// through lookup, as File.Provider does, for blocks that come from
 // elsewhere than the file. Only the names in allowed are read: such a block
 // is built from data the user did not write, and any other reference could
 // carry an unrelated secret to the data's chosen host. name labels errors.
-func ExpandSettings(name string, settings map[string]any, allowed []string) (map[string]any, error) {
+func ExpandSettings(name string, settings map[string]any, allowed []string, lookup Lookup) (map[string]any, error) {
 	missing := map[string]bool{}
 	var refused []string
-	lookup := func(v string) (string, bool) {
+	checked := func(v string) (string, bool) {
 		if !slices.Contains(allowed, v) {
 			refused = append(refused, v)
 			return "", false
 		}
-		return os.LookupEnv(v)
+		return lookup(v)
 	}
-	settings = expandTable(settings, expander(lookup, missing))
+	settings = expandTable(settings, expander(checked, missing))
 	if len(refused) > 0 {
 		return nil, fmt.Errorf("%s: refusing to read %s from the environment", name, strings.Join(slices.Compact(slices.Sorted(slices.Values(refused))), ", "))
 	}
