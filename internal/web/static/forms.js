@@ -1,5 +1,5 @@
 // The settings as form fields.
-import { badge, el, load, notice } from './parts.js';
+import { badge, button, el, hosted, load, notice } from './parts.js';
 
 const text = (v) => (Array.isArray(v) ? v.join('\n') : v && typeof v === 'object' ? labelLines(v) : v == null ? '' : String(v));
 const labelLines = (v) => Object.entries(v).map(([long, short]) => `${long} = ${short}`).join('\n');
@@ -355,7 +355,8 @@ export function place(e, fields, box) {
   const f = fields.find((f) => f.at === e.field && f.fail);
   if (f) f.fail(e.message);
   else {
-    box.replaceChildren(notice(e.message));
+    const again = hosted && e.status === 401 ? [el('div', 'actions', Object.assign(button('/welcome', 'How to sign in'), { target: '_blank' }))] : [];
+    box.replaceChildren(notice(e.message, '', ...again));
     box.scrollIntoView({ block: 'nearest' });
   }
 }

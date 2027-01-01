@@ -1,4 +1,4 @@
-import { $, aftermath, arrive, block, button, crumbs, el, flash, leave, link, load, notice, numeral, obtained, outside, Refusal, send, show } from './parts.js';
+import { $, aftermath, arrive, block, button, crumbs, el, flash, hosted, leave, link, load, notice, numeral, obtained, outside, Refusal, send, show, unanswered } from './parts.js';
 import { field, guide, leaving, more, place, unreachable, worded } from './forms.js';
 
 const root = $('settings');
@@ -114,11 +114,16 @@ function general() {
   const clock = settings.filter((s) => s.key.startsWith('clock.') && (config.clock || s.key === 'clock.url')).map(make);
   const rest = settings.filter((s) => !s.key.startsWith('clock.')).map(make);
   fields = [...clock, ...rest];
-  const state = el('p', '', config.clock ? 'Asking how it is doing\u2026' : 'Boards can also show on an Ulanzi TC002 with AWTRIX NG. Give its address if you have one.');
-  if (config.clock) clockState(state);
   titles(config.boards);
   const from = el('div', '', el('p', '', 'Asking\u2026'));
   origins(from);
+  if (hosted) {
+    const account = block('Your account', el('p', '', 'Your devices, a link for another one, and a copy of your boards.'), el('p', '', link('/account', 'Open your account')));
+    account.classList.add('amber');
+    return { parts: [part(1, 'Boards', boardList(config.boards)), part(2, 'These pages', ...nodes(rest))], beside: [account, block('Sources', from)] };
+  }
+  const state = el('p', '', config.clock ? 'Asking how it is doing\u2026' : 'Boards can also show on an Ulanzi TC002 with AWTRIX NG. Give its address if you have one.');
+  if (config.clock) clockState(state);
   const file = block('The file', el('p', '', 'All of this is kept in config.toml, which you can also edit by hand.'));
   file.classList.add('amber');
   return {
@@ -197,7 +202,7 @@ function removal(b) {
   ask.addEventListener('click', () => {
     const yes = Object.assign(el('button', 'primary', 'Remove it'), { type: 'button' });
     const no = Object.assign(el('button', '', 'Keep it'), { type: 'button' });
-    const text = el('p', '', el('b', '', `Remove ${b.name}?`), ' Its settings and the comments beside it in config.toml go too.');
+    const text = el('p', '', el('b', '', `Remove ${b.name}?`), hosted ? ' Its settings go too.' : ' Its settings and the comments beside it in config.toml go too.');
     const also = Object.assign(el('input'), { type: 'checkbox' });
     const sections = b.sections?.length ? [el('label', 'also', also, `Also remove [providers.${b.sections.join('] and [providers.')}], which only this board uses`)] : [];
     no.addEventListener('click', () => {
@@ -237,14 +242,14 @@ function draw() {
   let made = { parts: [], beside: [] };
   if (name === null) {
     crumbs(el('b', '', 'Settings'));
-    page.push(el('div', 'head', el('h1', '', 'Settings'), el('p', 'deck', 'Your boards, the clock, and how the times are written.')));
+    page.push(el('div', 'head', el('h1', '', 'Settings'), el('p', 'deck', hosted ? 'Your boards, your account, and how the times are written.' : 'Your boards, the clock, and how the times are written.')));
     made = general();
   } else {
     crumbs(link('/settings', 'Settings'), el('b', '', name));
     page.push(el('div', 'head', el('h1', '', name)));
     if (b) made = boardForm(b);
     else fields = [];
-    if (!b) problem.append(notice('There is no board with this name in the configuration.'));
+    if (!b) problem.append(notice('There is no board with this name.'));
     else if (config.writable && !b.editable) problem.append(notice('This board can only be changed in the file.', 'It is written on one line. Write it under its own [[boards]], then it can be changed here.'));
   }
   if (!config.writable) problem.append(notice('These settings can only be read.', config.read_only));
@@ -290,7 +295,7 @@ function refused(e) {
   if (e instanceof Refusal && e.status === 412) {
     const load = Object.assign(el('button', 'primary', 'Load the new values'), { type: 'button' });
     load.addEventListener('click', () => again(false));
-    problem.replaceChildren(notice('The configuration changed while you were editing, so nothing was saved.', 'What you typed is still here. Load the new values around it, check them, then save again.', el('div', 'actions', load)));
+    problem.replaceChildren(notice(`${hosted ? 'Your boards' : 'The configuration'} changed while you were editing, so nothing was saved.`, 'What you typed is still here. Load the new values around it, check them, then save again.', el('div', 'actions', load)));
     load.focus();
     return;
   }
@@ -338,12 +343,13 @@ async function save(event) {
 
 $('discard').addEventListener('click', () => draw());
 addEventListener('beforeunload', (e) => changed().length && e.preventDefault());
+addEventListener('signed-out', (e) => changed().length && e.preventDefault());
 
 const said = arrive();
 if (said) flash(said);
 try {
   config = await load('/config', AbortSignal.timeout(20_000));
 } catch (e) {
-  root.replaceChildren(el('div', 'head', el('h1', '', 'Settings')), notice(e instanceof Refusal ? e.message : 'Can\u2019t reach Urbanist Timetable. Check that it is running, then load this page again.'));
+  root.replaceChildren(el('div', 'head', el('h1', '', 'Settings')), notice(e instanceof Refusal ? e.message : unanswered('load this page again')));
 }
 if (config) draw();

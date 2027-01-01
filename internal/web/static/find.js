@@ -1,4 +1,4 @@
-import { $, aftermath, badge, block, crumbs, el, follow, keySteps, leave, link, load, notice, outside, Refusal, send, show, sources } from './parts.js';
+import { $, aftermath, badge, block, crumbs, el, follow, hosted, keySteps, leave, link, load, notice, outside, Refusal, send, show, sources, unanswered } from './parts.js';
 import { field as settingField, guide, place, slug, unreachable } from './forms.js';
 
 const params = new URLSearchParams(location.search);
@@ -24,7 +24,7 @@ function index(items) {
 }
 
 const message = (text) => [el('p', 'none', text)];
-const failure = (e) => message(e instanceof Refusal ? e.message : 'Can\u2019t reach Urbanist Timetable. Check that it is running, then search again.');
+const failure = (e) => message(e instanceof Refusal ? e.message : unanswered('search again'));
 
 // lookup is a card with a search that starts when typing stops. find returns
 // what to show for it, and what to credit for that; a newer search cancels it.
@@ -87,9 +87,9 @@ function agencies() {
     label: 'Agency or city',
     eyebrow: 'Look it up in the Timetable',
     title: 'Find a stop by agency or city.',
-    hint: 'Boston \u00b7 MTA \u00b7 Lisbon',
+    hint: hosted ? 'Boston \u00b7 MTA \u00b7 BART' : 'Boston \u00b7 MTA \u00b7 Lisbon',
     help: 'Type a city or an agency\u2019s name, then pick your stop.',
-    more: [el('div', 'try', el('span', '', 'Try one'), ...cities.map((c) => link(address({ q: c }), c)))],
+    more: hosted ? [] : [el('div', 'try', el('span', '', 'Try one'), ...cities.map((c) => link(address({ q: c }), c)))],
     busy: 'Searching\u2026',
     find: async (q, signal) => {
       const r = await load(`/agencies?${new URLSearchParams({ q })}`, signal);
@@ -115,7 +115,7 @@ async function verified() {
   } catch (e) {
     [known] = failure(e);
   }
-  $('rail').append(block('Checked by this project', known), others);
+  $('rail').append(...(hosted ? [block('What works here', known)] : [block('Checked by this project', known), others]));
 }
 
 // tags are the lines at a stop, and where they go.
@@ -157,6 +157,7 @@ async function stops() {
   }
   $('rail').append(block('The agency', el('p', 'title', s.title), ...(s.place ? [el('p', '', s.place)] : []), ...(loaded[s.via] ? [el('p', '', loaded[s.via])] : []), el('p', '', link('/find', 'Choose another'))));
   const key = keyOf(s);
+  if (!key && s.schedule_without) root.append(el('p', 'none', 'Live times are not available here yet, so you get the timetable.'));
   if (key?.schedule) root.append(el('p', 'none', 'Live times need a key. You can save a stop now, with its timetable, and add the key later. ', outside(key.url, 'Get a key')));
   else if (key) {
     // Its stops cannot be searched without the key either.
@@ -224,6 +225,9 @@ async function keepForm(title, key) {
   const form = el('form', 'form slip', head, el('div', 'slip-body', el('p', 'lead', lead), problem, ...fields.map((f) => f.node), el('div', 'actions', save)));
   form.noValidate = true;
   form.addEventListener('input', update);
+  let typed = false;
+  form.addEventListener('input', () => (typed = true));
+  addEventListener('signed-out', (e) => typed && e.preventDefault());
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
     save.disabled = true;
@@ -241,7 +245,7 @@ async function keepForm(title, key) {
       save.disabled = false;
       save.textContent = 'Save board';
       const field = e.field === 'layout' ? 'clock.layout' : e.field;
-      place(e instanceof Refusal ? { message: e.status === 412 ? 'The configuration changed at the same moment. Save again.' : e.message, field } : { message: unreachable }, fields, problem);
+      place(e instanceof Refusal ? { message: e.status === 412 ? 'Your boards changed at the same moment. Save again.' : e.message, field, status: e.status } : { message: unreachable }, fields, problem);
     }
   });
   const offer = (rows) => {
