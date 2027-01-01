@@ -140,6 +140,9 @@ func (s *Server) refuse(w http.ResponseWriter, r *http.Request, err error) {
 	default:
 		s.config.Log.WarnContext(r.Context(), "the configuration was not changed", slog.String("path", r.URL.Path), logs.Err(err))
 		p = fileProblem(err)
+		if s.config.Read != nil {
+			p = newProblem(http.StatusServiceUnavailable, "Your boards cannot be reached now. Try again in a moment.")
+		}
 		if errors.As(err, &failed) {
 			p = newProblem(http.StatusForbidden, notSaved(failed))
 		}

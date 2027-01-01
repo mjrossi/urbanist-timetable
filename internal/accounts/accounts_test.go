@@ -76,6 +76,7 @@ func TestInvite(t *testing.T) {
 	}
 	for name, want := range map[string]error{
 		"sam": ErrNameTaken, "": ErrBadName, " ": ErrBadName, strings.Repeat("é", 65): ErrBadName, "a\nb": ErrBadName,
+		"a\u2028b": ErrBadName, "Sam\u200b": ErrBadName, "\u202eSam": ErrBadName, "Zoë van Dijk": nil,
 		strings.Repeat("é", 64): nil,
 	} {
 		if _, err := s.Invite(t.Context(), name); !errors.Is(err, want) {
@@ -320,6 +321,77 @@ func TestTwoProcesses(t *testing.T) {
 		})
 	}
 	wg.Wait()
+
+	// Reading before it writes, a transaction must have its turn from the start.
+	for _, s := range []*Store{site, command} {
+		id := must[[]Account](t)(s.Accounts(t.Context()))[0].ID
+		if s == command {
+			id++
+		}
+		wg.Go(func() {
+			old := ""
+			for range 50 {
+				text := old + "x"
+				if err := s.SaveDocument(t.Context(), id, old, text); err != nil {
+					t.Error(err)
+					return
+				}
+				old = text
+			}
+		})
+	}
+	wg.Wait()
+}
+
+func TestOpenTogether(t *testing.T) {
+	var wg sync.WaitGroup
+	for range 10 {
+		path, c := filepath.Join(t.TempDir(), "accounts.db"), newClock()
+		for range 4 {
+			wg.Go(func() {
+				s, err := Open(t.Context(), path, c.now)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				_ = s.Close()
+			})
+		}
+	}
+	wg.Wait()
+}
+
+func TestExpiredAreForgotten(t *testing.T) {
+	s, c := newStore(t)
+	_, sam := member(t, s, "Sam")
+	must[string](t)(s.NewLink(t.Context(), sam.ID, DeviceLasts))
+	c.pass(SessionLasts)
+	if got := must[[]Session](t)(s.Sessions(t.Context(), sam.ID)); len(got) != 0 {
+		t.Errorf("sessions %+v", got)
+	}
+	if got := must[[]Account](t)(s.Accounts(t.Context())); !got[0].LastSeen.IsZero() {
+		t.Errorf("accounts %+v", got)
+	}
+	member(t, s, "Alex")
+	for table, want := range map[string]int{"links": 0, "sessions": 1} {
+		var n int
+		if err := s.db.QueryRowContext(t.Context(), "SELECT count(*) FROM "+table).Scan(&n); err != nil || n != want {
+			t.Errorf("%d %s, %v, want %d", n, table, err, want)
+		}
+	}
+}
+
+// The trigger stands for a session that ends just before it is renewed.
+func TestSessionEndsDuringItsRenewal(t *testing.T) {
+	s, c := newStore(t)
+	token, _ := member(t, s, "Sam")
+	c.pass(2 * day)
+	if _, err := s.db.ExecContext(t.Context(), `CREATE TRIGGER gone BEFORE UPDATE ON sessions BEGIN SELECT RAISE(IGNORE); END`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Session(t.Context(), token); !errors.Is(err, ErrNoSession) {
+		t.Errorf("%v, want ErrNoSession", err)
+	}
 }
 
 func TestOpen(t *testing.T) {
@@ -334,8 +406,17 @@ func TestOpen(t *testing.T) {
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
+	// As a restored backup can be.
+	if err := os.Chmod(path, 0o644); err != nil { //nolint:gosec // the test is about this
+		t.Fatal(err)
+	}
 	if all := must[[]Account](t)(openStore(t, path, c).Accounts(t.Context())); len(all) != 1 {
 		t.Errorf("accounts after opening again: %+v", all)
+	}
+	for _, suffix := range []string{"", "-wal"} {
+		if info, err := os.Stat(path + suffix); err != nil || info.Mode().Perm() != 0o600 {
+			t.Errorf("opened again, %q: %v, %v, want mode 0600", suffix, info, err)
+		}
 	}
 	missing := filepath.Join(dir, "no", "accounts.db")
 	if _, err := Open(t.Context(), missing, c.now); err == nil || !strings.Contains(err.Error(), missing) {

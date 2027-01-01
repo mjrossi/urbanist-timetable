@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mjrossi/urbanist-timetable/internal/config"
 	"github.com/mjrossi/urbanist-timetable/internal/configedit"
@@ -39,6 +40,10 @@ func TestCheckDocument(t *testing.T) {
 		}
 		return b.String()
 	}
+	var unknown strings.Builder
+	for i := range 4000 {
+		fmt.Fprintf(&unknown, "k%d = 0\n", i)
+	}
 	for name, tt := range map[string]struct{ text, key string }{
 		"nothing":          {"", ""},
 		"settings":         {"long_waits = \"time\"\nshow_timezone = true\n" + board + "window = \"2h\"\nper_row = 2\nlines = [\"A\"]\ndestinations = [\"Town\"]\nwalk_time = \"5m\"\n", ""},
@@ -66,7 +71,17 @@ func TestCheckDocument(t *testing.T) {
 		"too many boards":  {many(MaxBoards + 1), "boards"},
 		"too long":         {board + "#" + strings.Repeat("x", MaxDocument), "boards"},
 		"not TOML":         {"[[boards", "boards"},
-		"unknown setting":  {board + "secret = \"x\"\n", "boards"},
+		"unknown setting":  {board + "secret = \"x\"\n", "secret"},
+		"many unknown":     {board + unknown.String(), "k0"},
+		"longest":          {board + "window = \"24h\"\nwalk_time = \"24h\"\nper_row = 20\nkeep_canceled = true\n", ""},
+		"long window":      {board + "window = \"24h1m\"\n", "window"},
+		"long walk":        {board + "walk_time = \"2500000h\"\n", "walk_time"},
+		"stop's long walk": {"[[boards]]\nname = \"b\"\n[[boards.stops]]\nsystem = \"bart\"\nstop = \"1\"\nwalk_time = \"25h\"\n", "walk_time"},
+		"wide rows":        {board + "per_row = 2000000000\n", "per_row"},
+		"most stops":       {"[[boards]]\nname = \"b\"\nsystem = \"bart\"\nstops = [" + strings.Repeat("{stop = \"1\"},", MaxStops) + "]\n", ""},
+		"too many stops":   {"[[boards]]\nname = \"b\"\nsystem = \"bart\"\nstops = [" + strings.Repeat("{stop = \"1\"},", MaxStops+1) + "]\n", "stops"},
+		"one table":        {strings.Replace(board, "[[boards]]", "[boards]", 1), "boards"},
+		"two spellings":    {board + strings.Replace(strings.Replace(board, "[[boards]]", "[[Boards]]", 1), `"b"`, `"c"`, 1), "boards"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if tt.key == "" {
@@ -74,9 +89,13 @@ func TestCheckDocument(t *testing.T) {
 					t.Fatalf("the test's own text: %v", err)
 				}
 			}
+			start := time.Now()
 			err := CheckDocument(tt.text)
+			if took := time.Since(start); took > time.Second {
+				t.Errorf("took %s", took)
+			}
 			var bad *SettingError
-			if errors.As(err, &bad); (err == nil) != (tt.key == "") || bad != nil && bad.Key != tt.key {
+			if errors.As(err, &bad); (err == nil) != (tt.key == "") || bad != nil && bad.Key != tt.key && (name != "many unknown" || bad.Key[0] != 'k') {
 				t.Errorf("got %v, want key %q", err, tt.key)
 			}
 			if err != nil && bad == nil {

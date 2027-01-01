@@ -59,7 +59,7 @@ type Session struct {
 
 func checkName(name string) error {
 	if strings.TrimSpace(name) != name || name == "" || !utf8.ValidString(name) ||
-		utf8.RuneCountInString(name) > maxName || strings.ContainsFunc(name, unicode.IsControl) {
+		utf8.RuneCountInString(name) > maxName || strings.ContainsFunc(name, func(r rune) bool { return !unicode.IsPrint(r) }) {
 		return ErrBadName
 	}
 	return nil

@@ -42,7 +42,8 @@ func open(ctx context.Context, path string, now func() time.Time) (*Store, error
 	if err != nil {
 		return nil, err
 	}
-	if err := f.Close(); err != nil {
+	// The file can be older than this, such as a backup that was put back.
+	if err := errors.Join(f.Chmod(0o600), f.Close()); err != nil {
 		return nil, err
 	}
 	full, err := filepath.Abs(path)
@@ -75,8 +76,18 @@ func migrate(ctx context.Context, db *sql.DB) error {
 	if err != nil {
 		return err
 	}
-	_, err = p.Up(ctx)
-	return err
+	// Another process that opens the database at the same moment gets in the way
+	// of a migration, and has then made it.
+	for wait := 50 * time.Millisecond; ; wait *= 2 {
+		if _, err = p.Up(ctx); err == nil || wait > time.Second {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(wait):
+		}
+	}
 }
 
 // Close closes the database.
@@ -182,7 +193,7 @@ func (s *Store) Session(ctx context.Context, token string) (Session, error) {
 	if err != nil || now.Sub(found.Seen) < renewEvery {
 		return found, err
 	}
-	if _, err := s.db.ExecContext(ctx, `UPDATE sessions SET seen = ? WHERE id = ?`, now.Unix(), found.ID); err != nil {
+	if err := s.one(ctx, ErrNoSession, `UPDATE sessions SET seen = ? WHERE id = ?`, now.Unix(), found.ID); err != nil {
 		return Session{}, err
 	}
 	found.Seen, found.Renewed = at(now.Unix()), true

@@ -1,10 +1,12 @@
 package httpapi_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
@@ -55,6 +57,37 @@ func TestReadsFromElsewhere(t *testing.T) {
 	}
 	if files, err := os.ReadDir("."); err != nil || len(files) > 0 {
 		t.Errorf("made %v, %v", files, err)
+	}
+}
+
+func TestReadOnlyFolderDoesNotMatter(t *testing.T) {
+	text := hallBoard
+	d := elsewhere(t, &text, nil)
+	if err := os.Chmod(".", 0o500); err != nil { //nolint:gosec // a folder needs to be searchable
+		t.Fatal(err)
+	}
+	if w := d.send(http.MethodGet, "/config", "", nil); !strings.Contains(w.Body.String(), `"writable":true`) {
+		t.Errorf("config: %d %s", w.Code, w.Body)
+	}
+}
+
+func TestReadFails(t *testing.T) {
+	var log bytes.Buffer
+	a := &app.App{Now: func() time.Time { return now }}
+	failing := func(context.Context) (app.File, error) { return app.File{}, errors.New("database is locked") }
+	d := &desk{t: t, h: httpapi.New(httpapi.Config{
+		App: a, Log: slog.New(slog.NewTextHandler(&log, nil)), Read: failing, Save: func(app.File, string) error { return nil },
+	}, state(t, hallBoard, map[string]transit.Provider{"bart": town{}}))}
+	for _, w := range []*httptest.ResponseRecorder{
+		d.send(http.MethodGet, "/config", "", nil),
+		d.send(http.MethodDelete, "/boards/hall", "", match(`"x"`)),
+	} {
+		if w.Code != http.StatusServiceUnavailable || strings.Contains(w.Body.String(), "file") || strings.Contains(w.Body.String(), "locked") {
+			t.Errorf("%d %s, want 503 without the cause", w.Code, w.Body)
+		}
+	}
+	if n := strings.Count(log.String(), "database is locked"); n != 2 {
+		t.Errorf("the cause is logged %d times, want 2", n)
 	}
 }
 

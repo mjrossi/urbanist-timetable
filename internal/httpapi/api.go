@@ -27,7 +27,8 @@ type Config struct {
 	// Save writes text to the file and has the server answer from it, as Set
 	// does, before it returns. Nil means that nothing can be changed.
 	Save func(f app.File, text string) error
-	// Read gives what Save replaces. Nil reads the App's configuration file.
+	// Read gives what Save replaces, decoded and valid as ReadForChange has it.
+	// Nil reads the App's configuration file.
 	Read func(ctx context.Context) (app.File, error)
 	// VersionKey makes servers with the same one agree on versions. Nil means
 	// one of its own.
