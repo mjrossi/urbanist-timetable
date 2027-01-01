@@ -7,23 +7,29 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
 	"github.com/mjrossi/urbanist-timetable/internal/app"
-	"github.com/mjrossi/urbanist-timetable/internal/config"
-	"github.com/mjrossi/urbanist-timetable/internal/directory"
 )
 
-// Config is what the API answers from.
+// Config is what the API needs besides the configuration of the boards.
 type Config struct {
 	App *app.App
-	// File is empty when there is no configuration file.
-	File  *config.File
-	Saved app.Saved
-	// OpenErr is why Saved is empty, when opening it failed.
-	OpenErr error
-	Log     *slog.Logger
+	Log *slog.Logger
+	// Clock says how the clock is doing. Nil means there is none.
+	Clock func() app.ClockState
+}
+
+// Server answers the API. Create it with New.
+type Server struct {
+	config Config
+	mux    *http.ServeMux
+	// mu makes calls of Set take turns.
+	mu  sync.Mutex
+	now atomic.Pointer[api]
 }
 
 const (
@@ -38,39 +44,22 @@ const (
 	maxStops   = 50
 )
 
-type api struct {
-	Config
-	boards     *memo[fetched]
-	departures *memo[fetched]
-	agencies   *memo[directory.Results]
-	stops      *memo[stopsBody]
-	systems    *pool
-}
-
 // New returns the routes under /api/v1/, and /healthz.
-func New(c Config) http.Handler {
-	a := &api{
-		Config:     c,
-		boards:     newMemo[fetched](departuresTTL, max(len(c.Saved.Boards), 1)),
-		departures: newMemo[fetched](departuresTTL, maxAnswers),
-		agencies:   newMemo[directory.Results](searchTTL, maxAnswers),
-		stops:      newMemo[stopsBody](searchTTL, maxAnswers),
-	}
-	a.systems = newPool(a.openSystem)
-	if a.mistaken() {
-		c.Log.Error("the boards cannot be read", slog.Any("err", c.OpenErr))
-	}
+func New(c Config, st State) *Server {
+	s := &Server{config: c}
+	s.Set(st)
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "ok\n") })
-	for route, h := range map[string]func(*http.Request) (any, error){
-		"/departures":              a.savedDepartures,
-		"/agencies":                a.searchAgencies,
-		"/systems":                 a.listSystems,
-		"/systems/{id}":            a.showSystem,
-		"/systems/{id}/stops":      a.searchStops,
-		"/systems/{id}/departures": a.stopDepartures,
+	for route, h := range map[string]func(*api, *http.Request) (any, error){
+		"/departures":              (*api).savedDepartures,
+		"/agencies":                (*api).searchAgencies,
+		"/status":                  (*api).status,
+		"/systems":                 (*api).listSystems,
+		"/systems/{id}":            (*api).showSystem,
+		"/systems/{id}/stops":      (*api).searchStops,
+		"/systems/{id}/departures": (*api).stopDepartures,
 	} {
-		mux.HandleFunc("GET /api/v1"+route, a.handle(h))
+		mux.HandleFunc("GET /api/v1"+route, s.handle(h))
 	}
 	mux.HandleFunc("/api/v1/", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
@@ -79,15 +68,15 @@ func New(c Config) http.Handler {
 		}
 		writeProblem(w, newProblem(http.StatusNotFound, "There is nothing at this address."))
 	})
-	return mux
+	s.mux = mux
+	return s
 }
 
-// mistaken reports a configuration that has boards, but cannot be read.
-func (a *api) mistaken() bool { return a.OpenErr != nil && !errors.Is(a.OpenErr, app.ErrNoBoards) }
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.mux.ServeHTTP(w, r) }
 
-func (a *api) handle(h func(*http.Request) (any, error)) http.HandlerFunc {
+func (s *Server) handle(h func(*api, *http.Request) (any, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		body, err := h(r)
+		body, err := h(s.now.Load(), r)
 		if err == nil {
 			writeJSON(w, body)
 			return
@@ -102,7 +91,7 @@ func (a *api) handle(h func(*http.Request) (any, error)) http.HandlerFunc {
 			p = newProblem(http.StatusBadGateway, explain(err, "This could not be loaded."))
 		}
 		if p.Status >= http.StatusInternalServerError {
-			a.Log.WarnContext(r.Context(), "request failed", slog.String("path", r.URL.Path), slog.Any("err", err))
+			s.config.Log.WarnContext(r.Context(), "request failed", slog.String("path", r.URL.Path), slog.Any("err", err))
 		}
 		writeProblem(w, p)
 	}

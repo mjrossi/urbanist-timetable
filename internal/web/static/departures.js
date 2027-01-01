@@ -18,7 +18,7 @@ follow('/departures', {
             el('h2', '', 'Add your first board'),
             el('p', '', 'A board is a stop whose departures show here, and on the clock if you have one. ', link('/find', 'Find a stop'), ', then add it where Urbanist Timetable runs:'),
             el('pre', '', el('code', '', 'urbanist-timetable config add')),
-            el('p', '', 'Restart it to see the board here.'),
+            el('p', '', 'It shows here within a minute.'),
           ),
         ],
 });

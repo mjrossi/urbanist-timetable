@@ -33,13 +33,13 @@ type Board struct {
 // Output implements scheduler.Output for one clock. Each board is pushed as
 // an app named after the board.
 type Output struct {
+	mu     sync.Mutex
 	pusher Pusher
 	boards map[string]Board
-
-	mu sync.Mutex
-	// pushed is when each board's last push returned, even with an error,
-	// since the clock may have applied it.
-	pushed map[string]time.Time
+	// ends is when the app of each board's last push leaves the clock by
+	// itself, or zero for never. A failed push counts, since the clock may
+	// have applied it.
+	ends map[string]time.Time
 }
 
 var _ scheduler.Output = (*Output)(nil)
@@ -47,12 +47,26 @@ var _ scheduler.Output = (*Output)(nil)
 // New returns an output for the given boards, keyed by board name. pusher
 // may be nil when the output is used only to build apps.
 func New(pusher Pusher, boards map[string]Board) *Output {
-	return &Output{pusher: pusher, boards: boards, pushed: map[string]time.Time{}}
+	return &Output{pusher: pusher, boards: boards, ends: map[string]time.Time{}}
+}
+
+// Set replaces the connection to the same clock, and the boards.
+func (o *Output) Set(pusher Pusher, boards map[string]Board) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.pusher, o.boards = pusher, boards
+}
+
+func (o *Output) current() (Pusher, map[string]Board) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.pusher, o.boards
 }
 
 // App renders a snapshot into the payload pushed to the clock.
 func (o *Output) App(snap scheduler.Snapshot) (awtrix.App, error) {
-	b, ok := o.boards[snap.Board]
+	_, boards := o.current()
+	b, ok := boards[snap.Board]
 	if !ok {
 		return awtrix.App{}, fmt.Errorf("clock: no settings for board %q", snap.Board)
 	}
@@ -77,16 +91,21 @@ var errNoPusher = errors.New("clock: output has no pusher")
 
 // Publish implements scheduler.Output.
 func (o *Output) Publish(ctx context.Context, snap scheduler.Snapshot) error {
-	if o.pusher == nil {
+	pusher, _ := o.current()
+	if pusher == nil {
 		return errNoPusher
 	}
 	app, err := o.App(snap)
 	if err != nil {
 		return err
 	}
-	err = o.pusher.PushApp(ctx, snap.Board, app)
+	err = pusher.PushApp(ctx, snap.Board, app)
+	var end time.Time
+	if app.LifetimeMs > 0 {
+		end = time.Now().Add(time.Duration(app.LifetimeMs) * time.Millisecond)
+	}
 	o.mu.Lock()
-	o.pushed[snap.Board] = time.Now()
+	o.ends[snap.Board] = end
 	o.mu.Unlock()
 	return err
 }
@@ -94,19 +113,19 @@ func (o *Output) Publish(ctx context.Context, snap scheduler.Snapshot) error {
 // Withdraw implements scheduler.Output. Once the app's lifetime has passed it
 // has left the clock by itself, so nothing is sent.
 func (o *Output) Withdraw(ctx context.Context, board string) error {
-	if o.pusher == nil {
+	pusher, _ := o.current()
+	if pusher == nil {
 		return errNoPusher
 	}
 	if o.expired(board) {
 		return nil
 	}
-	return o.pusher.ExpireApp(ctx, board)
+	return pusher.ExpireApp(ctx, board)
 }
 
 func (o *Output) expired(board string) bool {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	last, ok := o.pushed[board]
-	lifetime := o.boards[board].Lifetime
-	return ok && lifetime > 0 && time.Since(last) > lifetime
+	end := o.ends[board]
+	return !end.IsZero() && time.Now().After(end)
 }

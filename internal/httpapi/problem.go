@@ -58,6 +58,9 @@ func notSet(vars []string) string {
 // seeLog ends a sentence about an error whose text could hold a secret.
 const seeLog = " The log says why."
 
+// mistake is all that is told of a mistake in the configuration file.
+const mistake = "The configuration file has a mistake." + seeLog
+
 // explain says what is wrong in words that are safe to show, or otherwise
 // that the log has them.
 func explain(err error, otherwise string) string {

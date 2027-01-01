@@ -92,6 +92,20 @@ func (m *memo[T]) old(c *call[T]) bool {
 	return age < 0 || age >= m.ttl
 }
 
+// adopt takes over the answer for key from another memo, or the wait for it. Its
+// load must not fail, since only the other would drop the error.
+func (m *memo[T]) adopt(from *memo[T], key string) {
+	from.mu.Lock()
+	c := from.entries[key]
+	from.mu.Unlock()
+	if c == nil {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.entries[key] = c
+}
+
 // forget drops the answer for key.
 func (m *memo[T]) forget(key string) {
 	m.mu.Lock()
@@ -136,8 +150,6 @@ const (
 
 // pool keeps the systems that searches opened.
 type pool struct {
-	open func(ctx context.Context, id string) (*system, error)
-
 	mu      sync.Mutex
 	systems map[string]*pooled
 }
@@ -148,18 +160,16 @@ type pooled struct {
 	idle *time.Timer
 }
 
-func newPool(open func(ctx context.Context, id string) (*system, error)) *pool {
-	return &pool{open: open, systems: map[string]*pooled{}}
-}
+func newPool() *pool { return &pool{systems: map[string]*pooled{}} }
 
-func (p *pool) get(ctx context.Context, id string) (*system, error) {
+func (p *pool) get(ctx context.Context, id string, open func(ctx context.Context, id string) (*system, error)) (*system, error) {
 	p.mu.Lock()
 	e, ok := p.systems[id]
 	if !ok {
 		p.makeRoom()
 		e = &pooled{}
 		e.idle = time.AfterFunc(idleTime, func() { p.drop(id, e) })
-		e.call = start(ctx, func(ctx context.Context) (*system, error) { return p.open(ctx, id) }, func(c *call[*system]) {
+		e.call = start(ctx, func(ctx context.Context) (*system, error) { return open(ctx, id) }, func(c *call[*system]) {
 			if c.err != nil {
 				p.drop(id, e)
 			}

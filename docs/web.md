@@ -5,8 +5,10 @@ stops, and runs the clock if you have one. It is part of the same program as the
 terminal commands.
 
 It shows departures and does not change anything yet: add and edit boards with
-`config add` and `config edit`, then restart it. Instructions for Docker come with
-the next versions; until then, the image's default command is still `clock run`.
+`config add` and `config edit`, or in the file. It
+[follows the file](#changing-the-configuration), so there is no need to restart
+it. Full instructions for Docker come with the next versions; until then, the
+image's default command is still `clock run`.
 
 ## On a laptop
 
@@ -62,6 +64,36 @@ departures and pushes them. Pass the same `--state` file.
 If the clock cannot start, for example because its password's variable is not set,
 the pages still work, and the log says what is missing.
 
+## Changing the configuration
+
+Save `config.toml`, by hand or with `config add`, `config edit` or
+`config remove`. `serve` uses the change after 5 to 10 seconds, and open pages show
+it at their next refresh.
+
+- **On the clock,** only the boards that changed start again. A board that you
+  removed or renamed leaves at once, or within its `lifetime` when the clock does
+  not answer. One that you pointed at another stop leaves until that stop's times
+  have loaded. Changing the `[clock]` table restarts every board, and changing or
+  removing its address takes them off the old clock.
+- **A mistake** does no harm: the pages and the clock keep the boards from before
+  it, the page says so, and the log says what is wrong. The same goes for deleting
+  the file. Removing every board from it does clear the clock.
+- **A variable that is not set** is named on the boards that need it. The clock
+  keeps its earlier boards until every variable is set.
+- **Restart `serve`** after setting a variable, since a program reads its
+  environment once, and after changing one of the settings below.
+
+In Docker, mount the folder that holds `config.toml`, not only the file. Most
+editors, and `config add`, save by putting a new file in place of the old one, and a
+container with only the file mounted keeps seeing the old one:
+
+```bash
+docker run -d --name urbanist-timetable --restart unless-stopped \
+  -v "$PWD/config:/config:ro" -v timetable-data:/data \
+  -p 8080:8080 -e TIMETABLE_LISTEN=0.0.0.0:8080 \
+  ghcr.io/mjrossi/urbanist-timetable:latest serve
+```
+
 ## Settings
 
 | Flag | Variable | Default |
@@ -96,7 +128,8 @@ runs.
 |---|---|
 | "Urbanist Timetable does not answer to this name" | Open it by IP address, or allow the name with `--public-url` |
 | "address already in use" | Another program has the port: choose one with `--listen 127.0.0.1:8090` |
-| "The configuration file has a mistake" | Run `urbanist-timetable config validate`, fix it, and restart |
+| "The configuration file has a mistake" | Run `urbanist-timetable config validate` and fix it |
 | "… is not set where Urbanist Timetable runs" | Set that variable for `serve`, and restart |
 | "Loading" for minutes | A schedule is downloading for the first time. Large ones, such as Helsinki's, take a while |
-| A new board does not show | Restart `serve` |
+| "The configuration file is gone", but it is there | In Docker, [mount the folder](#changing-the-configuration), not the file: the container lost sight of it when it was replaced |
+| A change does not show within a minute | Look in the log for a mistake. In Docker, [mount the folder](#changing-the-configuration), not the file |

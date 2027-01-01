@@ -179,6 +179,7 @@ export function follow(path, { after, empty }) {
       const now = Date.parse(data.at) + age;
       const boards = data.boards.map((b) => board(b, now, data.long_waits, age));
       if (data.error) boards.push(el('p', 'notice', data.error));
+      if ($('before')) show($('before'), data.notice_error ? [el('p', 'notice', data.notice_error)] : []);
       show($('boards'), boards.length ? boards : empty(data));
       show($('after'), [...(boards.length && !data.error ? [legend()] : []), ...after(data), credits(data.credits, data.notice)]);
       $('updated').textContent = new Date(got).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
@@ -191,11 +192,13 @@ export function follow(path, { after, empty }) {
     $('connection-age').textContent = `${data ? `These times are ${old} old. ` : ''}Trying again every 30 seconds.`;
   };
 
-  // keep puts back what a board had while its next answer is loading.
+  // keep puts back what a board had while its next answer is loading. The
+  // configuration can change in between, and with it the board's stops.
   const keep = (next) => {
-    next.boards = next.boards.map((b, i) => {
-      const old = data?.boards[i];
-      return b.loading && old?.rows.length && old.name === b.name ? old : b;
+    const id = (b) => JSON.stringify([b.name, b.stops]);
+    next.boards = next.boards.map((b) => {
+      const old = data?.boards.find((o) => id(o) === id(b));
+      return b.loading && old?.rows.length ? old : b;
     });
     return next;
   };

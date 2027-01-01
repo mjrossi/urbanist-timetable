@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -260,5 +261,175 @@ func TestServeWarnsWhenOpenToTheNetwork(t *testing.T) {
 				t.Errorf("%d warnings, want %d:\n%s", got, tt.want, log)
 			}
 		})
+	}
+}
+
+// follow has serve look at its file often, and returns a function that changes
+// the file and one that waits until something holds.
+func follow(t *testing.T) (save func(string), until func(what string, ok func() bool)) {
+	t.Helper()
+	before := reloadEvery
+	reloadEvery = 20 * time.Millisecond
+	t.Cleanup(func() { reloadEvery = before })
+	save = func(src string) {
+		t.Helper()
+		if err := os.WriteFile(os.Getenv("TIMETABLE_CONFIG"), []byte(src), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	until = func(what string, ok func() bool) {
+		t.Helper()
+		for range 1000 {
+			if ok() {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		t.Fatalf("waited in vain for: %s", what)
+	}
+	return save, until
+}
+
+// fakeClock is a clock on the network, and the paths it was sent.
+func fakeClock(t *testing.T) (address string, sent func(part string) bool) {
+	t.Helper()
+	var paths sync.Map
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { paths.Store(r.URL.String(), true) }))
+	t.Cleanup(srv.Close)
+	return srv.URL, func(part string) (found bool) {
+		paths.Range(func(k, _ any) bool { found = strings.Contains(k.(string), part); return !found })
+		return found
+	}
+}
+
+const secondBoard = "[[boards]]\nname = \"tram\"\nsystem = \"demo\"\nstop = \"s2\"\n"
+
+func TestServeFollowsTheFile(t *testing.T) {
+	save, until := follow(t)
+	clock, sent := fakeClock(t)
+	head := "[clock]\nurl = \"" + clock + "\"\n"
+	at, log, stop := startServe(t, head+webConfig)
+	page := func(part string) func() bool {
+		return func() bool {
+			_, body := fetchPage(t, at+"/api/v1/departures", nil)
+			return strings.Contains(body, part)
+		}
+	}
+	until("the first push", func() bool { return sent("metro") })
+
+	save(head + webConfig + secondBoard)
+	until("the new board on the page", page(`"name":"tram"`))
+	until("the new board on the clock", func() bool { return sent("tram") })
+
+	save(head + "[[boards]\n")
+	until("the notice", page("notice_error"))
+	if !page(`"name":"tram"`)() {
+		t.Error("a mistake took the boards away")
+	}
+	time.Sleep(10 * reloadEvery)
+	if n := strings.Count(log.String(), "level=ERROR"); n != 1 {
+		t.Errorf("%d errors in the log, want 1:\n%s", n, log)
+	}
+
+	if err := os.Remove(os.Getenv("TIMETABLE_CONFIG")); err != nil {
+		t.Fatal(err)
+	}
+	until("the notice that it is gone", page("is gone"))
+	if !strings.Contains(log.String(), os.Getenv("TIMETABLE_CONFIG")) {
+		t.Errorf("the log does not name the missing file:\n%s", log)
+	}
+
+	save(head + webConfig)
+	until("the notice to go", func() bool { return !page("notice_error")() && !page("tram")() })
+	if err := stop(); !errors.Is(err, context.Canceled) {
+		t.Errorf("err = %v, want canceled", err)
+	}
+}
+
+func TestServeStartsWithALaterFile(t *testing.T) {
+	save, until := follow(t)
+	clock, sent := fakeClock(t)
+	at, log, _ := startServe(t, "")
+	if !strings.Contains(log.String(), os.Getenv("TIMETABLE_CONFIG")) {
+		t.Errorf("the log does not name the missing file:\n%s", log)
+	}
+	save(webConfig)
+	until("the board", func() bool {
+		_, body := fetchPage(t, at+"/api/v1/departures", nil)
+		return strings.Contains(body, "metro")
+	})
+	save("[clock]\nurl = \"" + clock + "\"\n" + webConfig)
+	until("the first push", func() bool { return sent("metro") })
+	until("the status", func() bool {
+		_, body := fetchPage(t, at+"/api/v1/status", nil)
+		return strings.Contains(body, `"state":"running"`)
+	})
+}
+
+// The clock does not answer, so taking a board off it waits.
+func TestServeStopsDuringAReload(t *testing.T) {
+	save, until := follow(t)
+	var hang, hung atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		if hang.Load() {
+			// Without this, the server does not notice that the client left.
+			_, _ = io.Copy(io.Discard, r.Body)
+			hung.Store(true)
+			<-r.Context().Done()
+		}
+	}))
+	defer srv.Close()
+	head := "[clock]\nurl = \"" + srv.URL + "\"\n"
+	at, _, stop := startServe(t, head+webConfig+secondBoard)
+	until("the clock", func() bool {
+		_, body := fetchPage(t, at+"/api/v1/status", nil)
+		return strings.Contains(body, `"state":"running"`)
+	})
+	time.Sleep(200 * time.Millisecond)
+	hang.Store(true)
+	save(head + webConfig)
+	until("the reload to wait", hung.Load)
+	began := time.Now()
+	if err := stop(); !errors.Is(err, context.Canceled) || time.Since(began) > 4*time.Second {
+		t.Errorf("err = %v after %v", err, time.Since(began))
+	}
+}
+
+// Saving the file again must not start a long download again, nor must undoing
+// a mistake.
+func TestServeDownloadsAScheduleOnce(t *testing.T) {
+	save, until := follow(t)
+	clock, _ := fakeClock(t)
+	var downloads, aborted atomic.Int32
+	agency := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		downloads.Add(1)
+		<-r.Context().Done()
+		aborted.Add(1)
+	}))
+	defer agency.Close()
+	src := func(address, more string) string {
+		return "[clock]\nurl = \"" + clock + "\"\n[providers.town]\nstatic_url = \"" + address + "\"\n[[boards]]\nname = \"town\"\nsystem = \"town\"\nstop = \"1\"\n" + more
+	}
+	at, _, stop := startServe(t, src(agency.URL, ""))
+	until("the download", func() bool { return downloads.Load() == 1 })
+	for _, more := range []string{"per_row = 1\n", "per_row = 2\n"} {
+		save(src(agency.URL, more))
+		time.Sleep(10 * reloadEvery)
+	}
+	save(src("htp://example.org/g.zip", "per_row = 2\n"))
+	until("the clock to be kept", func() bool {
+		_, body := fetchPage(t, at+"/api/v1/status", nil)
+		return strings.Contains(body, `"state":"kept"`)
+	})
+	save(src(agency.URL, "per_row = 2\n"))
+	until("the clock to go on", func() bool {
+		_, body := fetchPage(t, at+"/api/v1/status", nil)
+		return strings.Contains(body, `"state":"running"`)
+	})
+	if downloads.Load() != 1 || aborted.Load() != 0 {
+		t.Errorf("%d downloads and %d aborted, want 1 and 0", downloads.Load(), aborted.Load())
+	}
+	if err := stop(); !errors.Is(err, context.Canceled) {
+		t.Errorf("err = %v, want canceled", err)
 	}
 }

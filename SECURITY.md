@@ -79,7 +79,9 @@ meant for one household, not the public internet.
   `http://192.0.2.7:8080`, browsers do not say which site a request comes from.
 - **Feed text** reaches the page only as text, and the content security policy
   allows no inline script or style and nothing from another site.
-- **Answers hold no secrets.** They name variables, never values. An error that is
+- **Answers hold no secrets.** They name variables, never values.
+  `/api/v1/status` also tells whether the clock runs, and the requests it is
+  expected to make, but not its address. An error that is
   not known to be safe is told as "The log says why", and a server's own message
   is left out, since it could repeat a key (`explain` in `internal/httpapi`).
 - **The web app takes no feed addresses**, only the IDs of systems, so a visitor

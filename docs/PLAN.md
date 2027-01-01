@@ -37,10 +37,9 @@ release ships the image and binaries for Linux, macOS and Windows. A
 Homebrew tap and a mise or aqua registry entry wait until someone asks:
 `mise use github:...` already works without one.
 
-The web app (`serve`) is being built in steps: it shows departures and finds
-stops now. Next, it follows changes to the configuration without a restart, and
-then boards and settings can be changed in the browser, with a Compose file for a
-home server.
+The web app (`serve`) is being built in steps: it shows departures,
+finds stops and follows changes to the configuration now. Next, boards and
+settings can be changed in the browser, with a Compose file for a home server.
 
 ## Data sources: agencies are data, adapters are code
 

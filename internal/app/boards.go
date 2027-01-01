@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"reflect"
 	"slices"
 	"time"
 
@@ -87,23 +88,47 @@ type Saved struct {
 	// Providers are by section name, shared by the boards that read them.
 	Providers map[string]transit.Provider
 	Notes     []ScheduleOnly
+	// Broken says why a section could not be opened. Its provider always fails.
+	Broken map[string]error
+	opened map[string]opened
+	// earlier is what worked before a section that does not work now, so that
+	// undoing a mistake loads nothing again.
+	earlier map[string]opened
 }
 
+// opened is a provider and the settings it was opened with.
+type opened struct {
+	provider transit.Provider
+	settings map[string]any
+	// missing are the variables of its keys that are not set. scheduleOnly is
+	// set when it gives its schedule without them.
+	missing      []string
+	scheduleOnly bool
+	// err is why it could not be opened. provider then always fails.
+	err error
+}
+
+// limited reports one that could not be opened, or lacks keys.
+func (o opened) limited() bool { return o.err != nil || len(o.missing) > 0 }
+
 // OpenSaved opens every board of file. A source that cannot be opened fails
-// only the boards that read it.
-func (a *App) OpenSaved(file *config.File) (Saved, error) { return a.open(file, nil, true) }
+// only the boards that read it. Providers of prev whose settings are the same
+// are used again, with what they have loaded.
+func (a *App) OpenSaved(file *config.File, prev Saved) (Saved, error) {
+	return a.open(file, nil, true, prev)
+}
 
 // Boards returns the boards of file called names, or every board when names is
 // nil. It builds only the providers they use, and systems whose keys are not
 // set stop no other. notes are set with an error too.
 func (a *App) Boards(file *config.File, names []string) (boards []SavedBoard, notes []ScheduleOnly, err error) {
-	s, err := a.open(file, names, false)
+	s, err := a.open(file, names, false, Saved{})
 	return s.Boards, s.Notes, err
 }
 
 // open opens the boards called names, or all of them when names is nil. With
 // tolerant, a source that cannot be opened becomes one that always fails.
-func (a *App) open(file *config.File, names []string, tolerant bool) (Saved, error) {
+func (a *App) open(file *config.File, names []string, tolerant bool, prev Saved) (Saved, error) {
 	cfg, missing, err := file.ConfigWithoutKeys(os.LookupEnv)
 	if err != nil {
 		return Saved{}, err
@@ -122,13 +147,42 @@ func (a *App) open(file *config.File, names []string, tolerant bool) (Saved, err
 	if len(saved) == 0 {
 		return Saved{}, ErrNoBoards
 	}
-	provs, notes, err := a.openWithoutKeys(blocksFor(cfg, saved), missing, tolerant)
-	out := Saved{Providers: provs, Notes: notes}
+	out := Saved{Providers: map[string]transit.Provider{}, Broken: map[string]error{}, opened: map[string]opened{}, earlier: map[string]opened{}}
+	toOpen := blocksFor(cfg, saved)
+	for name, settings := range toOpen {
+		for _, o := range []opened{prev.opened[name], prev.earlier[name]} {
+			if o.provider != nil && reflect.DeepEqual(o.settings, settings) {
+				out.opened[name] = o
+				delete(toOpen, name)
+				break
+			}
+		}
+	}
+	err = a.openWithoutKeys(toOpen, missing, tolerant, out.opened)
+	for _, name := range slices.Sorted(maps.Keys(out.opened)) {
+		o := out.opened[name]
+		out.Providers[name] = o.provider
+		if o.err != nil {
+			out.Broken[name] = o.err
+		}
+		if o.scheduleOnly {
+			out.Notes = append(out.Notes, ScheduleOnly{System: name, Vars: o.missing})
+		}
+		if !o.limited() {
+			continue
+		}
+		for _, e := range []opened{prev.opened[name], prev.earlier[name]} {
+			if e.provider != nil && !e.limited() {
+				out.earlier[name] = e
+				break
+			}
+		}
+	}
 	if err != nil {
 		return out, err
 	}
 	for _, b := range saved {
-		sb, err := SchedulerBoard(cfg, b, provs)
+		sb, err := SchedulerBoard(cfg, b, out.Providers)
 		if err != nil {
 			return out, err
 		}
@@ -137,46 +191,40 @@ func (a *App) open(file *config.File, names []string, tolerant bool) (Saved, err
 	return out, nil
 }
 
-// openWithoutKeys opens blocks. One whose keys are missing gives its schedule,
-// or fails only the boards that read it.
-func (a *App) openWithoutKeys(blocks map[string]map[string]any, missing map[string][]string, tolerant bool) (map[string]transit.Provider, []ScheduleOnly, error) {
+// openWithoutKeys opens blocks into out. One whose keys are missing gives its
+// schedule, or fails only the boards that read it.
+func (a *App) openWithoutKeys(blocks map[string]map[string]any, missing map[string][]string, tolerant bool, out map[string]opened) error {
 	o := a.Opener()
-	var notes []ScheduleOnly
-	keyless := map[string]transit.Provider{}
 	for _, name := range slices.Sorted(maps.Keys(blocks)) {
-		vars := missing[name]
+		settings, vars := blocks[name], missing[name]
 		if len(vars) == 0 {
 			continue
 		}
-		p, hasSchedule, err := o.OpenWithoutKeys(name, blocks[name], vars)
-		if err != nil && tolerant {
-			p, err = source.Failing(err), nil
-		}
+		p, hasSchedule, err := o.OpenWithoutKeys(name, settings, vars)
 		if err != nil {
-			return nil, notes, err
+			if !tolerant {
+				return err
+			}
+			p = source.Failing(err)
 		}
-		if hasSchedule {
-			notes = append(notes, ScheduleOnly{System: name, Vars: vars})
-		}
-		keyless[name] = p
+		out[name] = opened{provider: p, settings: settings, missing: vars, scheduleOnly: hasSchedule, err: err}
 		delete(blocks, name)
 	}
 	if tolerant {
 		for name, settings := range blocks {
-			one, err := o.OpenBlocks(map[string]map[string]any{name: settings})
+			provs, err := o.OpenBlocks(map[string]map[string]any{name: settings})
 			if err != nil {
-				one = map[string]transit.Provider{name: source.Failing(err)}
+				provs = map[string]transit.Provider{name: source.Failing(err)}
 			}
-			maps.Copy(keyless, one)
+			out[name] = opened{provider: provs[name], settings: settings, err: err}
 		}
-		return keyless, notes, nil
+		return nil
 	}
 	provs, err := o.OpenBlocks(blocks)
-	if err != nil {
-		return nil, notes, err
+	for name, p := range provs {
+		out[name] = opened{provider: p, settings: blocks[name]}
 	}
-	maps.Copy(provs, keyless)
-	return provs, notes, nil
+	return err
 }
 
 // blocksFor is the provider blocks that boards read, so a query does not
@@ -189,6 +237,19 @@ func blocksFor(cfg *config.Config, boards []config.Board) map[string]map[string]
 		}
 	}
 	return used
+}
+
+// SameProviders reports whether b reads the same open providers in x and y.
+func SameProviders(b config.Board, x, y map[string]transit.Provider) bool {
+	for _, s := range b.Stops {
+		if x[s.System] != y[s.System] {
+			return false
+		}
+		if fb := s.Fallback; fb != nil && x[fb.System] != y[fb.System] {
+			return false
+		}
+	}
+	return true
 }
 
 // savedBoard is what to fetch for b, built as sb.

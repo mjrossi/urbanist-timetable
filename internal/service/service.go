@@ -27,7 +27,7 @@ type Options struct {
 }
 
 // Clock polls the providers and pushes every board to the clock. Create it
-// with New or NewWith.
+// with New.
 type Clock struct {
 	cfg     *config.Config
 	opts    Options
@@ -39,20 +39,11 @@ type Clock struct {
 // New builds the clock's client and the providers, which o opens.
 func New(cfg *config.Config, o source.Opener, opts Options) (*Clock, error) {
 	// A mistake in the clock's address is reported before one in a provider.
-	if _, err := NewClient(cfg); err != nil {
-		return nil, err
-	}
-	provs, err := o.OpenBlocks(cfg.Providers)
+	client, err := NewClient(cfg)
 	if err != nil {
 		return nil, err
 	}
-	return NewWith(cfg, provs, opts)
-}
-
-// NewWith is New with the providers already open, by section name, so that
-// others can share them.
-func NewWith(cfg *config.Config, provs map[string]transit.Provider, opts Options) (*Clock, error) {
-	client, err := NewClient(cfg)
+	provs, err := o.OpenBlocks(cfg.Providers)
 	if err != nil {
 		return nil, err
 	}
@@ -105,6 +96,10 @@ func NewRunners(cfg *config.Config, provs map[string]transit.Provider, out sched
 // NewOutput returns the clock output for every board. pusher may be nil
 // when apps are only built, not pushed.
 func NewOutput(cfg *config.Config, pusher clockout.Pusher) *clockout.Output {
+	return clockout.New(pusher, outputBoards(cfg))
+}
+
+func outputBoards(cfg *config.Config) map[string]clockout.Board {
 	boards := make(map[string]clockout.Board, len(cfg.Boards))
 	for _, b := range cfg.Boards {
 		boards[b.Name] = clockout.Board{
@@ -113,7 +108,7 @@ func NewOutput(cfg *config.Config, pusher clockout.Pusher) *clockout.Output {
 			Duration: b.Clock.Duration.D(),
 		}
 	}
-	return clockout.New(pusher, boards)
+	return boards
 }
 
 // Waits for a clock that is off or unreachable. Cleanup is not urgent, so
@@ -123,7 +118,7 @@ const (
 	cleanupMaxRetry = time.Hour
 )
 
-func newCleanup(cfg *config.Config, path string, clock *awtrix.Client, log *slog.Logger) clockout.Cleanup {
+func newCleanup(cfg *config.Config, path string, clock clock, log *slog.Logger) clockout.Cleanup {
 	boards := make([]string, len(cfg.Boards))
 	for i, b := range cfg.Boards {
 		boards[i] = b.Name
@@ -147,24 +142,28 @@ func logStartup(ctx context.Context, log *slog.Logger, version string, cfg *conf
 		slog.String("clock", clockHost),
 		slog.Any("quiet_hours", cfg.Clock.QuietHours))
 	for _, b := range cfg.Boards {
-		stops := make([]string, len(b.Stops))
-		var fallbacks []string
-		for i, s := range b.Stops {
-			stops[i] = s.System + ":" + s.ID
-			if fb := s.Fallback; fb != nil {
-				fallbacks = append(fallbacks, fb.System+":"+fb.ID)
-			}
-		}
-		attrs := []any{slog.String("board", b.Name), slog.Any("stops", stops)}
-		if len(fallbacks) > 0 {
-			attrs = append(attrs, slog.Any("fallbacks", fallbacks))
-		}
-		attrs = append(attrs,
-			slog.Any("active_hours", b.Clock.ActiveHours),
-			slog.Duration("poll_interval", b.Clock.PollInterval.D()),
-			slog.Duration("lifetime", b.Clock.Lifetime.D()))
-		log.InfoContext(ctx, "board configured", attrs...)
+		logBoard(ctx, log, b)
 	}
+}
+
+func logBoard(ctx context.Context, log *slog.Logger, b config.Board) {
+	stops := make([]string, len(b.Stops))
+	var fallbacks []string
+	for i, s := range b.Stops {
+		stops[i] = s.System + ":" + s.ID
+		if fb := s.Fallback; fb != nil {
+			fallbacks = append(fallbacks, fb.System+":"+fb.ID)
+		}
+	}
+	attrs := []any{slog.String("board", b.Name), slog.Any("stops", stops)}
+	if len(fallbacks) > 0 {
+		attrs = append(attrs, slog.Any("fallbacks", fallbacks))
+	}
+	attrs = append(attrs,
+		slog.Any("active_hours", b.Clock.ActiveHours),
+		slog.Duration("poll_interval", b.Clock.PollInterval.D()),
+		slog.Duration("lifetime", b.Clock.Lifetime.D()))
+	log.InfoContext(ctx, "board configured", attrs...)
 }
 
 func logQuotaUses(ctx context.Context, log *slog.Logger, uses []config.QuotaUse) {

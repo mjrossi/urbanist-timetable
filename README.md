@@ -154,7 +154,7 @@ urbanist-timetable serve
 
 Then open <http://127.0.0.1:8080>. It shows the boards you saved with
 `config add`, and "Find a stop" shows any other. For now, add boards in the
-terminal and restart it.
+terminal; they show up here within a minute.
 
 Only the computer it runs on can open it. [docs/web.md](./docs/web.md) covers
 other devices, a password, a proxy, and running it with a clock.

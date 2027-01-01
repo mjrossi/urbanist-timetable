@@ -184,3 +184,22 @@ func TestNoPusher(t *testing.T) {
 		t.Error("Withdraw without a pusher: want an error")
 	}
 }
+
+// The clock goes by the lifetime an app was pushed with.
+func TestSetKeepsTheLifetimeOfWhatIsShown(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		before, after := &fakePusher{pushed: map[string]awtrix.App{}}, &fakePusher{}
+		o := clockout.New(before, map[string]clockout.Board{"metro": {Lifetime: 10 * time.Minute}})
+		if err := o.Publish(t.Context(), snapshot()); err != nil {
+			t.Fatal(err)
+		}
+		o.Set(after, map[string]clockout.Board{"metro": {Lifetime: time.Minute}})
+		time.Sleep(5 * time.Minute)
+		if err := o.Withdraw(t.Context(), "metro"); err != nil {
+			t.Fatal(err)
+		}
+		if len(before.expired) != 0 || len(after.expired) != 1 {
+			t.Errorf("expired %v on the old connection and %v on the new", before.expired, after.expired)
+		}
+	})
+}

@@ -191,6 +191,14 @@ func NewRunner(b Board, out Output, log *slog.Logger, now func() time.Time) *Run
 	}
 }
 
+// Shown reports whether the output may be showing the board. Call it only while
+// Run is not running.
+func (r *Runner) Shown() bool { return r.shown }
+
+// TakeOver has r answer for what old showed, so that it hides the board when
+// that is due. Call it before Run, once old's has returned.
+func (r *Runner) TakeOver(old *Runner) { r.shown = old.shown }
+
 func newStates(srcs []Source) []sourceState {
 	out := make([]sourceState, len(srcs))
 	for i, src := range srcs {
