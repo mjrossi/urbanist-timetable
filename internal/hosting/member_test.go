@@ -258,8 +258,8 @@ func TestDeletedWhileOpen(t *testing.T) {
 	other := *d
 	d.want(http.StatusNoContent, http.MethodDelete, "/api/v1/account", `{"name": "Sam"}`)
 	close(goOn)
-	if code := <-answered; code < 400 {
-		t.Errorf("a late save is answered with %d", code)
+	if code := <-answered; code != http.StatusUnauthorized {
+		t.Errorf("a late save is answered with %d, want 401", code)
 	}
 	other.want(http.StatusUnauthorized, http.MethodGet, "/api/v1/departures", "")
 	if _, err := s.store.Document(t.Context(), id); !errors.Is(err, accounts.ErrNoAccount) {
@@ -416,6 +416,12 @@ func TestLateForAMember(t *testing.T) {
 		t.Errorf("saving over another process's change: %v", err)
 	}
 
+	if err := s.store.Delete(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.members.save(id, m, f, f.Text+"# here\n"); err == nil || err.Error() != signInFirst {
+		t.Errorf("saving for an account deleted just before: %v", err)
+	}
 	s.members.drop(id)
 	if st := m.state(s.app, f.File); !errors.Is(st.OpenErr, app.ErrNoBoards) {
 		t.Errorf("a save opened the systems of an account that is gone: %v", st.OpenErr)

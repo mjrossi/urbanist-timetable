@@ -48,7 +48,7 @@ func (s *Site) newLink(w http.ResponseWriter, r *http.Request) {
 	}
 	token, err := s.config.Store.NewLink(r.Context(), sessionOf(r).Account.ID, accounts.DeviceLasts)
 	if err != nil {
-		s.failed(w, r, err)
+		answer(w, err)
 		return
 	}
 	// Browsers keep what follows # to themselves, so no server or proxy logs the
@@ -70,7 +70,7 @@ func (s *Site) endSession(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, accounts.ErrNoSession):
 		httpapi.WriteProblem(w, http.StatusNotFound, "This device is not signed in.")
 	case err != nil:
-		s.failed(w, r, err)
+		answer(w, err)
 	default:
 		w.WriteHeader(http.StatusNoContent)
 	}
@@ -79,7 +79,7 @@ func (s *Site) endSession(w http.ResponseWriter, r *http.Request) {
 func (s *Site) endOthers(w http.ResponseWriter, r *http.Request) {
 	now := sessionOf(r)
 	if err := s.config.Store.EndOthers(r.Context(), now.Account.ID, now.ID); err != nil {
-		s.failed(w, r, err)
+		answer(w, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -111,7 +111,7 @@ func (s *Site) deleteAccount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.config.Store.Delete(r.Context(), a.ID); err != nil && !errors.Is(err, accounts.ErrNoAccount) {
-		s.failed(w, r, err)
+		answer(w, err)
 		return
 	}
 	s.members.drop(a.ID)

@@ -395,6 +395,62 @@ func TestSessionEndsDuringItsRenewal(t *testing.T) {
 	}
 }
 
+// A full disk, which query_only stands for, can still be read.
+func TestReadOnly(t *testing.T) {
+	s, c := newStore(t)
+	token, a := member(t, s, "Sam")
+	var told []error
+	s.OnWrite = func(err error) { told = append(told, err) }
+	set := func(pragma string) {
+		t.Helper()
+		if _, err := s.db.ExecContext(t.Context(), pragma); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set("PRAGMA query_only = 1")
+	c.pass(2 * day)
+	seen := c.now().Add(-2 * day)
+	if got, err := s.Session(t.Context(), token); err != nil || got.Account.ID != a.ID || got.Renewed || !got.Seen.Equal(seen) {
+		t.Errorf("%+v, %v; want the session, not renewed", got, err)
+	}
+	if err := s.Ping(t.Context()); err != nil {
+		t.Errorf("Ping: %v", err)
+	}
+	if _, err := s.NewLink(t.Context(), a.ID, DeviceLasts); err == nil {
+		t.Error("a link was made")
+	}
+	if len(told) != 2 || told[0] == nil || told[1] == nil {
+		t.Errorf("told %v, want two failures", told)
+	}
+	set("PRAGMA query_only = 0")
+	told = nil
+	if got := must[Session](t)(s.Session(t.Context(), token)); !got.Renewed {
+		t.Errorf("%+v, want it renewed", got)
+	}
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, _ = s.NewLink(canceled, a.ID, DeviceLasts)
+	_, _, _ = s.SignIn(t.Context(), "made up", "")
+	if len(told) != 1 || told[0] != nil {
+		t.Errorf("told %v, want one success", told)
+	}
+}
+
+func TestPingNeedsTheTables(t *testing.T) {
+	for _, table := range []string{"sessions", "accounts"} {
+		s, _ := newStore(t)
+		if err := s.Ping(t.Context()); err != nil {
+			t.Errorf("without accounts: %v", err)
+		}
+		if _, err := s.db.ExecContext(t.Context(), "DROP TABLE "+table); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Ping(t.Context()); err == nil {
+			t.Errorf("without the table %s: no error", table)
+		}
+	}
+}
+
 func TestOpen(t *testing.T) {
 	dir := t.TempDir()
 	// Characters that mean something in the address of a database.

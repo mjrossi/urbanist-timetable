@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/pressly/goose/v3"
@@ -23,6 +24,10 @@ var migrations embed.FS
 // Store is the database. It is safe for concurrent use, also by several
 // processes.
 type Store struct {
+	// OnWrite, unless nil, is told how each attempt to change the database ended,
+	// with nil for a success. Set it before anything else uses the Store.
+	OnWrite func(error)
+
 	db  *sql.DB
 	now func() time.Time
 }
@@ -90,10 +95,10 @@ func migrate(ctx context.Context, db *sql.DB) error {
 	}
 }
 
-// Ping reports whether the database answers.
+// Ping reports whether sessions can be read, which every request needs.
 func (s *Store) Ping(ctx context.Context) error {
-	var one int
-	return s.db.QueryRowContext(ctx, `SELECT 1`).Scan(&one)
+	var found bool
+	return s.db.QueryRowContext(ctx, `SELECT EXISTS (`+selectSessions+`)`).Scan(&found)
 }
 
 // Backup writes a copy of the database to a new file at path, as it is at one
@@ -214,7 +219,8 @@ func scanSession(row interface{ Scan(into ...any) error }) (Session, error) {
 }
 
 // Session finds the session with token, and notes about once a day that it is
-// still used.
+// still used. When that cannot be noted, as on a full disk, the session is good
+// all the same, and only OnWrite is told.
 func (s *Store) Session(ctx context.Context, token string) (Session, error) {
 	now := s.now()
 	found, err := scanSession(s.db.QueryRowContext(ctx, selectSessions+`WHERE s.hash = ? AND s.seen > ?`, hashOf(token), oldest(now)))
@@ -224,11 +230,13 @@ func (s *Store) Session(ctx context.Context, token string) (Session, error) {
 	if err != nil || now.Sub(found.Seen) < renewEvery {
 		return found, err
 	}
-	if err := s.one(ctx, ErrNoSession, `UPDATE sessions SET seen = ? WHERE id = ?`, now.Unix(), found.ID); err != nil {
+	switch err := s.one(ctx, ErrNoSession, `UPDATE sessions SET seen = ? WHERE id = ?`, now.Unix(), found.ID); {
+	case errors.Is(err, ErrNoSession):
 		return Session{}, err
+	case err == nil:
+		found.Seen, found.Renewed = at(now.Unix()), true
+		found.Account.LastSeen = found.Seen
 	}
-	found.Seen, found.Renewed = at(now.Unix()), true
-	found.Account.LastSeen = found.Seen
 	return found, nil
 }
 
@@ -361,21 +369,36 @@ func (s *Store) Delete(ctx context.Context, account int64) error {
 
 // atomically does all of do or nothing.
 func (s *Store) atomically(ctx context.Context, do func(*sql.Tx) error) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	if err := do(tx); err != nil {
-		_ = tx.Rollback()
-		return err
-	}
-	return tx.Commit()
+	return s.told(ctx, func() error {
+		tx, err := s.db.BeginTx(ctx, nil)
+		if err != nil {
+			return err
+		}
+		if err := do(tx); err != nil {
+			_ = tx.Rollback()
+			return err
+		}
+		return tx.Commit()
+	}())
 }
 
 // one runs a statement that changes one row, or gives none.
 func (s *Store) one(ctx context.Context, none error, query string, args ...any) error {
 	res, err := s.db.ExecContext(ctx, query, args...)
-	return changed(res, err, none)
+	return s.told(ctx, changed(res, err, none))
+}
+
+// refusals are errors that say nothing about whether the database can be
+// changed.
+var refusals = []error{ErrNameTaken, ErrNoAccount, ErrBadLink, ErrNoSession, ErrChanged}
+
+// told passes err, the end of a change, to OnWrite and returns it.
+func (s *Store) told(ctx context.Context, err error) error {
+	left := errors.Is(ctx.Err(), context.Canceled)
+	if s.OnWrite != nil && !left && !slices.ContainsFunc(refusals, func(r error) bool { return errors.Is(err, r) }) {
+		s.OnWrite(err)
+	}
+	return err
 }
 
 func changed(res sql.Result, err, none error) error {
