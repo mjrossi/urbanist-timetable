@@ -113,6 +113,41 @@ func TestAccountsShareSystems(t *testing.T) {
 	}
 }
 
+// A download can take longer than somebody waits for a save.
+func TestSaveWhileTheScheduleLoads(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		internet.reset(t, func(r *http.Request) error {
+			if !strings.HasSuffix(r.URL.Path, ".zip") {
+				return nil
+			}
+			select {
+			case <-r.Context().Done():
+				return r.Context().Err()
+			case <-time.After(12 * time.Second):
+				return nil
+			}
+		})
+		s := newSite(t)
+		sam, alex := s.member("Sam"), s.member("Alex")
+		start := time.Now()
+		got := sam.want(http.StatusCreated, http.MethodPost, "/api/v1/boards", `{"system": "bart", "stop": "HALL", "name": "home"}`, "If-Match", sam.version())
+		if waited := time.Since(start); waited != 8*time.Second || fmt.Sprint(got["notes"]) != "[The stop could not be checked.]" {
+			t.Errorf("after %v: %v", waited, got)
+		}
+		alex.add("work", "bart", "MILL")
+		time.Sleep(time.Minute)
+		for d, stop := range map[*device]string{sam: "Town Hall", alex: "Old Mill"} {
+			if w := d.send(http.MethodGet, "/api/v1/departures", ""); !strings.Contains(w.Body.String(), stop) || !strings.Contains(w.Body.String(), "Harbor") {
+				t.Errorf("want %s: %s", stop, w.Body)
+			}
+		}
+		if n := internet.count(".zip"); n != 1 {
+			t.Errorf("the schedule was asked for %d times, want once", n)
+		}
+		s.end()
+	})
+}
+
 func TestDocumentsAreChecked(t *testing.T) {
 	internet.reset(t, nil)
 	s := newSite(t)
