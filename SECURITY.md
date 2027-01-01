@@ -10,14 +10,14 @@ rather than in a public issue.
 
 Urbanist Timetable runs in four ways: as a command in a user's terminal, as a
 service for the clock on a home network, usually in Docker on a NAS, as a web
-app for one household (`serve`), on a laptop or beside the clock, and as a site for
-people who are invited (`host`), on the internet. `host` reads no configuration file:
-each account has one in its database. The other ways read at most one. All call transit APIs, the
-Mobility Database and Transitland (for `agencies` and directory system IDs) and,
-for the clock, the clock itself, and cache GTFS schedules, the Mobility
-Database's public feed list and Transitland lookups on disk. Only `config add`,
-`edit`, `remove`, `tidy` and the web app write the configuration file, and only
-`serve` and `host` listen on a port.
+app for one household (`serve`), on a laptop or beside the clock, and as a site
+for people who are invited (`host`), on the internet. `host` reads no
+configuration file: each account has one in its database. The other ways read at
+most one file. All call transit APIs, the Mobility Database and Transitland (for
+`agencies` and directory system IDs) and, for the clock, the clock itself. GTFS
+schedules, the Mobility Database's public feed list and Transitland lookups are
+cached on disk. Only `config add`, `edit`, `remove`, `tidy` and the web app
+write the configuration file, and only `serve` and `host` listen on a port.
 
 ### What it trusts
 
@@ -131,8 +131,9 @@ promises above holds, with these differences.
   sections, addresses, variables or a clock (`app.Rules`, `app.CheckDocument`). Of the
   environment, the site reads only those systems' keys (`app.SiteKeys`), and answers
   name no variable.
-- **Limits.** An account has at most 20 boards and 64 KB, and 60 searches and changes a
-  minute. An address has 20 attempts to sign in a minute. The operator names the header
+- **Limits.** An account has at most 20 boards, of 10 stops each, and 64 KB. It has 60
+  searches and changes a minute, which looking at boards does not count against. An
+  address has 20 attempts to sign in a minute. The operator names the header
   that gives a visitor's address, and it must be one that the proxy always sets.
 - **The log** has no names, tokens, boards or stops (`hosting.PrivateLog`).
 - **What is stored:** a name, when it was invited, the boards, for each device its kind,
@@ -148,7 +149,9 @@ promises above holds, with these differences.
 - `${NAME}` in `[clock]` and `[providers.*]` settings reads an environment
   variable, so keys and passwords stay out of the file. Expansion happens
   after TOML decoding, so comments are left alone and values need no
-  escaping. A missing variable is an error that names the variable.
+  escaping. A variable of `[clock]` that is missing is an error that names it, and
+  the clock does not start with it. Without an agency's key, only the boards that need it
+  lack live times, or fail.
 - The commands that write the configuration file do not write a key or
   password that they recognize (`configedit.ErrSecret`,
   `directory.CheckAddress`). In a feed's address they go by the names of
@@ -206,12 +209,12 @@ promises above holds, with these differences.
 ## Container
 
 - A static binary on Alpine, running as a non-root user.
-- The default command publishes no ports; `serve` and `host` need one. The only writes are the state file in `/data`, which
-  holds the clock's host and board names, never credentials, for `host` the accounts
-  (`/data/accounts.db` with `fly.toml`), and GTFS
-  schedules in `/data/cache` (`--cache-dir`), named by a hash of their URL,
-  with the stop times read from them, the Mobility Database's feed list and
-  Transitland lookups of directory IDs.
+- The default command publishes no ports; `serve` and `host` need one.
+- It writes the state file in `/data`, which holds the clock's host and board names,
+  never credentials; with `serve`, the configuration file; with `host`, the accounts
+  (`/data/accounts.db` with `fly.toml`); and in `/data/cache` (`--cache-dir`), GTFS
+  schedules, named by a hash of their URL, with the stop times read from them, the
+  Mobility Database's feed list and Transitland lookups of directory IDs.
   Without a cache directory, schedules are staged as temporary files in
   `/tmp`, and with a read-only root filesystem downloads fall back to
   memory, without timetabled trips.
