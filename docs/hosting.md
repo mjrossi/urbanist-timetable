@@ -64,8 +64,9 @@ For a site of your own, change `app` and `TIMETABLE_PUBLIC_URL` in `fly.toml`.
    gh workflow run publish.yml
    ```
 
-   From now on, each merge to `main` updates the site. The token works for a year: make a
-   new one the same way before it ends.
+   The last command deploys `main`. From now on, each [release](../CONTRIBUTING.md#releasing)
+   updates the site, and a merge to `main` does not: run that command again for a change that
+   cannot wait. The token works for a year: make a new one the same way before it ends.
 
    `FLY_APP` also turns on the nightly [backup](#backups), which fails, and opens an issue,
    until you have set it up in step 6.
@@ -227,6 +228,9 @@ everyone's stops and costs money: `fly volumes destroy vol_OLD`.
 
 ## Changes
 
+A change to `fly.toml` or the code reaches the site with the next release, or when you run
+`gh workflow run publish.yml` after merging it.
+
 - **Another key:** `fly secrets import` again. The site restarts.
 - **Another system:** read its terms and add a record to [data.md](./data.md#the-hosted-site).
   Then add its ID to `TIMETABLE_SYSTEMS` in `fly.toml`, and its city to
@@ -252,23 +256,24 @@ everyone's stops and costs money: `fly volumes destroy vol_OLD`.
 
 ### A deploy was bad
 
-Go back to the image of an earlier commit on `main`. Its name has the first 7 characters of
-the commit, and `fly releases --image` lists those that ran:
+Go back to an earlier image. `fly releases --image` lists those that ran. A release's is
+named after its version, such as `0.15.0`, and one deployed by hand has the first 7
+characters of its commit, as `sha-XXXXXXX`:
 
 ```bash
-fly deploy --image ghcr.io/mjrossi/urbanist-timetable:sha-XXXXXXX --ha=false
+fly deploy --image ghcr.io/mjrossi/urbanist-timetable:0.15.0 --ha=false
 fly status
 ```
 
 If the machine had stopped, a deploy leaves it stopped: open the site, or run
 `fly machine start`.
 
-- This uses the `fly.toml` in your folder, not the one of that commit. If the bad deploy
-  changed it, run `git switch --detach XXXXXXX` first.
+- This uses the `fly.toml` in your folder, not the one of that image. If the bad deploy
+  changed it, run `git switch --detach v0.15.0` first, with the image's version or commit.
 - It does not bring back keys that you changed.
 - It does not undo what a new version did to the database. That is why the release before
   must be able to read the database after each migration. If it cannot, put a backup back.
-- The next merge to `main` deploys again, so revert the bad commit there.
+- The next release deploys `main` again, so revert the bad commit there first.
 
 ### The site does not start
 
@@ -293,7 +298,7 @@ Then [put a backup back](#putting-one-back), but in place of `fly machine restar
 the image that the site had, from `fly releases --image`. That also ends the sleep:
 
 ```bash
-fly deploy --image ghcr.io/mjrossi/urbanist-timetable:sha-XXXXXXX --ha=false
+fly deploy --image ghcr.io/mjrossi/urbanist-timetable:0.15.0 --ha=false
 ```
 
 ### Not tried yet

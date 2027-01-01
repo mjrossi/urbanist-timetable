@@ -95,7 +95,7 @@ worth installing. Fixes go out as patch versions. There is no schedule.
    GoReleaser, creates the GitHub release: archives for Linux, macOS and
    Windows on amd64 and arm64, `checksums.txt`, build provenance, and that
    version's `CHANGELOG.md` section as the notes. It fails if the section
-   is missing.
+   is missing. It also deploys the version to the [hosted site](./docs/hosting.md).
 3. Check that the binaries report the version:
    `docker run --rm ghcr.io/mjrossi/urbanist-timetable:1.2.3 --version` on
    an arm64 machine, and `mise exec github:mjrossi/urbanist-timetable@1.2.3

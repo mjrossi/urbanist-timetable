@@ -141,7 +141,7 @@ promises above holds, with these differences.
   deletes them within 30 days. Fly.io's daily snapshots of the volume are
   kept for 5.
 - **The operator can see all of it,** and so can whoever has the accounts at Fly.io,
-  Cloudflare or GitHub that run it. A merge to `main` changes the site.
+  Cloudflare or GitHub that run it. A release changes the site.
 
 ## Secrets
 
