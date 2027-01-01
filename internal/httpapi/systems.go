@@ -25,6 +25,8 @@ type system struct {
 	// credits is worked out for each answer, since a provider names its
 	// publisher only once it has loaded its data.
 	credits func() []app.Credit
+	// release lets go of the provider. The pool calls it once.
+	release func()
 }
 
 // system finds the system called id: a section of the file, a verified system
@@ -57,9 +59,21 @@ func (a *api) fileCredits(name string, p transit.Provider) func() []app.Credit {
 	}
 }
 
+// openSystem opens the system called id for the pool, which lets go of it.
 func (a *api) openSystem(ctx context.Context, id string) (*system, error) {
+	held, release := a.App.Holding()
+	s, err := a.openWith(ctx, held, id)
+	if err != nil {
+		release()
+		return nil, err
+	}
+	s.release = release
+	return s, nil
+}
+
+func (a *api) openWith(ctx context.Context, held *app.App, id string) (*system, error) {
 	if _, ok := a.File.Blocks()[id]; ok {
-		p, only, err := a.App.OpenSource(ctx, a.File, id)
+		p, only, err := held.OpenSource(ctx, a.File, id)
 		if err != nil {
 			return nil, err
 		}
@@ -73,7 +87,7 @@ func (a *api) openSystem(ctx context.Context, id string) (*system, error) {
 	if err != nil {
 		return nil, err
 	}
-	p, missing, err := a.App.OpenNew(ctx, a.File, sys, b)
+	p, missing, err := held.OpenNew(ctx, a.File, sys, b)
 	if err != nil {
 		return nil, err
 	}

@@ -3,11 +3,14 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"maps"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/google/go-cmp/cmp"
 )
 
 func TestMemoSharesAnswers(t *testing.T) {
@@ -87,7 +90,7 @@ func TestPool(t *testing.T) {
 			if id == "bad" {
 				return nil, errors.New("no")
 			}
-			return &system{id: id}, nil
+			return &system{id: id, release: func() {}}, nil
 		}
 		get := func(id string) {
 			t.Helper()
@@ -117,6 +120,45 @@ func TestPool(t *testing.T) {
 		}
 		if opened["bad"] != 2 {
 			t.Error("a failure was kept")
+		}
+	})
+}
+
+func TestPoolReleases(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		released := map[string]int{}
+		p := newPool()
+		sofar := func() map[string]int {
+			p.mu.Lock()
+			defer p.mu.Unlock()
+			return maps.Clone(released)
+		}
+		open := func(_ context.Context, id string) (*system, error) {
+			if id == "slow" {
+				time.Sleep(20 * time.Minute)
+			}
+			return &system{id: id, release: func() { released[id]++ }}, nil
+		}
+		for _, id := range []string{"a", "b", "c", "d", "e"} {
+			_, _ = p.get(t.Context(), id, open)
+			time.Sleep(time.Second)
+		}
+		if diff := cmp.Diff(map[string]int{"a": 1}, sofar()); diff != "" {
+			t.Errorf("after the fifth (-want +got):\n%s", diff)
+		}
+		// It is dropped after 15 minutes, and is open after 20.
+		gone, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		_, _ = p.get(gone, "slow", open)
+		time.Sleep(16 * time.Minute)
+		synctest.Wait()
+		if got := sofar(); got["slow"] != 0 || got["e"] != 1 {
+			t.Errorf("after 16 minutes: %v", got)
+		}
+		time.Sleep(10 * time.Minute)
+		synctest.Wait()
+		if diff := cmp.Diff(map[string]int{"a": 1, "b": 1, "c": 1, "d": 1, "e": 1, "slow": 1}, sofar()); diff != "" {
+			t.Errorf("at the end (-want +got):\n%s", diff)
 		}
 	})
 }

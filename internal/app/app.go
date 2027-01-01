@@ -17,9 +17,25 @@ type App struct {
 	// Options configure every provider opened.
 	Options []providers.Option
 	Now     func() time.Time
+	// Pool shares open systems among configurations and searches, for a program
+	// that keeps running. Nil opens each anew.
+	Pool *source.Pool
+
+	hold *source.Hold
 }
 
 // Opener opens providers with the App's options.
 func (a *App) Opener() source.Opener {
-	return source.Opener{Dir: a.Dir, Options: a.Options}
+	return source.Opener{Dir: a.Dir, Options: a.Options, Hold: a.hold}
+}
+
+// Holding returns an App whose systems come from the Pool, and stay open there
+// until release.
+func (a *App) Holding() (held *App, release func()) {
+	if a.Pool == nil {
+		return a, func() {}
+	}
+	c := *a
+	c.hold = a.Pool.Hold()
+	return &c, c.hold.Close
 }

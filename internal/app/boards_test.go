@@ -9,6 +9,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/mjrossi/urbanist-timetable/internal/config"
+	"github.com/mjrossi/urbanist-timetable/internal/source"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit"
 )
 
@@ -230,31 +231,100 @@ func TestOpenSavedRemembersAWorkingProvider(t *testing.T) {
 		"an unset key":   section("type = \"gtfsrt\"\nstatic_url = \"https://example.org/${TT_UNSET}\""),
 		"schedule alone": section("static_url = \"https://example.org/a.zip\"\nrealtime_urls = [\"https://example.org/${TT_UNSET}\"]"),
 	} {
-		t.Run(name, func(t *testing.T) {
-			before, err := (&App{}).OpenSaved(decode(t, good), Saved{})
-			if err != nil {
-				t.Fatal(err)
-			}
-			saved := before
-			for range 2 {
-				if saved, err = (&App{}).OpenSaved(decode(t, mistake), saved); err != nil {
+		for pooled, a := range map[string]*App{"": {}, ", pooled": {Pool: &source.Pool{}}} {
+			t.Run(name+pooled, func(t *testing.T) {
+				before, err := a.OpenSaved(decode(t, good), Saved{})
+				if err != nil {
 					t.Fatal(err)
 				}
-			}
-			if _, broken := saved.Broken["a"]; broken != (name == "a bad address") {
-				t.Errorf("broken = %v", saved.Broken)
-			}
-			after, err := (&App{}).OpenSaved(decode(t, good), saved)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if after.Providers["a"] != before.Providers["a"] {
-				t.Error("the provider was opened again")
-			}
-			if len(after.Notes) != 0 || len(after.Broken) != 0 {
-				t.Errorf("notes %v and broken %v remain", after.Notes, after.Broken)
-			}
-		})
+				saved := before
+				for range 2 {
+					if saved, err = a.OpenSaved(decode(t, mistake), saved); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if _, broken := saved.Broken["a"]; broken != (name == "a bad address") {
+					t.Errorf("broken = %v", saved.Broken)
+				}
+				after, err := a.OpenSaved(decode(t, good), saved)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if after.Providers["a"] != before.Providers["a"] {
+					t.Error("the provider was opened again")
+				}
+				if len(after.Notes) != 0 || len(after.Broken) != 0 {
+					t.Errorf("notes %v and broken %v remain", after.Notes, after.Broken)
+				}
+			})
+		}
+	}
+}
+
+const (
+	bartBoard = "[[boards]]\nname = \"b\"\nsystem = \"bart\"\nstop = \"EMBR\"\n"
+	mbtaBoard = "[[boards]]\nname = \"m\"\nsystem = \"mbta\"\nstop = \"place-pktrm\"\n"
+)
+
+// pooled is the provider of the system called id that others get from a's pool.
+func pooled(t *testing.T, a *App, id string) transit.Provider {
+	t.Helper()
+	held, release := a.Holding()
+	defer release()
+	p, _, err := held.OpenSource(t.Context(), &config.File{}, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestConfigurationsShareSystems(t *testing.T) {
+	a := &App{Pool: &source.Pool{}}
+	open := func(src string, prev Saved) Saved {
+		t.Helper()
+		s, err := a.OpenSaved(decode(t, src), prev)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	one, two := open(bartBoard, Saved{}), open(bartBoard+mbtaBoard, Saved{})
+	bart := one.Providers["bart"]
+	if two.Providers["bart"] != bart || pooled(t, a, "bart") != bart {
+		t.Fatal("the same system was opened twice")
+	}
+	one = open(mbtaBoard, one)
+	if one.Providers["mbta"] != two.Providers["mbta"] || pooled(t, a, "bart") != bart {
+		t.Error("a change in one configuration touched the other's systems")
+	}
+	two = open("[providers.b]\nsystem = \"bart\"\n"+strings.Replace(bartBoard, "\"bart\"", "\"b\"", 1)+mbtaBoard, two)
+	if two.Providers["b"] != bart {
+		t.Error("the system was opened again under another name")
+	}
+	two.Close()
+	if pooled(t, a, "bart") == bart {
+		t.Error("bart is open, and nothing holds it")
+	}
+	if pooled(t, a, "mbta") != one.Providers["mbta"] {
+		t.Error("mbta was let go while a configuration reads it")
+	}
+	one.Close()
+	if pooled(t, a, "mbta") == one.Providers["mbta"] {
+		t.Error("mbta is open, and nothing holds it")
+	}
+}
+
+func TestOpenSavedErrorKeepsPrev(t *testing.T) {
+	a := &App{Pool: &source.Pool{}}
+	prev, err := a.OpenSaved(decode(t, bartBoard), Saved{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.OpenSaved(decode(t, bartBoard+"per_row = -1\n"), prev); err == nil {
+		t.Fatal("no error")
+	}
+	if pooled(t, a, "bart") != prev.Providers["bart"] {
+		t.Error("the boards that stay lost their system")
 	}
 }
 
