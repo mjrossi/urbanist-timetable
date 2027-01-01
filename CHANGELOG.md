@@ -39,6 +39,10 @@ version may break configuration.
 
 ### Fixed
 
+- "Updated" in the web app names time zones such as Lisbon's "WET" in browsers set to
+  American English, which showed "GMT".
+- The credit for Metro de Lisboa gives the license that its open data page states,
+  CC BY-SA 4.0.
 - A source that is slow or down no longer holds back the other boards in the browser.
   They show after 2 seconds at most, and the slow board keeps its last times while new
   ones load.

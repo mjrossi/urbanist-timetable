@@ -14,4 +14,4 @@ Santa Apolónia and Cais do Sodré carry `hora` values from 2024 and
 `"--"` instead of seconds, which the provider must drop.
 
 Data © Metropolitano de Lisboa, E.P.E., licensed under
-[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).

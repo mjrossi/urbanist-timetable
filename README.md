@@ -327,7 +327,7 @@ lists a verified system, search shows the verified one.
 | Provider | Covers | Key | Data license |
 |---|---|---|---|
 | `carrismetropolitana` | Carris Metropolitana buses, Lisbon metropolitan area | None | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), © Carris Metropolitana |
-| `metrolisboa` | Metro de Lisboa, all four lines | Free OAuth client from the [API Store](https://api.metrolisboa.pt/store/) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), © Metropolitano de Lisboa |
+| `metrolisboa` | Metro de Lisboa, all four lines | Free OAuth client from the [API Store](https://api.metrolisboa.pt/store/) | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), © Metropolitano de Lisboa |
 | `tfl` | Tube, DLR, Overground, Elizabeth line, Tram, buses and river buses in London | Optional free app key from the [API portal](https://api-portal.tfl.gov.uk/) | Powered by TfL Open Data ([OGL v2.0, TfL version](https://tfl.gov.uk/corporate/terms-and-conditions/transport-data-service)) |
 | `gtfsrt` | Any agency with a GTFS schedule, GTFS-Realtime TripUpdates, or both, configured by URL | Depends on the agency | The agency's |
 | `transitland` | Thousands of agencies through [Transitland](https://www.transit.land/), schedule and realtime merged | Free API key; requests count against a monthly quota | The agency's; Transitland's terms apply |
