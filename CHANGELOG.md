@@ -7,6 +7,10 @@ version may break configuration.
 
 ## [Unreleased]
 
+### Fixed
+
+- The credit for Boston's MBTA names MassDOT, as its license agreement asks.
+
 ## [0.13.0] - 2027-01-01
 
 ### Breaking
