@@ -49,6 +49,8 @@ version may break configuration.
 - Wrong passwords for the web app are logged, at most once a minute.
 - In the web app, the letter beside a board's name points to its fallback while the
   times are from there. The API marks the sources in use with `used`.
+- Asking for a stop that an agency does not have no longer reads its whole timetable, or
+  leaves a file in the cache directory.
 
 ## [0.14.0] - 2027-01-01
 

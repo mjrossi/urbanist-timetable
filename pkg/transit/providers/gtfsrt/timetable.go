@@ -154,7 +154,12 @@ func (tt *timetable) close() {
 }
 
 // stopTimes returns the timetabled departures from stop and its platforms.
+// A stop the schedule lacks has none, and is neither looked for nor kept:
+// anyone can ask for an invented ID.
 func (tt *timetable) stopTimes(ctx context.Context, stop string) ([]stopTime, error) {
+	if _, ok := tt.st.stops[stop]; !ok {
+		return nil, nil
+	}
 	tt.mu.Lock()
 	sts, ok := tt.stops[stop]
 	tt.mu.Unlock()

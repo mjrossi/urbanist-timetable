@@ -1011,3 +1011,34 @@ func TestDetourOnOneRun(t *testing.T) {
 		t.Errorf("mismatch (-want +got):\n%s", diff)
 	}
 }
+
+// A stop the schedule lacks is answered without reading stop_times.txt, and
+// leaves nothing behind, or invented IDs would fill the disk.
+func TestUnknownStopIsNotScanned(t *testing.T) {
+	s := newTown(t, town)
+	s.setFeed(tripEntity("x9", "", "R1", tripNew, stopUpdate(0, "TMP", 0, timeOf(at(2026, 3, 30, 8, 30))), stopUpdate(0, "U", 0, timeOf(at(2026, 3, 30, 8, 45)))))
+	dir := t.TempDir()
+	var logged bytes.Buffer
+	p := s.provider(t, true, WithCacheDir(dir), WithLogger(slog.New(slog.NewTextHandler(&logged, nil))))
+	ask := func(stop string) ([]transit.Departure, error) {
+		return p.Departures(t.Context(), transit.Query{StopID: stop, Now: monday8, Window: time.Hour})
+	}
+	if _, err := ask("NOPE"); !errors.Is(err, transit.ErrUnknownStop) {
+		t.Errorf("err = %v, want unknown stop", err)
+	}
+	if deps, err := ask("TMP"); err != nil || len(deps) != 1 {
+		t.Errorf("a stop only the feed has: got %v, err %v; want its departure", rows(deps), err)
+	}
+	if lines, err := p.StopLines(t.Context(), []string{"NOPE"}, monday8); err != nil || len(lines) != 0 {
+		t.Errorf("StopLines = %v, %v; want none", lines, err)
+	}
+	if strings.Contains(logged.String(), "indexed GTFS stop times") {
+		t.Error("stop_times.txt was read for stops the schedule lacks")
+	}
+	if saved := mustGlob(t, filepath.Join(dir, "*.stops")); len(saved) != 0 {
+		t.Errorf("indexes saved for stops the schedule lacks: %v", saved)
+	}
+	if kept := p.currentStatic().tt.stops; len(kept) != 0 {
+		t.Errorf("stop times kept for stops the schedule lacks: %v", kept)
+	}
+}
