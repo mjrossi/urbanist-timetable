@@ -32,8 +32,9 @@ type departuresBody struct {
 }
 
 type boardBody struct {
-	Name  string `json:"name,omitempty"`
-	Title string `json:"title"`
+	Sources []sourceBody `json:"sources,omitempty"`
+	Name    string       `json:"name,omitempty"`
+	Title   string       `json:"title"`
 	// Stops tell whether two boards of one name are the same.
 	Stops         []string           `json:"stops"`
 	Clock         string             `json:"clock,omitempty"`
@@ -46,6 +47,15 @@ type boardBody struct {
 	Error         string             `json:"error,omitempty"`
 	// Loading is set when the board needs longer than a reader should wait.
 	Loading bool `json:"loading,omitempty"`
+}
+
+// sourceBody is a system that a board reads, and how.
+type sourceBody struct {
+	System string  `json:"system"`
+	Title  string  `json:"title"`
+	Via    app.Via `json:"via"`
+	// Fallback is set for one that is read only when a stop's own fails.
+	Fallback bool `json:"fallback,omitempty"`
 }
 
 type rowBody struct {
@@ -109,7 +119,8 @@ func (a *api) savedDepartures(r *http.Request) (any, error) {
 		return nil, err
 	}
 	var names []string
-	for _, b := range saved {
+	for i, b := range saved {
+		boards[i].body.Sources = sourcesOf(a.File, b.Config)
 		names = append(names, b.Config.Systems()...)
 	}
 	body := a.body(boards, a.App.Credits(a.File, a.Saved.Providers, names))
@@ -133,6 +144,7 @@ func (a *api) stopDepartures(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	b.body.Sources = []sourceBody{{System: sys.id, Title: sys.title, Via: sys.via}}
 	body := a.body([]fetched{b}, sys.credits())
 	body.Configured = len(a.Saved.Boards) > 0
 	return body, nil
@@ -154,6 +166,25 @@ func (a *api) body(boards []fetched, credits []app.Credit) departuresBody {
 		}
 	}
 	return body
+}
+
+// sourcesOf lists the systems of b once each, its stops' own first.
+func sourcesOf(file *config.File, b config.Board) []sourceBody {
+	var out []sourceBody
+	add := func(name string, fallback bool) {
+		if !slices.ContainsFunc(out, func(s sourceBody) bool { return s.System == name }) {
+			out = append(out, sourceBody{System: name, Title: titleOf(file, name), Via: app.ViaOf(name, file.Blocks()[name]), Fallback: fallback})
+		}
+	}
+	for _, s := range b.Stops {
+		add(s.System, false)
+	}
+	for _, s := range b.Stops {
+		if s.Fallback != nil {
+			add(s.Fallback.System, true)
+		}
+	}
+	return out
 }
 
 // notesFor is the systems of b that lack a key.

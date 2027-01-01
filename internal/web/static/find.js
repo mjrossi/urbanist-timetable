@@ -154,7 +154,7 @@ async function stops() {
     root.append(el('h1', 'sr', s.title), ...failure(s.failed));
     return;
   }
-  $('rail').append(block('The agency', el('p', 'title', s.title), ...(s.place ? [el('p', '', s.place)] : []), el('p', '', link('/find', 'Choose another'))));
+  $('rail').append(block('The agency', el('p', 'title', s.title), ...(s.place ? [el('p', '', s.place)] : []), ...(loaded[s.via] ? [el('p', '', loaded[s.via])] : []), el('p', '', link('/find', 'Choose another'))));
   if (s.unset?.length) {
     const p = el('p', 'none', needs(s), ' ', outside(s.key_info || s.info_url, 'Get a key'));
     root.append(p);
@@ -179,6 +179,14 @@ async function stops() {
     },
   });
 }
+
+// loaded says how the stops to search are obtained, and what that costs.
+const loaded = {
+  schedule: 'Its stops are in the agency\u2019s timetable file, which is downloaded for the first search.',
+  feeds: 'Its stops are in the agency\u2019s timetable file, which is downloaded for the first search.',
+  service: 'Its stops come from the agency\u2019s own service.',
+  transitland: 'Its stops are looked up at Transitland. Searches and departures count against the monthly requests of your key.',
+};
 
 // keepForm saves the stop as a board.
 async function keepForm(title) {

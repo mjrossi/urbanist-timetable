@@ -243,7 +243,28 @@ function board(b, now, longWaits, age, number) {
     else say(`From the schedule only: live times need ${list(s.vars)}, which ${unset}.`);
   }
   for (const p of b.problems ?? []) say(p);
+  if (b.sources?.length) out.append(origin(b.sources));
   return out;
+}
+
+// how says in a few words where departures come from.
+const how = {
+  schedule: 'the agency\u2019s timetable file, without live times',
+  feeds: 'the agency\u2019s timetable file and live feeds',
+  service: 'the agency\u2019s own live service',
+  transitland: 'Transitland, which limits requests',
+  demo: 'made-up times, to try things out',
+};
+
+export const obtained = (via) => how[via] ?? 'a source of its own';
+
+// origin is the line under a board about its sources. Their names are left out
+// where there is only one.
+function origin(sources) {
+  const named = (list) => list.map((s) => (sources.length > 1 ? `${s.title}: ${obtained(s.via)}` : obtained(s.via))).join('; ');
+  const own = sources.filter((s) => !s.fallback);
+  const spare = sources.filter((s) => s.fallback);
+  return el('p', 'origin', el('b', '', 'From '), `${named(own)}.`, ...(spare.length ? [el('b', '', ' If that fails, '), `${named(spare)}.`] : []));
 }
 
 function legend() {

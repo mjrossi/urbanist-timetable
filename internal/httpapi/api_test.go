@@ -104,8 +104,11 @@ func state(t *testing.T, src string, provs map[string]transit.Provider) httpapi.
 	saved := app.Saved{Providers: provs}
 	for _, b := range file.Boards() {
 		b.PerRow = 3
-		b.Stops = []config.Stop{b.Stop}
-		fb := app.StopsBoard(b.System, provs[b.System], []string{b.ID}, b.Filter(), time.Hour)
+		if len(b.Stops) == 0 {
+			b.Stops = []config.Stop{b.Stop}
+		}
+		first := b.Stops[0]
+		fb := app.StopsBoard(first.System, provs[first.System], []string{first.ID}, first.Filter(), time.Hour)
 		fb.Name = b.Name
 		saved.Boards = append(saved.Boards, app.SavedBoard{Config: b, Fetch: fb})
 	}
@@ -137,11 +140,11 @@ func TestDepartures(t *testing.T) {
 	want := parsed(t, `{
 		"at": "2026-12-31T11:45:00Z", "configured": true, "long_waits": "time",
 		"boards": [
-			{"name": "home", "title": "S", "stops": ["town:S"], "clock": "11:45 UTC", "window_minutes": 60, "rows": [
+			{"name": "home", "title": "S", "sources": [{"system": "town", "title": "town", "via": "schedule"}], "stops": ["town:S"], "clock": "11:45 UTC", "window_minutes": 60, "rows": [
 				{"line": {"name": "1", "color": "#D82233", "mode": "metro"}, "headsign": "<b>Harbor</b>", "departures": [
 					{"at": "2026-12-31T11:49:00Z", "live": true}, {"at": "2026-12-31T11:54:00Z", "live": false},
 					{"at": "2026-12-31T12:00:00Z", "live": false, "canceled": true}]}]},
-			{"name": "work", "title": "W", "stops": ["down:W"], "window_minutes": 60, "rows": [], "error": "These departures could not be loaded. The log says why."}],
+			{"name": "work", "title": "W", "sources": [{"system": "down", "title": "down", "via": "schedule"}], "stops": ["down:W"], "window_minutes": 60, "rows": [], "error": "These departures could not be loaded. The log says why."}],
 		"credits": [
 			{"text": "Data from town. License not stated: ask the agency before reusing it."},
 			{"text": "Data from down. License not stated: ask the agency before reusing it."}],
@@ -391,5 +394,33 @@ stop = "1"
 		if code, _, body := get(t, h, "/api/v1/systems/"+id+"/stops?q=central"); code == http.StatusOK || !strings.Contains(body, want) || strings.Contains(body, "secret") {
 			t.Errorf("%s: %d %s, want %q", id, code, body, want)
 		}
+	}
+}
+
+func TestDeparturesSayHowTheyAreObtained(t *testing.T) {
+	src := `[providers.ferry]
+type = "transitland"
+feed = "f-ferry"
+api_key = "secret-key"
+[providers.timetable]
+static_url = "https://example.org/g.zip"
+[[boards]]
+name = "pier"
+[[boards.stops]]
+system = "ferry"
+stop = "1"
+fallback = { system = "timetable", stop = "A" }
+[[boards.stops]]
+system = "ferry"
+stop = "2"
+`
+	h, _ := handler(t, src, map[string]transit.Provider{"ferry": town{}, "timetable": town{}}, nil)
+	_, _, body := get(t, h, "/api/v1/departures")
+	want := `"sources":[{"system":"ferry","title":"ferry","via":"transitland"},{"system":"timetable","title":"timetable","via":"schedule","fallback":true}]`
+	if !strings.Contains(body, want) || strings.Contains(body, "secret-key") {
+		t.Errorf("body %s", body)
+	}
+	if _, _, body := get(t, h, "/api/v1/systems/ferry"); !strings.Contains(body, `"via":"transitland"`) {
+		t.Errorf("system %s", body)
 	}
 }

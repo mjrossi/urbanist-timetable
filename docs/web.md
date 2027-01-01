@@ -212,6 +212,11 @@ page cannot reach `serve`. On any screen, a notice then says how old the times a
 When only an agency does not answer, its board keeps its last times for up
 to 10 minutes and says how old they are.
 
+Under each board is how its times are obtained: from the agency's timetable file, its
+live feeds or its own service, or through Transitland, which limits requests. Settings
+lists the same for every system, with the requests that the clock makes to Transitland in
+a month, and the search says where an agency's stops come from.
+
 "Sources", at the foot of the page, is there because many agencies ask for a credit;
 [data.md](./data.md) explains them, and how to set your own. Lines show the name and
 color in the agency's data, not its official symbols, which are trademarks.

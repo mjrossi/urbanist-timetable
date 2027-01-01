@@ -1,4 +1,4 @@
-import { $, aftermath, arrive, block, button, crumbs, el, leave, link, load, notice, numeral, Refusal, send, show } from './parts.js';
+import { $, aftermath, arrive, block, button, crumbs, el, leave, link, load, notice, numeral, obtained, Refusal, send, show } from './parts.js';
 import { field, guide, leaving, more, place, unreachable, worded } from './forms.js';
 
 const root = $('settings');
@@ -64,6 +64,24 @@ async function titles(boards) {
   }
 }
 
+const count1000 = (n) => n.toLocaleString('en-US');
+
+// origins lists the systems that the boards read and how, and then the requests
+// that the clock makes where they are limited.
+async function origins(box) {
+  const [known, status] = await Promise.allSettled([load('/departures', AbortSignal.timeout(20_000)), load('/status', AbortSignal.timeout(20_000))]);
+  const systems = new Map((known.value?.boards ?? []).flatMap((b) => b.sources ?? []).map((s) => [s.system, s]));
+  if (!systems.size) {
+    box.replaceChildren(el('p', '', known.value ? 'Nothing yet: add a board first.' : 'Can\u2019t tell right now.'));
+    return;
+  }
+  const out = [...systems.values()].map((s) => el('p', '', el('b', '', `${s.title}:`), ` ${obtained(s.via)}.`));
+  for (const q of status.value?.quota ?? []) {
+    out.push(el('p', q.over ? 'over' : '', `The clock makes about ${count1000(q.requests_per_month)} requests a month to Transitland, of the ${count1000(q.quota)} that your plan allows.${q.over ? ' That is too many: show those boards for fewer hours, or raise refresh_interval in the file.' : ''} Open pages can add to them.`));
+  }
+  box.replaceChildren(...out);
+}
+
 const states = { running: 'Running.', failing: 'Not reached.', off: 'Off.', 'not started': 'Not started.', kept: 'It goes on with the settings it had.' };
 
 async function clockState(p) {
@@ -88,11 +106,13 @@ function general() {
   const state = el('p', '', config.clock ? 'Asking how it is doing\u2026' : 'Boards can also show on an Ulanzi TC002 with AWTRIX NG. Give its address if you have one.');
   if (config.clock) clockState(state);
   titles(config.boards);
+  const from = el('div', '', el('p', '', 'Asking\u2026'));
+  origins(from);
   const file = block('The file', el('p', '', 'All of this is kept in config.toml, which you can also edit by hand.'));
   file.classList.add('amber');
   return {
     parts: [part(1, 'Boards', boardList(config.boards)), part(2, 'The clock', ...nodes(clock)), part(3, 'These pages and the terminal', ...nodes(rest))],
-    beside: [block('The clock', state), file],
+    beside: [block('The clock', state), block('Where times come from', from), file],
   };
 }
 

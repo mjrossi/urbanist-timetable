@@ -34,6 +34,7 @@ section. Searches take 2 to 100 characters.
       "name": "times-square",
       "title": "Times Sq-42 St",
       "stops": ["mta-subway:127N"],
+      "sources": [{ "system": "mta-subway", "title": "MTA Subway", "via": "feeds" }],
       "clock": "11:45 EST",
       "window_minutes": 90,
       "rows": [
@@ -65,6 +66,10 @@ section. Searches take 2 to 100 characters.
   the first time, is empty. Ask again in a few seconds.
 - `next` is the first departure past the window, when there is none in it.
   `hidden` counts what the board's filters left out, when that was everything.
+- `sources` are the systems that the board reads, and `via` is how: `schedule`, a GTFS
+  timetable alone; `feeds`, GTFS with live feeds; `service`, the agency's own API;
+  `transitland`, which limits requests; or `demo`. One with `fallback` is read only when
+  a stop's own fails. A system has `via` too.
 - `schedule_only` lists systems read without live times, and the variables to set.
 - `error` says that the configuration file has a mistake. With `notice_error` the
   boards are those from before a mistake, or before the file was deleted.

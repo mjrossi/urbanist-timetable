@@ -18,6 +18,8 @@ import (
 // system is one that is open.
 type system struct {
 	id       string
+	title    string
+	via      app.Via
 	provider transit.Provider
 	notes    []app.ScheduleOnly
 	// credits is worked out for each answer, since a provider names its
@@ -44,7 +46,7 @@ func (a *api) system(ctx context.Context, id string) (*system, error) {
 				notes = append(notes, n)
 			}
 		}
-		return &system{id: name, provider: p, notes: notes, credits: a.fileCredits(name, p)}, nil
+		return &system{id: name, title: titleOf(a.File, name), via: app.ViaOf(name, a.File.Blocks()[name]), provider: p, notes: notes, credits: a.fileCredits(name, p)}, nil
 	}
 	return a.systems.get(ctx, id, a.openSystem)
 }
@@ -61,7 +63,7 @@ func (a *api) openSystem(ctx context.Context, id string) (*system, error) {
 		if err != nil {
 			return nil, err
 		}
-		s := &system{id: id, provider: p, credits: a.fileCredits(id, p)}
+		s := &system{id: id, title: titleOf(a.File, id), via: app.ViaOf(id, a.File.Blocks()[id]), provider: p, credits: a.fileCredits(id, p)}
 		if only != nil {
 			s.notes = []app.ScheduleOnly{*only}
 		}
@@ -78,7 +80,7 @@ func (a *api) openSystem(ctx context.Context, id string) (*system, error) {
 	if p == nil {
 		return nil, newProblem(http.StatusUnprocessableEntity, notSet(missing))
 	}
-	s := &system{id: id, provider: p, credits: func() []app.Credit { return a.App.SystemCredits(sys, b) }}
+	s := &system{id: id, title: termout.Clean(sys.Title()), via: app.ViaOf("", b.Settings()), provider: p, credits: func() []app.Credit { return a.App.SystemCredits(sys, b) }}
 	if len(missing) > 0 {
 		s.notes = []app.ScheduleOnly{{System: id, Vars: missing}}
 	}
@@ -95,6 +97,8 @@ func (a *api) resolve(ctx context.Context, id string) (directory.System, directo
 type systemBody struct {
 	directory.System
 	Title string `json:"title"`
+	// Via is how it is read, where that is known without opening it.
+	Via app.Via `json:"via,omitempty"`
 	// Unset and OptionalUnset are variables that are not in the environment.
 	Unset         []string     `json:"unset,omitempty"`
 	OptionalUnset []string     `json:"optional_unset,omitempty"`
@@ -104,7 +108,7 @@ type systemBody struct {
 
 func (a *api) systemBody(sys directory.System, b directory.Block) systemBody {
 	return systemBody{
-		System: sys, Title: termout.Clean(sys.Title()), InfoURL: sys.InfoURL,
+		System: sys, Title: termout.Clean(sys.Title()), Via: app.ViaOf("", b.Settings()), InfoURL: sys.InfoURL,
 		Unset: app.MissingFor(a.File, sys, b), OptionalUnset: app.UnsetOptional(b),
 	}
 }
@@ -134,7 +138,7 @@ func (a *api) showSystem(r *http.Request) (any, error) {
 		title := titleOf(a.File, id)
 		return systemBody{
 			System: directory.System{ID: id, Agency: title, Source: directory.SourceGiven},
-			Title:  title, Credits: a.App.Credits(a.File, a.Saved.Providers, []string{id}),
+			Title:  title, Via: app.ViaOf(id, a.File.Blocks()[id]), Credits: a.App.Credits(a.File, a.Saved.Providers, []string{id}),
 		}, nil
 	}
 	sys, b, err := a.resolve(r.Context(), id)

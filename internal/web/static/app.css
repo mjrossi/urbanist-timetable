@@ -137,6 +137,8 @@ nav a:focus-visible { outline-offset: -4px; }
 .where { flex: none; margin-left: auto; text-align: right; line-height: 1.5; letter-spacing: .16em; white-space: nowrap; color: var(--muted); font-variant-numeric: tabular-nums; }
 .where i { display: block; font: italic 400 15px/1.3 var(--serif); letter-spacing: 0; text-transform: none; }
 .board .msg { padding: 14px 0; border-top: 1px solid var(--rule); font: italic 400 17px/1.45 var(--serif); color: var(--ink-2); }
+.board .origin { padding-top: 12px; border-top: 1px solid var(--rule); font-size: 13.5px; line-height: 1.5; color: var(--muted); }
+.board .origin b { font-weight: 600; }
 .board .msg + .msg { border-top: 0; padding-top: 0; font-size: 15px; color: var(--muted); }
 .rows, .row { grid-template-columns: subgrid; }
 .rows { list-style: none; border-bottom: 1px solid var(--rule); }
