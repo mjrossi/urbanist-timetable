@@ -46,23 +46,33 @@ func TestPoolKeepsSystemsApart(t *testing.T) {
 	same := func() map[string]any { return map[string]any{"static_url": static, "realtime_urls": []any{live}} }
 	with := func(k string, v any) map[string]any { m := same(); m[k] = v; return m }
 	keyed := func(key string) map[string]any { m := with("api_key", key); m["api_key_param"] = "k"; return m }
+	tl := func(quota any) map[string]any {
+		return map[string]any{"type": "transitland", "feed": "f-x", "api_key": "k", "monthly_quota": quota}
+	}
 	opened := map[transit.Provider]string{}
 	for name, p := range map[string]transit.Provider{
-		"plain":              block(t, pool.Hold(), "a", same()),
-		"another schedule":   block(t, pool.Hold(), "a", with("static_url", static+"2")),
-		"another feed":       block(t, pool.Hold(), "a", with("realtime_urls", []any{live + "2"})),
-		"a header":           block(t, pool.Hold(), "a", with("headers", map[string]any{"X-Key": "1"})),
-		"another header":     block(t, pool.Hold(), "a", with("headers", map[string]any{"X-Key": "2"})),
-		"a key":              block(t, pool.Hold(), "a", keyed("1")),
-		"another key":        block(t, pool.Hold(), "a", keyed("2")),
-		"another pool":       block(t, other.Hold(), "a", same()),
-		"no pool":            block(t, nil, "a", same()),
-		"no pool, once more": block(t, nil, "a", same()),
+		"plain":                block(t, pool.Hold(), "a", same()),
+		"another schedule":     block(t, pool.Hold(), "a", with("static_url", static+"2")),
+		"another feed":         block(t, pool.Hold(), "a", with("realtime_urls", []any{live + "2"})),
+		"a header":             block(t, pool.Hold(), "a", with("headers", map[string]any{"X-Key": "1"})),
+		"another header":       block(t, pool.Hold(), "a", with("headers", map[string]any{"X-Key": "2"})),
+		"a key":                block(t, pool.Hold(), "a", keyed("1")),
+		"another key":          block(t, pool.Hold(), "a", keyed("2")),
+		"a number":             block(t, pool.Hold(), "a", tl(50000)),
+		"a key of other bytes": block(t, pool.Hold(), "a", keyed("a\xff")),
+		"a key of more bytes":  block(t, pool.Hold(), "a", keyed("a\xfe")),
+		"another pool":         block(t, other.Hold(), "a", same()),
+		"no pool":              block(t, nil, "a", same()),
+		"no pool, once more":   block(t, nil, "a", same()),
 	} {
 		if earlier, dup := opened[p]; dup {
 			t.Errorf("%s and %s share a provider", name, earlier)
 		}
 		opened[p] = name
+	}
+	// A number with a point is a mistake, also when one without is open.
+	if _, err := (Opener{Hold: pool.Hold()}).OpenBlocks(map[string]map[string]any{"a": tl(5e4)}); err == nil {
+		t.Error("the mistake is hidden by what is open")
 	}
 }
 

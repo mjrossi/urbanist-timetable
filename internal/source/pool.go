@@ -1,8 +1,9 @@
 package source
 
 import (
-	"encoding/json"
 	"sync"
+
+	"github.com/pelletier/go-toml/v2"
 
 	"github.com/mjrossi/urbanist-timetable/pkg/transit"
 )
@@ -51,13 +52,13 @@ func (h *Hold) Close() {
 // open returns the provider of typ with options, built by build unless the pool
 // has it. Building makes no request, so others can wait for it.
 func (h *Hold) open(typ string, options map[string]any, build func() (transit.Provider, error)) (transit.Provider, error) {
-	// Maps are encoded in the order of their keys.
-	b, err := json.Marshal([]any{typ, options})
+	// As catalog.Options.Decode reads them, so that equal keys open the same.
+	b, err := toml.Marshal(options)
 	if err != nil {
 		// No provider takes such a value, and its own error says so better.
 		return build()
 	}
-	key := string(b)
+	key := typ + "\n" + string(b)
 	h.pool.mu.Lock()
 	defer h.pool.mu.Unlock()
 	e := h.pool.entries[key]

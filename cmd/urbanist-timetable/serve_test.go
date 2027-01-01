@@ -445,38 +445,48 @@ func TestServeDownloadsAScheduleOnce(t *testing.T) {
 
 // A stop's agency is loaded to find the stop, and not again for its board.
 func TestServeLoadsAFoundSystemOnce(t *testing.T) {
-	schedule := httputil.NewSingleHostReverseProxy(must(url.Parse(townServer(t).URL)))
-	t.Setenv("TIMETABLE_LOG_LEVEL", "info")
-	// A search tells a schedule's age by the real clock.
-	at(t, time.Now())
-	var downloads atomic.Int32
-	agency := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		downloads.Add(1)
-		schedule.ServeHTTP(w, r)
-	}))
-	t.Cleanup(agency.Close)
-	address, _, _ := startServe(t, webConfig+"[providers.town]\nstatic_url = \""+agency.URL+"/gtfs.zip\"\n")
-	if code, body := fetchPage(t, address+"/api/v1/systems/town/stops?q=hall", nil); code != http.StatusOK || !strings.Contains(body, "235") {
-		t.Fatalf("search: %d %s", code, body)
-	}
-	resp, err := http.Get(address + "/api/v1/config")
-	if err != nil {
-		t.Fatal(err)
-	}
-	_ = resp.Body.Close()
-	add := func(r *http.Request) {
-		r.Method, r.Body = http.MethodPost, io.NopCloser(strings.NewReader(`{"system": "town", "stop": "235", "name": "hall"}`))
-		r.Header.Set("Content-Type", "application/json")
-		r.Header.Set("If-Match", resp.Header.Get("ETag"))
-	}
-	if code, body := fetchPage(t, address+"/api/v1/boards", add); code != http.StatusCreated {
-		t.Fatalf("add: %d %s", code, body)
-	}
-	if _, body := fetchPage(t, address+"/api/v1/departures?board=hall", nil); !strings.Contains(body, `"stops":["town:235"]`) || strings.Contains(body, `"loading"`) {
-		t.Errorf("departures: %s", body)
-	}
-	if n := downloads.Load(); n != 1 {
-		t.Errorf("%d downloads, want 1", n)
+	for system, given := range map[string]string{"town": "[providers.town]\nstatic_url = \"%s/gtfs.zip\"\n", "mdb-1": ""} {
+		t.Run(system, func(t *testing.T) {
+			schedule := httputil.NewSingleHostReverseProxy(must(url.Parse(townServer(t).URL)))
+			t.Setenv("TIMETABLE_LOG_LEVEL", "info")
+			// A search tells a schedule's age by the real clock.
+			at(t, time.Now())
+			var downloads atomic.Int32
+			agency := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				downloads.Add(1)
+				schedule.ServeHTTP(w, r)
+			}))
+			t.Cleanup(agency.Close)
+			fakeDirectories(t)
+			list := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = io.WriteString(w, "id,data_type,provider,urls.direct_download,status\nmdb-1,gtfs,Town,"+agency.URL+"/gtfs.zip,active\n")
+			}))
+			t.Cleanup(list.Close)
+			directoryURLs.mobilityDB = list.URL
+			address, _, _ := startServe(t, webConfig+strings.ReplaceAll(given, "%s", agency.URL))
+			if code, body := fetchPage(t, address+"/api/v1/systems/"+system+"/stops?q=hall", nil); code != http.StatusOK || !strings.Contains(body, "235") {
+				t.Fatalf("search: %d %s", code, body)
+			}
+			resp, err := http.Get(address + "/api/v1/config")
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = resp.Body.Close()
+			add := func(r *http.Request) {
+				r.Method, r.Body = http.MethodPost, io.NopCloser(strings.NewReader(`{"system": "`+system+`", "stop": "235", "name": "hall"}`))
+				r.Header.Set("Content-Type", "application/json")
+				r.Header.Set("If-Match", resp.Header.Get("ETag"))
+			}
+			if code, body := fetchPage(t, address+"/api/v1/boards", add); code != http.StatusCreated {
+				t.Fatalf("add: %d %s", code, body)
+			}
+			if _, body := fetchPage(t, address+"/api/v1/departures?board=hall", nil); !strings.Contains(body, `:235"]`) || strings.Contains(body, `"loading"`) {
+				t.Errorf("departures: %s", body)
+			}
+			if n := downloads.Load(); n != 1 {
+				t.Errorf("%d downloads, want 1", n)
+			}
+		})
 	}
 }
 

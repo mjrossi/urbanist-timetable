@@ -4,12 +4,14 @@
 package app
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"maps"
 	"os"
 	"reflect"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/mjrossi/urbanist-timetable/internal/config"
@@ -239,8 +241,17 @@ func (a *App) OpenBoards(cfg *config.Config, missing map[string][]string) (map[s
 // openWithoutKeys opens blocks into out. One whose keys are missing gives its
 // schedule, or fails only the boards that read it.
 func (a *App) openWithoutKeys(blocks map[string]map[string]any, missing map[string][]string, tolerant bool, out map[string]opened) error {
-	for _, name := range slices.Sorted(maps.Keys(blocks)) {
-		held, _ := a.Holding()
+	names := slices.SortedFunc(maps.Keys(blocks), func(x, y string) int {
+		// Those without keys first, so that a mistake elsewhere does not keep
+		// them from being told.
+		return cmp.Or(cmp.Compare(min(len(missing[y]), 1), min(len(missing[x]), 1)), strings.Compare(x, y))
+	})
+	for _, name := range names {
+		held := a
+		if tolerant {
+			// Only OpenSaved's result can be closed.
+			held, _ = a.Holding()
+		}
 		o := opened{settings: blocks[name], missing: missing[name], hold: held.hold}
 		if len(o.missing) > 0 {
 			o.provider, o.scheduleOnly, o.err = held.Opener().OpenWithoutKeys(name, o.settings, o.missing)

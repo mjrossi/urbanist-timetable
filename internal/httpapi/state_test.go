@@ -136,6 +136,22 @@ func TestSetDuringARequest(t *testing.T) {
 	})
 }
 
+// A section can lose its live feeds, and with them the key it lacked, and still
+// read the same provider.
+func TestSetForgetsOldNotes(t *testing.T) {
+	provs := map[string]transit.Provider{"town": town{}, "down": town{}}
+	before := state(t, src, provs)
+	before.Saved.Notes = []app.ScheduleOnly{{System: "town", Vars: []string{"TT_UNSET"}}}
+	s := httpapi.New(httpapi.Config{App: &app.App{Now: func() time.Time { return now }}, Log: slog.New(slog.DiscardHandler)}, before)
+	if _, _, body := get(t, s, "/api/v1/departures"); !strings.Contains(body, "TT_UNSET") {
+		t.Fatal(body)
+	}
+	s.Set(state(t, src, provs))
+	if _, _, body := get(t, s, "/api/v1/departures"); strings.Contains(body, "TT_UNSET") {
+		t.Errorf("still says what was missing: %s", body)
+	}
+}
+
 func TestSetKeepsSearchedSystems(t *testing.T) {
 	const demo = "[providers.unsaved]\ntype = \"demo\"\n[[providers.unsaved.lines]]\nid = \"azul\"\nheadway = \"6m\"\n"
 	provs := map[string]transit.Provider{"town": town{}, "down": town{}}

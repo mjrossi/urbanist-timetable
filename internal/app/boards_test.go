@@ -110,15 +110,18 @@ func TestBoardsSaysWhatToFetch(t *testing.T) {
 	}
 }
 
-// The note explains departures that a later error does not.
+// The note explains departures that an error does not, whichever section comes
+// first.
 func TestBoardsKeepsNotesWithAnError(t *testing.T) {
-	src := townBlock + "[providers.x]\ntype = \"nowhere\"\n" + townBoard + "[[boards]]\nname = \"x\"\nsystem = \"x\"\nstop = \"1\"\n"
-	_, notes, err := (&App{}).Boards(decode(t, src), nil)
-	if err == nil {
-		t.Error("an unknown provider type is no error")
-	}
-	if diff := cmp.Diff([]ScheduleOnly{{System: "town", Vars: []string{"TT_UNSET"}}}, notes); diff != "" {
-		t.Errorf("notes (-want +got):\n%s", diff)
+	for _, bad := range []string{"a", "x"} {
+		src := townBlock + "[providers." + bad + "]\ntype = \"nowhere\"\n" + townBoard + "[[boards]]\nname = \"x\"\nsystem = \"" + bad + "\"\nstop = \"1\"\n"
+		_, notes, err := (&App{}).Boards(decode(t, src), nil)
+		if err == nil {
+			t.Error("an unknown provider type is no error")
+		}
+		if diff := cmp.Diff([]ScheduleOnly{{System: "town", Vars: []string{"TT_UNSET"}}}, notes); diff != "" {
+			t.Errorf("notes beside %s (-want +got):\n%s", bad, diff)
+		}
 	}
 }
 
@@ -311,6 +314,42 @@ func TestConfigurationsShareSystems(t *testing.T) {
 	one.Close()
 	if pooled(t, a, "mbta") == one.Providers["mbta"] {
 		t.Error("mbta is open, and nothing holds it")
+	}
+}
+
+// Undoing a mistake finds the system in the pool, and closing lets go of it.
+func TestSavedHoldsWhatItRemembers(t *testing.T) {
+	a := &App{Pool: &source.Pool{}}
+	good := "[providers.a]\nsystem = \"bart\"\n" + strings.Replace(bartBoard, `"bart"`, `"a"`, 1)
+	bad := strings.Replace(good, "\n", "\nstatic_url = \"ftp://example.org/a.zip\"\n", 1)
+	saved, err := a.OpenSaved(decode(t, good), Saved{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bart := saved.Providers["a"]
+	for range 2 {
+		if saved, err = a.OpenSaved(decode(t, bad), saved); err != nil || saved.Broken["a"] == nil {
+			t.Fatalf("err %v, broken %v", err, saved.Broken)
+		}
+		if pooled(t, a, "bart") != bart {
+			t.Fatal("let go during the mistake")
+		}
+	}
+	saved.Close()
+	if pooled(t, a, "bart") == bart {
+		t.Error("bart is open, and nothing holds it")
+	}
+}
+
+// Only OpenSaved gives something that can be closed.
+func TestOpeningOnceHoldsNothing(t *testing.T) {
+	a := &App{Pool: &source.Pool{}}
+	boards, _, err := a.Boards(decode(t, bartBoard), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pooled(t, a, "bart") == boards[0].Fetch.Stops[0].Provider {
+		t.Error("bart stays open for good")
 	}
 }
 
