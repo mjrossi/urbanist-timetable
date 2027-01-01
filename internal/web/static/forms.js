@@ -41,7 +41,6 @@ const words = {
   'clock.timezone': { label: 'Time zone', help: 'Such as Europe/Lisbon. Empty means that of the server.' },
   'board clock.timezone': { label: 'Time zone', help: 'For this board\u2019s hours. Empty means the one of the clock.' },
   long_waits: { label: 'Waits of an hour or more', choices: { time: 'As a time, 17:42', minutes: 'In minutes, 95' }, help: '' },
-  show_timezone: { label: 'Always name the time zone', help: 'Otherwise only when it differs from the server\u2019s.' },
 };
 
 const wordsFor = (s) => words[`${s.scope} ${s.key}`] ?? words[s.key] ?? { label: s.key };

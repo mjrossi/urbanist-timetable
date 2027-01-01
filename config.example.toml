@@ -9,10 +9,6 @@
 # layouts always show waits in minutes.
 # long_waits = "minutes"
 
-# `departures` names the time zone beside the time, such as 11:49 EST, only when
-# it differs from yours. true always names it. The clock never does.
-# show_timezone = true
-
 # Needed only for the `clock` commands; `departures` shows boards without it.
 [clock]
 # Your AWTRIX NG clock: its IP address or awtrixng-<last 6 MAC hex>.local.

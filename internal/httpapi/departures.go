@@ -75,9 +75,8 @@ type scheduleOnlyBody struct {
 
 // fetched is a board to keep for a while. Its clock is added when it is shown.
 type fetched struct {
-	body     boardBody
-	loc      *time.Location
-	showZone bool
+	body boardBody
+	loc  *time.Location
 }
 
 func (a *api) savedDepartures(r *http.Request) (any, error) {
@@ -149,11 +148,7 @@ func (a *api) body(boards []fetched, credits []app.Credit) departuresBody {
 	for i, b := range boards {
 		body.Boards[i] = b.body
 		if b.loc != nil {
-			layout := "15:04"
-			if b.showZone || a.File.ShowTimezone() {
-				layout = "15:04 MST"
-			}
-			body.Boards[i].Clock = now.In(b.loc).Format(layout)
+			body.Boards[i].Clock = now.In(b.loc).Format("15:04 MST")
 		}
 	}
 	return body
@@ -221,7 +216,7 @@ func (a *api) fetch(ctx context.Context, b fetch.Board, perRow int, notes []app.
 		body.Hidden = r.Hidden.Count
 	}
 	body.Problems = problemsOf(r.Board)
-	return fetched{body: body, loc: loc, showZone: r.Board.ShowZone}
+	return fetched{body: body, loc: loc}
 }
 
 // problemsOf says what b lacks, and why where that is safe to show.

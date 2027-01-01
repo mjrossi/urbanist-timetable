@@ -168,23 +168,22 @@ func TestBoardsShowTheStopsTime(t *testing.T) {
 	}
 	down := stop(zoned{answers{errors.New("down")}}, "Asia/Tokyo")
 	tests := map[string]struct {
-		stops    []scheduler.Source
-		want     string
-		wantZone bool
+		stops []scheduler.Source
+		want  string
 	}{
-		"same clock as the reader":  {[]scheduler.Source{stop(zoned{}, "Europe/London")}, "08:00 GMT", false},
-		"another clock":             {[]scheduler.Source{stop(zoned{}, "America/New_York")}, "03:00 EST", true},
-		"zones with the same clock": {[]scheduler.Source{stop(zoned{}, "America/New_York"), stop(zoned{}, "America/Toronto")}, "03:00 EST", true},
-		"zones that differ":         {[]scheduler.Source{stop(zoned{}, "America/New_York"), stop(zoned{}, "America/Chicago")}, "08:00 UTC", true},
-		"unknown zone":              {[]scheduler.Source{stop(zoned{}, "")}, "08:00 UTC", true},
-		"source without zones":      {[]scheduler.Source{stop(answers{}, "A")}, "08:00 UTC", true},
-		"a stop that failed":        {[]scheduler.Source{down, stop(zoned{}, "America/New_York")}, "03:00 EST", true},
+		"same clock as the reader":  {[]scheduler.Source{stop(zoned{}, "Europe/London")}, "08:00 GMT"},
+		"another clock":             {[]scheduler.Source{stop(zoned{}, "America/New_York")}, "03:00 EST"},
+		"zones with the same clock": {[]scheduler.Source{stop(zoned{}, "America/New_York"), stop(zoned{}, "America/Toronto")}, "03:00 EST"},
+		"zones that differ":         {[]scheduler.Source{stop(zoned{}, "America/New_York"), stop(zoned{}, "America/Chicago")}, "08:00 UTC"},
+		"unknown zone":              {[]scheduler.Source{stop(zoned{}, "")}, "08:00 UTC"},
+		"source without zones":      {[]scheduler.Source{stop(answers{}, "A")}, "08:00 UTC"},
+		"a stop that failed":        {[]scheduler.Source{down, stop(zoned{}, "America/New_York")}, "03:00 EST"},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
 			b := one(t, fetch.Board{Stops: tt.stops}).Board
-			if got := b.At.Format("15:04 MST"); got != tt.want || b.ShowZone != tt.wantZone || !b.At.Equal(now) {
-				t.Errorf("at %s, zone shown %v; want %s, %v", got, b.ShowZone, tt.want, tt.wantZone)
+			if got := b.At.Format("15:04 MST"); got != tt.want || !b.At.Equal(now) {
+				t.Errorf("at %s, want %s", got, tt.want)
 			}
 		})
 	}
@@ -218,8 +217,8 @@ func TestClocksThatPartBeforeTheDeparture(t *testing.T) {
 			if len(stops) == 2 {
 				want = "America/Phoenix"
 			}
-			if got := b.At.Location().String(); got != want || !b.ShowZone {
-				t.Errorf("window %s, %d stops: zone %s, shown %v; want %s, shown", window, len(stops), got, b.ShowZone, want)
+			if got := b.At.Location().String(); got != want {
+				t.Errorf("window %s, %d stops: zone %s, want %s", window, len(stops), got, want)
 			}
 		}
 	}

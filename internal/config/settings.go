@@ -231,10 +231,6 @@ func Settings() []Setting {
 			Key: "long_waits", Default: `"time"`, Choices: []string{string(LongWaitsTime), string(LongWaitsMinutes)},
 			Help: "How `departures` writes waits of an hour or more: the time, such as 13:04, or minutes.",
 		},
-		{
-			Key: "show_timezone", Kind: KindYesNo, Default: "false",
-			Help: "Always name the time zone in `departures`, not only when it differs from yours.",
-		},
 		{Key: "clock.url", Help: "The address of your AWTRIX NG clock."},
 		{Key: "clock.username", Help: "Only if the clock asks for a login."},
 		{Key: "clock.password", Help: "Only if the clock asks for a login. ${NAME} reads it from the environment."},

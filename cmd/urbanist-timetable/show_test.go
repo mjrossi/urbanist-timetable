@@ -47,8 +47,6 @@ func TestConfigShow(t *testing.T) {
 For the whole file:
   long_waits = "minutes"
       How ` + "`departures`" + ` writes waits of an hour or more: the time, such as 13:04, or minutes. One of "time", "minutes".
-  show_timezone = false (default)
-      Always name the time zone in ` + "`departures`" + `, not only when it differs from yours.
 
 The clock (no effect: no clock address in this file):
   clock.url (not set)
@@ -202,6 +200,14 @@ func TestConfigShowErrors(t *testing.T) {
 	}
 	if _, stderr, err := runCLIOut(t, oldConfig, "config", "show"); err != nil || !strings.Contains(stderr, oldFormatNote) {
 		t.Errorf("old file: stderr %q, %v", stderr, err)
+	}
+}
+
+func TestConfigValidateNamesIgnoredSettings(t *testing.T) {
+	out, err := validateConfig(t, "show_timezone = false\n")
+	want := "show_timezone does nothing now: the time zone always shows. `config tidy` removes it.\n"
+	if err != nil || !strings.Contains(out, want) {
+		t.Errorf("err %v, output:\n%s\nwant %s", err, out, want)
 	}
 }
 

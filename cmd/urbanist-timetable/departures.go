@@ -67,11 +67,6 @@ func departuresCommand() *cli.Command {
 				Sources:   cli.EnvVars("TIMETABLE_LONG_WAITS"),
 				Validator: func(s string) error { return config.LongWaits(s).Validate() },
 			},
-			&cli.BoolFlag{
-				Name:    "show-timezone",
-				Usage:   "always name the time zone beside the time, even when it is yours; replaces show_timezone in the config",
-				Sources: cli.NewValueSourceChain(newNonEmptyEnv("TIMETABLE_SHOW_TIMEZONE")),
-			},
 			&cli.BoolFlag{Name: "json", Usage: "print JSON instead of text"},
 			&cli.BoolFlag{Name: "watch", Usage: "redraw every --interval until stopped"},
 			&cli.DurationFlag{Name: "interval", Value: 30 * time.Second, Usage: "time between redraws with --watch"},
@@ -123,7 +118,6 @@ func departures(ctx context.Context, c *cli.Command) error {
 		Color:       isTerminal(w) && os.Getenv("NO_COLOR") == "",
 		Limit:       c.Int("limit"),
 		MinutesOnly: waits == config.LongWaitsMinutes,
-		ShowZone:    showTimezone(c, file),
 	}
 	q.warnings = c.Root().ErrWriter
 	q.log = newLogger(c)
@@ -159,33 +153,6 @@ func longWaits(c *cli.Command, file *config.File) (config.LongWaits, error) {
 		return config.LongWaits(v), nil
 	}
 	return file.LongWaits()
-}
-
-// showTimezone is the flag or its variable, else the configuration's setting.
-func showTimezone(c *cli.Command, file *config.File) bool {
-	if c.IsSet("show-timezone") {
-		return c.Bool("show-timezone")
-	}
-	return file.ShowTimezone()
-}
-
-// nonEmptyEnv is an environment variable that counts as unset when empty, as
-// Compose passes an unset one. urfave/cli would read it as false, which
-// would replace the configuration's setting.
-type nonEmptyEnv struct {
-	cli.ValueSource
-	cli.EnvValueSource // names the variable in the help
-}
-
-func newNonEmptyEnv(key string) nonEmptyEnv {
-	src := cli.EnvVar(key)
-	named, _ := src.(cli.EnvValueSource)
-	return nonEmptyEnv{src, named}
-}
-
-func (e nonEmptyEnv) Lookup() (string, bool) {
-	v, _ := e.ValueSource.Lookup()
-	return v, v != ""
 }
 
 // feedQuery queries stops in the feeds named by --static and --realtime,

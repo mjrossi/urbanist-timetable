@@ -28,11 +28,8 @@ type Board struct {
 	// Title names the stops, or gives their IDs.
 	Title string
 	// At is when the board was fetched. Every time is shown in its zone.
-	At time.Time
-	// ShowZone names that zone beside the time, for a reader whose own
-	// clock may differ.
-	ShowZone bool
-	Window   time.Duration
+	At     time.Time
+	Window time.Duration
 	// Departures are already filtered.
 	Departures []transit.Departure
 	// Partial is set when part of the data could not be loaded.
@@ -57,9 +54,6 @@ type Options struct {
 	// MinutesOnly keeps waits of an hour or more in minutes, instead of
 	// giving the time of departure.
 	MinutesOnly bool
-	// ShowZone names the time zone on every board, as Board.ShowZone does
-	// on one.
-	ShowZone bool
 }
 
 // Text writes b as a title line, then one row per line and destination,
@@ -67,10 +61,7 @@ type Options struct {
 // an hour or more away.
 func Text(w io.Writer, b Board, o Options) error {
 	title := Clean(b.Title)
-	clock := b.At.Format("15:04")
-	if b.ShowZone || o.ShowZone {
-		clock = b.At.Format("15:04 MST")
-	}
+	clock := b.At.Format("15:04 MST")
 	rows := transit.Group(b.Departures, o.Limit, o.PerRow)
 	if len(rows) == 0 {
 		next := ""

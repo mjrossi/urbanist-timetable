@@ -60,6 +60,9 @@ func configCommand() *cli.Command {
 				if len(sections) > 0 {
 					fmt.Fprintln(w, "no board uses "+termout.Clean("providers."+strings.Join(sections, ", providers.")))
 				}
+				for _, key := range file.Ignored() {
+					fmt.Fprintln(w, key+" does nothing now: the time zone always shows. `config tidy` removes it.")
+				}
 				writeQuotaUses(w, cfg.QuotaUses(provs))
 				return nil
 			},

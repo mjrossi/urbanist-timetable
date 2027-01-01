@@ -422,7 +422,6 @@ func TestLongWaits(t *testing.T) {
 	canceled := dep(one, "Van Cortlandt Park-242 St", 120, true)
 	canceled.Status = transit.StatusCanceled
 	b := board(dep(one, "Van Cortlandt Park-242 St", 59, true), dep(two, "Wakefield-241 St", 60, true), late, canceled, dep(two, "Wakefield-241 St", 24*60, true))
-	b.ShowZone = true
 	tests := map[string]struct {
 		opts termout.Options
 		want string

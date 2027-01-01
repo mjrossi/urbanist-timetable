@@ -137,6 +137,20 @@ func TestDepartures(t *testing.T) {
 	}
 }
 
+// zonedTown is a town whose stops keep UTC, as the server here does.
+type zonedTown struct{ town }
+
+func (zonedTown) StopTimezone(context.Context, string, time.Time) (*time.Location, bool) {
+	return time.UTC, true
+}
+
+func TestClockNamesTheServersOwnZone(t *testing.T) {
+	h, _ := handler(t, src, map[string]transit.Provider{"town": zonedTown{}, "down": town{}}, nil)
+	if _, _, body := get(t, h, "/api/v1/departures?board=home"); !strings.Contains(body, `"clock":"11:45 UTC"`) {
+		t.Errorf("body %s", body)
+	}
+}
+
 func TestOneBoard(t *testing.T) {
 	h, _ := handler(t, src, map[string]transit.Provider{"town": town{}, "down": town{}}, nil)
 	_, _, body := get(t, h, "/api/v1/departures?board=home")

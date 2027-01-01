@@ -35,10 +35,18 @@ version may break configuration.
 
 ### Changed
 
+- `departures` and the API always name the time zone beside the time, such as
+  `11:49 EST`, not only when it differs from yours.
 - `transit.Group` in the library puts route IDs with one name, mode and color
   in one row, so a row's `Line.ID` may not be that of all its departures.
 - Suggestions for a mistyped command, option or board name count two swapped
   letters as one mistake.
+
+### Removed
+
+- `show_timezone`, `--show-timezone` and `TIMETABLE_SHOW_TIMEZONE`, now that the
+  time zone always shows. A file with the setting still works, and `config tidy`
+  removes it. Take the flag out of any script that passes it.
 
 ### Fixed
 

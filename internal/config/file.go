@@ -19,8 +19,9 @@ import (
 // File is a configuration file as written: ${NAME} references are not
 // expanded, and nothing is validated. The zero value is an empty file.
 type File struct {
-	cfg Config
-	old bool
+	cfg     Config
+	old     bool
+	ignored []string
 	// credits holds what the [providers] sections say about their data.
 	credits map[string]SourceCredit
 }
@@ -44,6 +45,10 @@ func Read(path string) (*File, error) {
 // Decode decodes a file's contents, as Read does.
 func Decode(b []byte) (*File, error) {
 	f, err := decode(b)
+	if f.cfg.ShowTimezone != nil {
+		f.cfg.ShowTimezone = nil
+		f.ignored = append(f.ignored, "show_timezone")
+	}
 	if cerr := f.takeCredits(); err == nil {
 		err = cerr
 	}
@@ -223,8 +228,8 @@ func (f *File) LongWaits() (LongWaits, error) {
 	return f.cfg.LongWaits, nil
 }
 
-// ShowTimezone returns the file's show_timezone, for the same reason.
-func (f *File) ShowTimezone() bool { return f.cfg.ShowTimezone }
+// Ignored names the settings in the file that no longer do anything.
+func (f *File) Ignored() []string { return f.ignored }
 
 // Provider returns the settings of the [providers.NAME] block, with its
 // ${NAME} references expanded and any keys its system needs read from the
