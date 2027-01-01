@@ -24,6 +24,17 @@ preview config="config.toml":
 serve config="config.toml":
     TIMETABLE_CONFIG={{config}} go run ./cmd/urbanist-timetable --log-format=text serve
 
+# run the site with accounts at http://localhost:8080, its database in tmp/; then just host-invite NAME
+[group('dev')]
+host systems="mta-subway,mbta,bart,cta":
+    TIMETABLE_PUBLIC_URL=http://localhost:8080 TIMETABLE_DATABASE=tmp/accounts.db TIMETABLE_SYSTEMS={{systems}} \
+        go run ./cmd/urbanist-timetable --log-format=text host
+
+# make an account on the site of just host, and print its link
+[group('dev')]
+host-invite name:
+    TIMETABLE_PUBLIC_URL=http://localhost:8080 TIMETABLE_DATABASE=tmp/accounts.db go run ./cmd/urbanist-timetable host invite "{{name}}"
+
 # build the binary to bin/urbanist-timetable
 [group('dev')]
 build:

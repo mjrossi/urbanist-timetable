@@ -401,6 +401,7 @@ just ci          # lint, test, validate the example config
 |---|---|
 | `just run [config]` / `just preview [config]` | `clock run` or `clock preview` against `config.toml` with text logs |
 | `just serve [config]` | The web app at <http://127.0.0.1:8080>, and the clock if the file has one. `just serve config.example.toml` tries it with generated departures |
+| `just host [systems]` / `just host-invite NAME` | The site with accounts at <http://localhost:8080>, and a link to join it. Use Chrome or Firefox: Safari stays signed in only over HTTPS |
 | `just build` | Builds `bin/urbanist-timetable` |
 | `just test` / `just lint` / `just fmt` | Tests with the race detector; lint; format |
 | `just golden` | Rewrites the renderer's golden files after an intended layout change |

@@ -114,6 +114,7 @@ func newRootCommand() *cli.Command {
 			configCommand(),
 			cacheCommand(),
 			serveCommand(),
+			hostCommand(),
 			clockCommand(),
 		},
 	})

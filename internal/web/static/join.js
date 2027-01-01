@@ -1,7 +1,7 @@
 import { $, button, el, leave, load, notice, post, Refusal, unanswered } from './parts.js';
 
 const root = $('page');
-const card = (title, ...kids) => root.replaceChildren(el('div', 'welcome lookup', el('div', 'label', '\u00a7 Your invitation'), el('h1', '', title), ...kids));
+const card = (title, ...kids) => root.replaceChildren(el('div', 'spread', el('div', 'welcome lookup', el('div', 'label', '\u00a7 Your invitation'), el('h1', '', title), ...kids)));
 
 async function offer(link) {
   const go = Object.assign(el('button', 'primary', 'Sign in on this device'), { type: 'button' });

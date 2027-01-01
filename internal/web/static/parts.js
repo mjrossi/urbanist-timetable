@@ -89,7 +89,7 @@ export const post = (method, path, body) =>
 // unanswered is for a server that did not answer, with what to do next.
 export const unanswered = (next) => `Can\u2019t reach Urbanist Timetable. ${hosted ? 'Check your connection' : 'Check that it is running'}, then ${next}.`;
 
-export const signedOut = 'You are signed out, so nothing was saved. What you typed is still here.';
+const signedOut = 'You are signed out, so nothing was saved. What you typed is still here.';
 
 // gone leads someone who is signed out to the front door, unless the page has
 // something unsaved and stops the event. It reports whether the page is left.
@@ -104,8 +104,8 @@ async function ask(path, { headers, ...options }) {
   const r = await fetch(`/api/v1${path}`, { ...options, headers: { Accept: 'application/json', ...headers } });
   const type = r.headers.get('Content-Type') ?? '';
   if (hosted && r.status === 401) {
-    if (options.method) throw new Refusal({ detail: signedOut }, 401);
-    if (gone()) return new Promise(() => {});
+    if (!options.method && gone()) return new Promise(() => {});
+    throw new Refusal({ detail: signedOut }, 401);
   }
   if (r.status === 204) return null;
   if (!r.ok) throw new Refusal(type.includes('json') ? await r.json() : { detail: `The server answered ${r.status}.` }, r.status);

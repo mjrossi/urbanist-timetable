@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -473,5 +474,46 @@ func TestNewLinkRemovesExpired(t *testing.T) {
 	var left int
 	if err := s.db.QueryRowContext(t.Context(), `SELECT count(*) FROM links`).Scan(&left); err != nil || left != 1 {
 		t.Errorf("%d links, want the new one alone: %v", left, err)
+	}
+}
+
+func TestBackup(t *testing.T) {
+	s, c := newStore(t)
+	_, sam := member(t, s, "Sam")
+	document := ""
+	stop, writing := make(chan struct{}), make(chan error, 1)
+	go func() {
+		for {
+			select {
+			case <-stop:
+				writing <- nil
+				return
+			default:
+				if err := s.SaveDocument(context.Background(), sam.ID, document, document+"#"); err != nil {
+					writing <- err
+					return
+				}
+				document += "#"
+			}
+		}
+	}()
+	path := filepath.Join(t.TempDir(), "backup.db")
+	if err := s.Backup(t.Context(), path); err != nil {
+		t.Fatal(err)
+	}
+	close(stop)
+	if err := <-writing; err != nil {
+		t.Errorf("writing meanwhile: %v", err)
+	}
+	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o600 {
+		t.Errorf("%v %v, want a file for its owner alone", info, err)
+	}
+	if err := s.Backup(t.Context(), path); !errors.Is(err, fs.ErrExist) {
+		t.Errorf("over another file: %v", err)
+	}
+	b := openStore(t, path, c)
+	all := must[[]Account](t)(b.Accounts(t.Context()))
+	if len(all) != 1 || all[0].Name != "Sam" || strings.Trim(must[string](t)(b.Document(t.Context(), sam.ID)), "#") != "" {
+		t.Errorf("accounts in the backup: %+v", all)
 	}
 }

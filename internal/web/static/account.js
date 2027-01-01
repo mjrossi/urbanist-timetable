@@ -53,7 +53,7 @@ function adding() {
       const field = Object.assign(el('input', 'link'), { type: 'text', readOnly: true, value: url });
       field.setAttribute('aria-label', 'Link for the other device');
       field.addEventListener('focus', () => field.select());
-      const copy = act('Copy');
+      const copy = act('Copy', 'primary');
       copy.addEventListener('click', async () => {
         try {
           await navigator.clipboard.writeText(url);
@@ -63,6 +63,8 @@ function adding() {
         }
       });
       box.replaceChildren(el('p', 'lead', 'Open this link on the other device. It works once, for 15 minutes, and signs in whoever opens it, so send it only to yourself.'), field, el('div', 'actions', copy));
+      b.textContent = 'Make another link';
+      b.className = '';
       field.focus();
     }),
   );
