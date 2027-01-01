@@ -46,6 +46,7 @@ version may break configuration.
   the same time, as some of New York's buses do before they set off.
 - A problem that lasts, such as an agency that is down or a clock that is off, is logged
   once for each board when it starts, changes and ends, not at every try.
+- In the web app, boards after the ninth are numbered x, xi, xii, not 10, 11, 12.
 - An open page no longer repeats the same warning in the log at every refresh while an
   agency is down.
 - Wrong passwords for the web app are logged, at most once a minute.
