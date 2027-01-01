@@ -4,7 +4,7 @@ const root = $('page');
 const card = (title, ...kids) => root.replaceChildren(el('div', 'spread', el('div', 'welcome lookup', el('div', 'label', '\u00a7 Your invitation'), el('h1', '', title), ...kids)));
 
 async function offer(link) {
-  const go = Object.assign(el('button', 'primary', 'Sign in on this device'), { type: 'button' });
+  const go = Object.assign(el('button', 'primary', 'Sign in on this device'), { type: 'button', disabled: true });
   const problem = el('div');
   problem.setAttribute('role', 'alert');
   const now = el('div');
@@ -22,11 +22,13 @@ async function offer(link) {
     }
   });
   try {
-    const { name } = await load('/account', AbortSignal.timeout(20_000));
+    const { name } = await load('/account', AbortSignal.timeout(10_000));
     now.replaceChildren(notice(`This browser is signed in as ${name}.`, 'Signing in with this link replaces that.', el('div', 'actions', button('/', `Stay with ${name}`))));
-  } catch {
-    // Nobody is signed in.
+  } catch (e) {
+    if (!(e instanceof Refusal && e.status === 401)) now.replaceChildren(notice('It could not be checked whether an account is open in this browser.', 'If one is, signing in with this link replaces it.'));
   }
+  // Not before, since this ends the session of the account that is open.
+  go.disabled = false;
 }
 
 // The link leaves the address, so that it does not stay in the history.

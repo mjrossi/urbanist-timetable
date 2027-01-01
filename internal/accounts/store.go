@@ -344,6 +344,16 @@ func (s *Store) Accounts(ctx context.Context) ([]Account, error) {
 	return out, rows.Err()
 }
 
+// Find returns the ID of the account called name, and the name as it was given.
+// Letter case does not matter, as it does not for a new account.
+func (s *Store) Find(ctx context.Context, name string) (id int64, given string, err error) {
+	err = s.db.QueryRowContext(ctx, `SELECT id, name FROM accounts WHERE name = ?`, name).Scan(&id, &given)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = ErrNoAccount
+	}
+	return id, given, err
+}
+
 // Delete removes an account with its boards, links and sessions.
 func (s *Store) Delete(ctx context.Context, account int64) error {
 	return s.one(ctx, ErrNoAccount, `DELETE FROM accounts WHERE id = ?`, account)

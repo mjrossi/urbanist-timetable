@@ -172,7 +172,7 @@ func openSite(ctx context.Context, c *cli.Command) (*accounts.Store, error) {
 }
 
 // onAccount does something with the account that the only argument names.
-func onAccount(ctx context.Context, c *cli.Command, do func(*accounts.Store, accounts.Account) error) error {
+func onAccount(ctx context.Context, c *cli.Command, do func(s *accounts.Store, id int64, name string) error) error {
 	name, err := onlyArgument(c, "the name of an account")
 	if err != nil {
 		return err
@@ -182,15 +182,14 @@ func onAccount(ctx context.Context, c *cli.Command, do func(*accounts.Store, acc
 		return err
 	}
 	defer func() { _ = store.Close() }()
-	all, err := store.Accounts(ctx)
+	id, given, err := store.Find(ctx, name)
+	if errors.Is(err, accounts.ErrNoAccount) {
+		return fmt.Errorf("there is no account called %q; `host accounts` lists them", name)
+	}
 	if err != nil {
 		return err
 	}
-	i := slices.IndexFunc(all, func(a accounts.Account) bool { return a.Name == name })
-	if i < 0 {
-		return fmt.Errorf("there is no account called %q; `host accounts` lists them", name)
-	}
-	return do(store, all[i])
+	return do(store, id, given)
 }
 
 func onlyArgument(c *cli.Command, what string) (string, error) {
@@ -210,12 +209,12 @@ func hostInvite(ctx context.Context, c *cli.Command) error {
 		fmt.Fprintf(c.Root().Writer, "%s/join#%s\n", address, token)
 	}
 	if c.Bool("again") {
-		return onAccount(ctx, c, func(s *accounts.Store, a accounts.Account) error {
-			token, err := s.NewLink(ctx, a.ID, accounts.InviteLasts)
+		return onAccount(ctx, c, func(s *accounts.Store, id int64, name string) error {
+			token, err := s.NewLink(ctx, id, accounts.InviteLasts)
 			if err != nil {
 				return err
 			}
-			show(a.Name, token)
+			show(name, token)
 			return nil
 		})
 	}
@@ -269,24 +268,24 @@ func hostAccounts(ctx context.Context, c *cli.Command) error {
 }
 
 func hostSignOut(ctx context.Context, c *cli.Command) error {
-	return onAccount(ctx, c, func(s *accounts.Store, a accounts.Account) error {
-		if err := s.SignOut(ctx, a.ID); err != nil {
+	return onAccount(ctx, c, func(s *accounts.Store, id int64, name string) error {
+		if err := s.SignOut(ctx, id); err != nil {
 			return err
 		}
-		fmt.Fprintf(c.Root().Writer, "Signed out every device of %s. Its boards stay; `host invite --again` makes a new link.\n", a.Name)
+		fmt.Fprintf(c.Root().Writer, "Signed out every device of %s. Its boards stay; `host invite --again` makes a new link.\n", name)
 		return nil
 	})
 }
 
 func hostDelete(ctx context.Context, c *cli.Command) error {
-	return onAccount(ctx, c, func(s *accounts.Store, a accounts.Account) error {
+	return onAccount(ctx, c, func(s *accounts.Store, id int64, name string) error {
 		if !c.Bool("yes") {
-			return fmt.Errorf("this deletes the account of %s with its boards and cannot be undone; add --yes to do it", a.Name)
+			return fmt.Errorf("this deletes the account of %s with its boards and cannot be undone; add --yes to do it", name)
 		}
-		if err := s.Delete(ctx, a.ID); err != nil {
+		if err := s.Delete(ctx, id); err != nil {
 			return err
 		}
-		fmt.Fprintf(c.Root().Writer, "Deleted the account of %s. Backups made before still have it.\n", a.Name)
+		fmt.Fprintf(c.Root().Writer, "Deleted the account of %s. Backups made before still have it.\n", name)
 		return nil
 	})
 }

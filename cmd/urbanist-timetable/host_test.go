@@ -255,12 +255,14 @@ func TestHostAccounts(t *testing.T) {
 	if code, body, _ := join(t, at, mustHost(t, "invite", "Sam", "--again")).send(http.MethodGet, "/api/v1/departures", ""); code != http.StatusOK || !strings.Contains(body, "Town Hall") {
 		t.Errorf("a new link for Sam: %d %s", code, body)
 	}
+	// Names differ by more than case, so any case finds the account.
+	mustHost(t, "invite", "sAM", "--again")
 	if _, _, err := hostCommandOutput(t, "invite", "Kim", "--again"); err == nil {
 		t.Error("another link for an account that does not exist")
 	}
 
 	status := func(g *guest) int { code, _, _ := g.send(http.MethodGet, "/api/v1/account", ""); return code }
-	mustHost(t, "sign-out", "Sam")
+	mustHost(t, "sign-out", "sam")
 	if got := []int{status(sam), status(alex)}; !cmp.Equal(got, []int{401, 200}) {
 		t.Errorf("after signing out Sam: %v", got)
 	}

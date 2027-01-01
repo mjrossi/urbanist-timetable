@@ -22,6 +22,7 @@ async function doing(b, work) {
   try {
     await work();
   } catch (e) {
+    if (e instanceof Refusal && e.status === 401) return location.replace('/welcome');
     problem.replaceChildren(notice(e instanceof Refusal ? e.message : unanswered('try again')));
     problem.scrollIntoView({ block: 'nearest' });
   }

@@ -100,6 +100,15 @@ function gone() {
   return true;
 }
 
+// Back can bring up a page as it was left, of someone who has signed out since.
+if (hosted) {
+  addEventListener('pageshow', (e) => {
+    if (!e.persisted) return;
+    document.documentElement.hidden = true;
+    location.reload();
+  });
+}
+
 async function ask(path, { headers, ...options }) {
   const r = await fetch(`/api/v1${path}`, { ...options, headers: { Accept: 'application/json', ...headers } });
   const type = r.headers.get('Content-Type') ?? '';
