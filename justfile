@@ -176,6 +176,13 @@ host-check:
     start
     saved
 
+    # As `just site-sql` reads the database, which must not stop the site from saving.
+    [ "$(docker exec --user app $name sqlite3 -readonly /data/accounts.db 'SELECT name FROM accounts')" = Sam ]
+    for waits in time minutes; do
+        version=$(api -H "Cookie: $cookie" -D - -o /dev/null $at/api/v1/config | tr -d '\r' | sed -n 's/^[Ee][Tt][Aa][Gg]: //p')
+        api -H "Cookie: $cookie" -H "If-Match: $version" -X PATCH -d "{\"values\": {\"long_waits\": \"$waits\"}}" $at/api/v1/settings >/dev/null
+    done
+
     as_root urbanist-timetable host backup /tmp/backup.db
     as_root urbanist-timetable host delete Sam --yes
     refused
@@ -198,6 +205,17 @@ site-status:
 [group('site')]
 site-logs:
     fly logs
+
+# a shell on the live site's machine, as root; `urbanist-timetable host` has the site's own commands
+[group('site')]
+site-console:
+    fly ssh console
+
+# the live site's database in a SQL shell, or one query, such as "SELECT name FROM accounts"; read-only
+[group('site')]
+site-sql query="":
+    @# As root, files that SQLite makes beside the database could stop the site from saving.
+    fly ssh console --pty --user app -C {{quote('sqlite3 -readonly -box /data/accounts.db' + if query == "" { "" } else { ' "' + query + '"' })}}
 
 # who has an account on the live site
 [group('site')]

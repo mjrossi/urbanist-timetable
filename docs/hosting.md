@@ -302,6 +302,22 @@ each give access to everyone's boards, so turn on two-factor sign-in for all thr
 
 `just site-status` shows the machine and what the site answers, and `just site-logs` the log.
 
+### Looking inside
+
+`just site-console` opens a shell on the machine, as root. `urbanist-timetable host --help`
+there lists the site's own commands.
+
+`just site-sql` opens the database in a SQL shell, and `just site-sql "QUERY"` runs one query.
+It can only read. The tables are `accounts`, `sessions` and `links`, and times are in seconds
+since 1970:
+
+```bash
+just site-sql "SELECT name, datetime(created, 'unixepoch') AS invited, length(document) AS bytes FROM accounts"
+```
+
+`document` has someone's boards, and so their stops: look at it only when you need to.
+To change something, use the site's commands or pages, which check what they save.
+
 ### What the log says
 
 The log never has names, boards or stops. These lines need you:

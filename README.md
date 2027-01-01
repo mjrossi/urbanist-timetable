@@ -419,6 +419,7 @@ just ci          # lint, test, build the example importer, validate the example 
 | `just host-check` | Checks the site with the local image: joining, keeping boards, and putting a backup back |
 | `just compose-up` / `just compose-down` / `just compose-check` | Starts and stops `compose.yaml` with the local image; checks that it starts, saves a change and keeps it |
 | `just site-status` / `just site-logs` | The [hosted site](./docs/hosting.md)'s machine, its checks and what `/healthz` answers; follows its log |
+| `just site-console` / `just site-sql [QUERY]` | A shell on its machine; its database in a SQL shell, or one query, read-only |
 | `just site-accounts` / `just site-invite NAME [--again]` | Who has an account there; invites someone, or makes another link |
 | `just site-sign-out NAME` / `just site-delete NAME` | Signs out all of someone's devices; deletes an account and its boards, after asking |
 | `just site-backup` | Runs the backup workflow now |
