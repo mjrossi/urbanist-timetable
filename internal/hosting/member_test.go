@@ -113,6 +113,41 @@ func TestAccountsShareSystems(t *testing.T) {
 	}
 }
 
+// A download can take longer than somebody waits for a save.
+func TestSaveWhileTheScheduleLoads(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		internet.reset(t, func(r *http.Request) error {
+			if !strings.HasSuffix(r.URL.Path, ".zip") {
+				return nil
+			}
+			select {
+			case <-r.Context().Done():
+				return r.Context().Err()
+			case <-time.After(12 * time.Second):
+				return nil
+			}
+		})
+		s := newSite(t)
+		sam, alex := s.member("Sam"), s.member("Alex")
+		start := time.Now()
+		got := sam.want(http.StatusCreated, http.MethodPost, "/api/v1/boards", `{"system": "bart", "stop": "HALL", "name": "home"}`, "If-Match", sam.version())
+		if waited := time.Since(start); waited != 8*time.Second || fmt.Sprint(got["notes"]) != "[The stop could not be checked.]" {
+			t.Errorf("after %v: %v", waited, got)
+		}
+		alex.add("work", "bart", "MILL")
+		time.Sleep(time.Minute)
+		for d, stop := range map[*device]string{sam: "Town Hall", alex: "Old Mill"} {
+			if w := d.send(http.MethodGet, "/api/v1/departures", ""); !strings.Contains(w.Body.String(), stop) || !strings.Contains(w.Body.String(), "Harbor") {
+				t.Errorf("want %s: %s", stop, w.Body)
+			}
+		}
+		if n := internet.count(".zip"); n != 1 {
+			t.Errorf("the schedule was asked for %d times, want once", n)
+		}
+		s.end()
+	})
+}
+
 func TestDocumentsAreChecked(t *testing.T) {
 	internet.reset(t, nil)
 	s := newSite(t)
@@ -223,8 +258,8 @@ func TestDeletedWhileOpen(t *testing.T) {
 	other := *d
 	d.want(http.StatusNoContent, http.MethodDelete, "/api/v1/account", `{"name": "Sam"}`)
 	close(goOn)
-	if code := <-answered; code < 400 {
-		t.Errorf("a late save is answered with %d", code)
+	if code := <-answered; code != http.StatusUnauthorized {
+		t.Errorf("a late save is answered with %d, want 401", code)
 	}
 	other.want(http.StatusUnauthorized, http.MethodGet, "/api/v1/departures", "")
 	if _, err := s.store.Document(t.Context(), id); !errors.Is(err, accounts.ErrNoAccount) {
@@ -273,6 +308,17 @@ func TestNoEnvironment(t *testing.T) {
 				t.Errorf("%s tells %s: %s", path, secret, w.Body)
 			}
 		}
+	}
+}
+
+// A member cannot set the key that the first board of a system lacks.
+func TestUnsetKeysAreNotNamed(t *testing.T) {
+	internet.reset(t, nil)
+	s := newSite(t)
+	d := s.member("Sam")
+	w := d.send(http.MethodPost, "/api/v1/boards", `{"system": "cta", "stop": "HALL", "name": "home"}`, "If-Match", d.version())
+	if w.Code != http.StatusCreated || strings.Contains(w.Body.String(), "unset") || strings.Contains(w.Body.String(), "CTA_API_KEY") {
+		t.Errorf("%d %s", w.Code, w.Body)
 	}
 }
 
@@ -381,6 +427,12 @@ func TestLateForAMember(t *testing.T) {
 		t.Errorf("saving over another process's change: %v", err)
 	}
 
+	if err := s.store.Delete(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.members.save(id, m, f, f.Text+"# here\n"); err == nil || err.Error() != signInFirst {
+		t.Errorf("saving for an account deleted just before: %v", err)
+	}
 	s.members.drop(id)
 	if st := m.state(s.app, f.File); !errors.Is(st.OpenErr, app.ErrNoBoards) {
 		t.Errorf("a save opened the systems of an account that is gone: %v", st.OpenErr)

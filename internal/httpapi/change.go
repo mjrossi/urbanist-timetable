@@ -319,7 +319,21 @@ func (a *api) checkStop(ctx context.Context, sys directory.System, block directo
 		}
 		return stop, unchecked, nil
 	}
-	check, err := fetch.CheckStops(limited, open.provider, a.App.Now(), config.DefaultWindow, []transit.Stop{stop}, lines)
+	type checked struct {
+		fetch.StopCheck
+		name string
+	}
+	now := a.App.Now()
+	// The check can start to load a schedule, which everyone waits for. So it goes
+	// on when this request has waited long enough.
+	check, err := start(ctx, func(ctx context.Context) (checked, error) {
+		found, err := fetch.CheckStops(ctx, open.provider, now, config.DefaultWindow, []transit.Stop{stop}, lines)
+		out := checked{StopCheck: found}
+		if n, ok := open.provider.(transit.StopNamer); ok && err == nil && found.UnknownErr == nil {
+			out.name, _ = n.StopName(ctx, id, now)
+		}
+		return out, err
+	}, func(*call[checked]) {}).wait(limited)
 	switch {
 	case ctx.Err() != nil:
 		return stop, nil, ctx.Err()
@@ -328,9 +342,7 @@ func (a *api) checkStop(ctx context.Context, sys directory.System, block directo
 	case check.UnknownErr != nil:
 		return stop, nil, &app.SettingError{Key: "stop", Reason: a.words().explain(check.UnknownErr, "This stop could not be found.")}
 	}
-	if n, ok := open.provider.(transit.StopNamer); ok {
-		stop.Name, _ = n.StopName(limited, id, a.App.Now())
-	}
+	stop.Name = check.name
 	if len(check.Unchecked) > 0 {
 		return stop, unchecked, nil
 	}

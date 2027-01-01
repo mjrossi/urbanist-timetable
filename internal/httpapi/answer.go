@@ -11,6 +11,10 @@ func WriteProblem(w http.ResponseWriter, status int, detail string) {
 	writeProblem(w, newProblem(status, detail))
 }
 
+// NewError returns an error that is answered with status and detail, also when a
+// Config's Read or Save returns it. It is not logged. detail must be safe to show.
+func NewError(status int, detail string) error { return newProblem(status, detail) }
+
 // WriteJSON answers with v, as the API does.
 func WriteJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")

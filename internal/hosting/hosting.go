@@ -56,13 +56,14 @@ const signInsPerMinute = 20
 // asksPerMinute is for one account: searches, system pages, settings and changes.
 const asksPerMinute = 60
 
-// New returns a site. It refuses an App that would let an account use any
-// system, address or variable.
+// New returns a site, which sets the Store's OnWrite. It refuses an App that
+// would let an account use any system, address or variable.
 func New(c Config) (*Site, error) {
 	if c.App.Pool == nil || c.App.Env == nil || c.App.Rules.Only == nil || !c.App.Rules.NoSections || !c.App.Rules.NoClock {
 		return nil, errors.New("hosting: the App needs a Pool, an Env and every rule")
 	}
 	s := &Site{config: c, url: strings.TrimSuffix(c.PublicURL, "/"), signIns: newLimiter(signInsPerMinute), asks: newLimiter(asksPerMinute), members: newMembers(c)}
+	c.Store.OnWrite = s.wrote
 	r := chi.NewRouter()
 	r.Get("/healthz", s.health)
 	r.Post("/api/v1/session", s.signIn)
@@ -103,16 +104,43 @@ func (s *Site) health(w http.ResponseWriter, r *http.Request) {
 	_, _ = io.WriteString(w, "ok\n")
 }
 
-// failed answers for a problem of ours.
+// failed answers for accounts that cannot be read.
 func (s *Site) failed(w http.ResponseWriter, r *http.Request, err error) {
 	if r.Context().Err() != nil {
 		return
 	}
 	// The host asks for /healthz again and again, which tells when it ends.
-	if s.trouble.Changed("store", err) {
+	if !errors.Is(err, accounts.ErrNoAccount) && s.trouble.Changed("store", err) {
 		s.config.Log.ErrorContext(r.Context(), "the accounts cannot be used", logs.Err(err))
 	}
-	httpapi.WriteProblem(w, http.StatusServiceUnavailable, "The site has a problem. Try again in a moment.")
+	answer(w, err)
+}
+
+// wrote logs how a change of the accounts ended. That they can be read says
+// nothing about it, as on a full disk.
+func (s *Site) wrote(err error) {
+	if !s.trouble.Changed("store writes", err) {
+		return
+	}
+	if err != nil {
+		s.config.Log.Error("the accounts cannot be changed", logs.Err(err))
+		return
+	}
+	s.config.Log.Info("the accounts can be changed again")
+}
+
+// answer tells of an error of the store, which others log.
+func answer(w http.ResponseWriter, err error) {
+	status, detail := problemOf(err)
+	httpapi.WriteProblem(w, status, detail)
+}
+
+func problemOf(err error) (status int, detail string) {
+	if errors.Is(err, accounts.ErrNoAccount) {
+		// It was deleted after the request had passed signedIn.
+		return http.StatusUnauthorized, signInFirst
+	}
+	return http.StatusServiceUnavailable, "The site has a problem. Try again in a moment."
 }
 
 // addressOf is who sent r, where the addresses of one home count as one.

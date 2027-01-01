@@ -3,9 +3,11 @@ package main
 import (
 	"archive/zip"
 	"bytes"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -207,6 +209,74 @@ func TestHost(t *testing.T) {
 	}
 	if !strings.Contains(said, "CTA_API_KEY") || !strings.Contains(said, "GTFS schedule") {
 		t.Errorf("the log lacks the unset key, or what the providers say:\n%s", said)
+	}
+}
+
+func TestHostLimitsEachVisitor(t *testing.T) {
+	fakeBART(t)
+	hostSettings(t)
+	t.Setenv("TIMETABLE_CLIENT_ADDRESS", "Fly-Client-IP")
+	at, _, _ := start(t, "host")
+	attempt := func(address string) int {
+		code, _, _ := (&guest{t: t, at: at}).send(http.MethodPost, "/api/v1/session", `{"link": "x"}`, "Fly-Client-IP", address)
+		return code
+	}
+	for range 20 {
+		attempt("192.0.2.1")
+	}
+	if got := []int{attempt("192.0.2.1"), attempt("192.0.2.2")}; !cmp.Equal(got, []int{429, 403}) {
+		t.Errorf("after 20 attempts from one visitor, it and another get %v", got)
+	}
+}
+
+func TestSiteAppSeesOnlyItsKeys(t *testing.T) {
+	t.Setenv("CTA_API_KEY", "cta")
+	t.Setenv("MTA_BUSTIME_KEY", "not offered")
+	t.Setenv("R2_SECRET", "secret")
+	a, unset, err := siteApp([]string{"bart", "cta"}, "off", slog.New(slog.DiscardHandler))
+	if err != nil || len(unset) > 0 {
+		t.Fatalf("unset %v, %v", unset, err)
+	}
+	if v, ok := a.Env("CTA_API_KEY"); !ok || v != "cta" {
+		t.Errorf("CTA_API_KEY is %q, %v", v, ok)
+	}
+	for _, name := range []string{"MTA_BUSTIME_KEY", "R2_SECRET", "HOME"} {
+		if _, ok := a.Env(name); ok {
+			t.Errorf("%s can be read", name)
+		}
+	}
+}
+
+// field is one of a protobuf message, with text or another message in it.
+func field(number byte, in ...string) string {
+	s := strings.Join(in, "")
+	return string([]byte{number<<3 | 2, byte(len(s))}) + s
+}
+
+// A provider names the stop when live trips are not those of the schedule.
+func TestHostProvidersLogNoStops(t *testing.T) {
+	fakeBART(t)
+	feed := []string{field(1, field(1, "2.0"))}
+	for i, id := range []string{"u1", "u2", "u3"} {
+		at := binary.AppendUvarint([]byte{2 << 3}, uint64(time.Now().Add(time.Duration(i+5)*time.Minute).Unix())) //nolint:gosec // a time after 1970
+		feed = append(feed, field(2, field(1, id), field(3, field(1, field(1, id), field(5, "r")), field(2, field(3, string(at)), field(4, "HALL")))))
+	}
+	bart := http.DefaultTransport
+	http.DefaultTransport = transportFunc(func(r *http.Request) (*http.Response, error) {
+		resp, err := bart.RoundTrip(r)
+		if err == nil && strings.HasSuffix(r.URL.Hostname(), "bart.gov") && !strings.HasSuffix(r.URL.Path, ".zip") {
+			resp.Body = io.NopCloser(strings.NewReader(strings.Join(feed, "")))
+		}
+		return resp, err
+	})
+	t.Cleanup(func() { http.DefaultTransport = bart })
+	hostSettings(t)
+	at, log, _ := start(t, "host")
+	sam := join(t, at, mustHost(t, "invite", "Sam"))
+	sam.add("home", "HALL")
+	sam.send(http.MethodGet, "/api/v1/departures", "")
+	if said := log.String(); !strings.Contains(said, "realtime trips do not match") || strings.Contains(said, "HALL") {
+		t.Errorf("want the problem without its stop:\n%s", said)
 	}
 }
 

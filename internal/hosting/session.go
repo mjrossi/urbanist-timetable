@@ -7,6 +7,7 @@ import (
 
 	"github.com/mjrossi/urbanist-timetable/internal/accounts"
 	"github.com/mjrossi/urbanist-timetable/internal/httpapi"
+	"github.com/mjrossi/urbanist-timetable/internal/logs"
 )
 
 // Browsers take a cookie with this prefix only over HTTPS and for this host
@@ -78,12 +79,16 @@ func (s *Site) signIn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		s.failed(w, r, err)
+		answer(w, err)
 		return
 	}
 	// The browser forgets the session that it had.
-	if old, _, err := s.sessionIn(r); err == nil {
-		_ = s.config.Store.EndSession(r.Context(), old.Account.ID, old.ID)
+	old, _, err := s.sessionIn(r)
+	if err == nil {
+		err = s.config.Store.EndSession(r.Context(), old.Account.ID, old.ID)
+	}
+	if err != nil && !errors.Is(err, accounts.ErrNoSession) {
+		s.config.Log.WarnContext(r.Context(), "the browser's earlier session goes on", logs.Err(err))
 	}
 	setCookie(w, token)
 	httpapi.WriteJSON(w, http.StatusCreated, map[string]string{"name": a.Name})
@@ -92,7 +97,7 @@ func (s *Site) signIn(w http.ResponseWriter, r *http.Request) {
 func (s *Site) signOut(w http.ResponseWriter, r *http.Request) {
 	now := sessionOf(r)
 	if err := s.config.Store.EndSession(r.Context(), now.Account.ID, now.ID); err != nil && !errors.Is(err, accounts.ErrNoSession) {
-		s.failed(w, r, err)
+		answer(w, err)
 		return
 	}
 	setCookie(w, "")

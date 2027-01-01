@@ -142,7 +142,13 @@ func (ms *members) load(ctx context.Context, id int64) (*member, error) {
 	m := &member{}
 	m.server = httpapi.New(httpapi.Config{
 		App: ms.app, Log: ms.log, VersionKey: ms.key, Guest: true,
-		Read: func(ctx context.Context) (app.File, error) { return ms.read(ctx, id) },
+		Read: func(ctx context.Context) (app.File, error) {
+			f, err := ms.read(ctx, id)
+			if errors.Is(err, accounts.ErrNoAccount) {
+				err = httpapi.NewError(problemOf(err))
+			}
+			return f, err
+		},
 		Save: func(f app.File, text string) error { return ms.save(id, m, f, text) },
 	}, m.state(ms.app, f.File))
 	return m, nil
@@ -177,7 +183,7 @@ func (ms *members) save(id int64, m *member, f app.File, text string) error {
 	if err := ms.store.SaveDocument(ctx, id, old, text); errors.Is(err, accounts.ErrChanged) {
 		return configedit.ErrChanged
 	} else if err != nil {
-		return err
+		return httpapi.NewError(problemOf(err))
 	}
 	m.server.Set(m.state(ms.app, file))
 	return nil
@@ -219,10 +225,6 @@ func (s *Site) boards(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	m, done, err := s.members.acquire(r.Context(), id)
-	if errors.Is(err, accounts.ErrNoAccount) {
-		httpapi.WriteProblem(w, http.StatusUnauthorized, signInFirst)
-		return
-	}
 	if errors.Is(err, errUnreadable) {
 		if s.trouble.Changed("boards "+strconv.FormatInt(id, 10), err) {
 			s.members.log.ErrorContext(r.Context(), "an account's boards cannot be read", logs.Err(err))

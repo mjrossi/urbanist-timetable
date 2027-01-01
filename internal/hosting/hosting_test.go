@@ -3,6 +3,7 @@ package hosting
 import (
 	"archive/zip"
 	"bytes"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -144,6 +145,7 @@ type site struct {
 	store *accounts.Store
 	log   *lines
 	app   *app.App
+	path  string
 }
 
 func limited() *app.App {
@@ -156,11 +158,12 @@ func limited() *app.App {
 
 func newSite(t *testing.T) *site {
 	t.Helper()
-	store, err := accounts.Open(t.Context(), filepath.Join(t.TempDir(), "accounts.db"), time.Now)
+	path := filepath.Join(t.TempDir(), "accounts.db")
+	store, err := accounts.Open(t.Context(), path, time.Now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := &site{t: t, store: store, log: &lines{}, app: limited()}
+	s := &site{t: t, store: store, log: &lines{}, app: limited(), path: path}
 	s.Site, err = New(Config{
 		App: s.app, Store: store, PublicURL: "https://timetable.example.org/",
 		Pages: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "a page") }),
@@ -175,6 +178,30 @@ func newSite(t *testing.T) *site {
 	})
 	return s
 }
+
+// harm does to the database what the store never would.
+func (s *site) harm(statements string) {
+	s.t.Helper()
+	db, err := sql.Open("sqlite", s.path)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	_, err = db.ExecContext(s.t.Context(), statements)
+	if err := errors.Join(err, db.Close()); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+// A full disk can still be read. Here a sign-in works too, so that what comes
+// after it can be tested.
+const (
+	fillDisk = `
+		CREATE TRIGGER full1 BEFORE UPDATE ON accounts BEGIN SELECT RAISE(ABORT, 'disk is full'); END;
+		CREATE TRIGGER full2 BEFORE INSERT ON links BEGIN SELECT RAISE(ABORT, 'disk is full'); END;
+		CREATE TRIGGER full3 BEFORE DELETE ON sessions BEGIN SELECT RAISE(ABORT, 'disk is full'); END;
+		CREATE TRIGGER full4 BEFORE UPDATE ON sessions BEGIN SELECT RAISE(ABORT, 'disk is full'); END;`
+	emptyDisk = `DROP TRIGGER full1; DROP TRIGGER full2; DROP TRIGGER full3; DROP TRIGGER full4;`
+)
 
 // end closes the site within a synctest bubble, and lets its timers run out.
 func (s *site) end() {
@@ -490,6 +517,13 @@ func TestSignInLimit(t *testing.T) {
 	})
 }
 
+func TestLongSignInIsRefused(t *testing.T) {
+	s := newSite(t)
+	if w := s.device(iPhone).signIn(strings.Repeat("x", 1<<20)); w.Code != http.StatusRequestEntityTooLarge {
+		t.Errorf("%d %s, want 413", w.Code, w.Body)
+	}
+}
+
 func TestNewRefusesAnOpenApp(t *testing.T) {
 	s := newSite(t)
 	for name, change := range map[string]func(*Config){
@@ -576,4 +610,85 @@ func TestStoreFailureIsLoggedOnce(t *testing.T) {
 	check(http.StatusServiceUnavailable, 1)
 	s.config.Store = working
 	check(http.StatusOK, 2)
+}
+
+func TestHealthReadsTheAccounts(t *testing.T) {
+	s := newSite(t)
+	d := s.member("Sam")
+	check := func(want, lines int) {
+		t.Helper()
+		for range 3 {
+			d.want(want, http.MethodGet, "/api/v1/account", "")
+			if w := d.send(http.MethodGet, "/healthz", ""); w.Code != want {
+				t.Errorf("health %d, want %d", w.Code, want)
+			}
+		}
+		if got := strings.Count(s.log.String(), "\n"); got != lines {
+			t.Errorf("%d lines, want %d: %s", got, lines, s.log)
+		}
+	}
+	check(http.StatusOK, 0)
+	s.harm(`ALTER TABLE sessions RENAME TO gone`)
+	check(http.StatusServiceUnavailable, 1)
+	s.harm(`ALTER TABLE gone RENAME TO sessions`)
+	check(http.StatusOK, 2)
+}
+
+func TestFullDiskIsLoggedOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		internet.reset(t, nil)
+		s := newSite(t)
+		d := s.member("Sam")
+		d.add("home", "bart", "HALL")
+		version := d.version()
+		// Time for the session to be renewed.
+		time.Sleep(25 * time.Hour)
+		before := s.log.String()
+		logged := func() string { return strings.TrimPrefix(s.log.String(), before) }
+		s.harm(fillDisk)
+		for range 3 {
+			d.want(http.StatusOK, http.MethodGet, "/api/v1/departures", "")
+			d.want(http.StatusServiceUnavailable, http.MethodPost, "/api/v1/account/links", "")
+			d.want(http.StatusServiceUnavailable, http.MethodPatch, "/api/v1/boards/home", `{"values": {"per_row": 2}}`, "If-Match", version)
+			d.want(http.StatusOK, http.MethodGet, "/healthz", "")
+		}
+		if got := logged(); strings.Count(got, "\n") != 1 || !strings.Contains(got, "the accounts cannot be changed") || !strings.Contains(got, "disk is full") {
+			t.Errorf("with a full disk: %s", got)
+		}
+		s.harm(emptyDisk)
+		for range 3 {
+			d.want(http.StatusOK, http.MethodGet, "/healthz", "")
+			d.want(http.StatusCreated, http.MethodPost, "/api/v1/account/links", "")
+		}
+		if got := logged(); strings.Count(got, "\n") != 2 || !strings.Contains(got, "the accounts can be changed again") {
+			t.Errorf("with room again: %s", got)
+		}
+		s.end()
+	})
+}
+
+func TestEarlierSessionThatCannotBeEnded(t *testing.T) {
+	s := newSite(t)
+	d := s.member("Sam")
+	again, err := s.store.NewLink(t.Context(), s.account("Sam").ID, accounts.DeviceLasts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.harm(fillDisk)
+	if w := d.signIn(again); w.Code != http.StatusCreated {
+		t.Errorf("%d %s", w.Code, w.Body)
+	}
+	if log := s.log.String(); !strings.Contains(log, "the browser's earlier session goes on") {
+		t.Errorf("not logged: %s", log)
+	}
+	d.cookie = &http.Cookie{Name: cookieName, Value: "ended"}
+	s.harm(emptyDisk)
+	before := s.log.String()
+	if again, err = s.store.NewLink(t.Context(), s.account("Sam").ID, accounts.DeviceLasts); err != nil {
+		t.Fatal(err)
+	}
+	d.signIn(again)
+	if log := strings.TrimPrefix(s.log.String(), before); strings.Contains(log, "earlier session") {
+		t.Errorf("a cookie without a session is logged: %s", log)
+	}
 }

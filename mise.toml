@@ -4,7 +4,7 @@
 # Overlays: mise.ci.toml (MISE_ENV=ci) and an uncommitted mise.local.toml.
 
 [tools]
-go = "1.27.3"
+go = "1.27.5"
 "aqua:casey/just" = "1.51.0"
 "aqua:golangci/golangci-lint" = "2.15.0"
 "aqua:goreleaser/goreleaser" = "2.20.3"

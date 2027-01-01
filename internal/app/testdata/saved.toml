@@ -1,0 +1,30 @@
+long_waits = "minutes"
+show_timezone = true
+
+[[boards]]
+name = "one-stop"
+window = "2h"
+per_row = 4
+system = "bart"
+stop = "EMBR"
+lines = ["Yellow-S"]
+destinations = ["Airport"]
+directions = ["South"]
+walk_time = "5m"
+keep_canceled = true
+
+[[boards]]
+name = "two-stops"
+system = "bart"
+
+[[boards.stops]]
+stop = "EMBR"
+lines = ["Yellow-S"]
+destinations = ["Airport"]
+directions = ["South"]
+walk_time = "5m"
+keep_canceled = true
+
+[[boards.stops]]
+system = "mbta"
+stop = "place-pktrm"

@@ -95,7 +95,9 @@ func host(ctx context.Context, c *cli.Command) error {
 	if len(systems) == 0 {
 		return newUsageError(c, "name the systems to offer with --system or TIMETABLE_SYSTEMS, such as bart,mbta")
 	}
-	keys, unset, err := app.SiteKeys(systems, os.LookupEnv)
+	log := newLogger(c)
+	private := hosting.PrivateLog(log)
+	shared, unset, err := siteApp(systems, cacheDir(c), private)
 	if err != nil {
 		return fmt.Errorf("--system: %w", err)
 	}
@@ -108,13 +110,6 @@ func host(ctx context.Context, c *cli.Command) error {
 	}
 	defer func() { _ = store.Close() }()
 
-	log := newLogger(c)
-	private := hosting.PrivateLog(log)
-	shared := &app.App{
-		Dir: &directory.Directory{}, Now: clock, Pool: &source.Pool{}, Env: keys,
-		Options: []providers.Option{providers.WithScheduleCache(cacheDir(c)), providers.WithLogger(private)},
-		Rules:   app.Rules{Only: systems, NoSections: true, NoClock: true},
-	}
 	site, err := hosting.New(hosting.Config{
 		App: shared, Store: store, PublicURL: address, Pages: web.Hosted(), Log: log, Address: visitorAddress(c.String("client-address")),
 	})
@@ -138,6 +133,20 @@ func host(ctx context.Context, c *cli.Command) error {
 	defer loads.Wait()
 	defer stop()
 	return serveUntilDone(ctx, listener, &http.Server{Handler: site, ReadTimeout: bodyWait}, private)
+}
+
+// siteApp offers systems alone, and sees no other variables than their keys.
+// unset are the keys that are missing.
+func siteApp(systems []string, cache string, private *slog.Logger) (a *app.App, unset []string, err error) {
+	keys, unset, err := app.SiteKeys(systems, os.LookupEnv)
+	if err != nil {
+		return nil, nil, err
+	}
+	return &app.App{
+		Dir: &directory.Directory{}, Now: clock, Pool: &source.Pool{}, Env: keys,
+		Options: []providers.Option{providers.WithScheduleCache(cache), providers.WithLogger(private)},
+		Rules:   app.Rules{Only: systems, NoSections: true, NoClock: true},
+	}, unset, nil
 }
 
 // siteAddress is --public-url, which also begins every link.

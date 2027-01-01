@@ -6,6 +6,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/google/go-cmp/cmp"
@@ -328,6 +329,30 @@ func TestCacheTimeout(t *testing.T) {
 	if loads != 1 {
 		t.Errorf("loaded %d times, want 1", loads)
 	}
+}
+
+// How long a caller waits is its own choice, so that says nothing about upstream.
+func TestCacheCallerDeadline(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		loads := 0
+		c := NewCache(Policy{TTL: time.Minute, Retry: time.Minute, Timeout: time.Minute}, func(ctx context.Context) (string, error) {
+			loads++
+			select {
+			case <-ctx.Done():
+				return "", ctx.Err()
+			case <-time.After(10 * time.Second):
+				return "a", nil
+			}
+		})
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		if _, err := c.Get(ctx, t0); !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("err = %v, want context.DeadlineExceeded", err)
+		}
+		if v, err := c.Get(t.Context(), t0); v != "a" || err != nil || loads != 2 {
+			t.Errorf("then %q, %v after %d loads, want it loaded again", v, err, loads)
+		}
+	})
 }
 
 func TestCacheBackgroundNeedsTimeout(t *testing.T) {

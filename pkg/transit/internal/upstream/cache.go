@@ -65,8 +65,8 @@ type call[T any] struct {
 	done chan struct{}
 	val  T
 	err  error
-	// discarded is set when the load was canceled, so its outcome says
-	// nothing about upstream and waiters load again.
+	// discarded is set when the load ended because its caller's context did, so
+	// its outcome says nothing about upstream and waiters load again.
 	discarded bool
 }
 
@@ -168,6 +168,7 @@ func (c *Cache[T]) Wait() {
 }
 
 func (c *Cache[T]) run(ctx context.Context, now time.Time, cl *call[T]) {
+	caller := ctx
 	if c.policy.Timeout > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, c.policy.Timeout)
@@ -187,8 +188,8 @@ func (c *Cache[T]) run(ctx context.Context, now time.Time, cl *call[T]) {
 			c.val, c.has = val, true
 		}
 		c.err, c.failedAt = err, now
-	case errors.Is(err, context.Canceled):
-		// Shutting down: no new data, and nothing to back off from.
+	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded) && caller.Err() != nil:
+		// The caller left, not upstream: nothing to back off from.
 		cl.discarded = true
 	default:
 		c.err, c.failedAt = err, now

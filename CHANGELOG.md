@@ -47,6 +47,8 @@ version may break configuration.
 - An open page no longer repeats the same warning in the log at every refresh while an
   agency is down.
 - Wrong passwords for the web app are logged, at most once a minute.
+- Adding a board while its agency's schedule loads for the first time no longer stops
+  the loading, which left the agency's boards without a timetable for 15 minutes.
 - In the web app, the letter beside a board's name points to its fallback while the
   times are from there. The API marks the sources in use with `used`.
 - A timetable that an agency publishes before it starts no longer replaces the one in force,
