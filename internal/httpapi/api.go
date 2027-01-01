@@ -45,8 +45,12 @@ const (
 	// data, while several readers share it.
 	departuresTTL = 15 * time.Second
 	searchTTL     = 10 * time.Minute
+	// departuresKeep is as long as the pages keep old times.
+	departuresKeep = 10 * time.Minute
 	// boardWait keeps one slow agency from holding back the other boards.
-	boardWait  = 8 * time.Second
+	boardWait = 2 * time.Second
+	// checkWait is for the stop of a new board, which is checked only once.
+	checkWait  = 8 * time.Second
 	maxAnswers = 100
 	maxQuery   = 100
 	maxStops   = 50
