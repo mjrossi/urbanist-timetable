@@ -487,12 +487,12 @@ func (e *editor) askNewSystem(ctx context.Context, fallback bool) (string, error
 
 // noteFilters names the filters that were chosen for another stop.
 func (e *editor) noteFilters(at config.Stop, fallback bool) {
-	filters := [][]string{at.Lines, at.Headsigns, at.Directions}
+	filters := [][]string{at.Lines, at.Destinations, at.Directions}
 	if fallback {
-		filters = [][]string{at.Fallback.Lines, at.Fallback.Headsigns, at.Fallback.Directions}
+		filters = [][]string{at.Fallback.Lines, at.Fallback.Destinations, at.Fallback.Directions}
 	}
 	var set []string
-	for i, name := range []string{"lines", "headsigns", "directions"} {
+	for i, name := range []string{"lines", "destinations", "directions"} {
 		if len(filters[i]) > 0 {
 			set = append(set, name)
 		}

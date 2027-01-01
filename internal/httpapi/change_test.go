@@ -120,7 +120,7 @@ func TestChanges(t *testing.T) {
 		"add, all given":           {"POST", "/boards", `{"system": "bart", "stop": "MONT", "name": "work", "lines": ["1"], "layout": "rows", "on_clock": false}`, 201, `"board":"work"`, changeSrc + strings.Replace(added, "montgomery-st", "work", 1) + "lines = [\"1\"]\nclock = { show = false, layout = \"rows\" }\n"},
 		"add, absent line":         {"POST", "/boards", `{"system": "bart", "stop": "MONT", "lines": ["9"]}`, 201, `Nothing leaves on 9 in the next 90 minutes`, changeSrc + added + "lines = [\"9\"]\n"},
 		"add, any case, untrimmed": {"POST", "/boards", `{"system": "bart", "stop": "MONT", "lines": ["", " 1 "], "layout": "Rows", "on_clock": true}`, 201, `"board":"montgomery-st"`, changeSrc + added + "lines = [\"1\"]\nclock = { layout = \"rows\" }\n"},
-		"add, one direction":       {"POST", "/boards", `{"system": "bart", "stop": "MONT", "headsigns": [" Harbor ", ""]}`, 201, `"board":"montgomery-st"`, changeSrc + added + "headsigns = [\"Harbor\"]\n"},
+		"add, one direction":       {"POST", "/boards", `{"system": "bart", "stop": "MONT", "destinations": [" Harbor ", ""]}`, 201, `"board":"montgomery-st"`, changeSrc + added + "destinations = [\"Harbor\"]\n"},
 		"add, blank lines":         {"POST", "/boards", `{"system": "bart", "stop": "MONT", "lines": ["", "  "]}`, 201, `"board":"montgomery-st"`, changeSrc + added},
 		"add, taken name":          {"POST", "/boards", `{"system": "bart", "stop": "MONT", "name": "home"}`, 422, `"field":"name"`, ""},
 		"add, no system":           {"POST", "/boards", `{"system": "atlantis", "stop": "MONT"}`, 404, "There is no system", ""},
@@ -384,7 +384,7 @@ system = "bart"
 per_row = 2
 [[boards.stops]]
 stop = "1"
-min_lead = "4m"
+walk_time = "4m"
 [[boards.stops]]
 stop = "2"
 `, named{})
@@ -409,7 +409,7 @@ stop = "2"
 		{"name": "home", "editable": true, "sections": ["town"], "values": {"lines": ["1", "2"], "clock.labels": {"A b": "A"}, "clock.show": false},
 		 "stops": [{"system": "town", "system_title": "town", "stop": "EMBR"}]},
 		{"name": "both", "editable": true, "sections": ["bart"], "values": {"per_row": 2},
-		 "stops": [{"system": "bart", "system_title": "BART", "stop": "1", "values": {"min_lead": "4m"}}, {"system": "bart", "system_title": "BART", "stop": "2", "values": {}}]}]`)
+		 "stops": [{"system": "bart", "system_title": "BART", "stop": "1", "values": {"walk_time": "4m"}}, {"system": "bart", "system_title": "BART", "stop": "2", "values": {}}]}]`)
 	if diff := cmp.Diff(want, got.Boards); diff != "" {
 		t.Errorf("boards (-want +got):\n%s", diff)
 	}

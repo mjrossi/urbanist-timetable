@@ -3,7 +3,7 @@ name = "embr"
 system = "bart"
 stop = "EMBR"  # Embarcadero
 lines = ["Red-S"]
-min_lead = "4m"
+walk_time = "4m"
 fallback = { system = "bart", stop = "MONT" }
 window = "60m"
 clock = { layout = "rows" }

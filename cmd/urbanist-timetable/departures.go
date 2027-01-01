@@ -52,9 +52,9 @@ func departuresCommand() *cli.Command {
 		ShellComplete: completeDepartures,
 		Flags: []cli.Flag{
 			&cli.StringSliceFlag{Name: "lines", Usage: "only these lines (IDs or short names)"},
-			&cli.StringSliceFlag{Name: "headsigns", Usage: "only trips whose final stop contains one of these"},
+			&cli.StringSliceFlag{Name: "destinations", Usage: "only trips whose final stop contains one of these"},
 			&cli.StringSliceFlag{Name: "directions", Usage: "only these directions, as --json names them, such as Westbound; where there are none, use a platform's stop ID"},
-			&cli.DurationFlag{Name: "min-lead", Usage: "leave out departures sooner than this, such as the walk to the stop"},
+			&cli.DurationFlag{Name: "walk-time", Usage: "leave out departures sooner than this, such as the walk to the stop"},
 			&cli.BoolFlag{Name: "canceled", Usage: "include canceled departures, marked x"},
 			&cli.DurationFlag{Name: "window", Value: config.DefaultWindow, Usage: "how far ahead to look"},
 			&cli.IntFlag{Name: "per-row", Value: config.DefaultPerRow, Usage: "departures per row; 0 for all"},
@@ -270,14 +270,14 @@ func flagFilter(c *cli.Command, f transit.Filter) transit.Filter {
 	if c.IsSet("lines") {
 		f.Lines = given(c, "lines")
 	}
-	if c.IsSet("headsigns") {
-		f.Headsigns = given(c, "headsigns")
+	if c.IsSet("destinations") {
+		f.Headsigns = given(c, "destinations")
 	}
 	if c.IsSet("directions") {
 		f.Directions = given(c, "directions")
 	}
-	if c.IsSet("min-lead") {
-		f.MinLead = c.Duration("min-lead")
+	if c.IsSet("walk-time") {
+		f.MinLead = c.Duration("walk-time")
 	}
 	if c.IsSet("canceled") {
 		f.KeepCanceled = c.Bool("canceled")

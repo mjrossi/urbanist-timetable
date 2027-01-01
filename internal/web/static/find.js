@@ -201,11 +201,11 @@ async function keepForm(title) {
   const make = (scope, key) => settingField(setting(scope, key));
   const called = settingField({ key: 'name', scope: 'board', kind: 'text', default: slug(title.slice(0, 32)) });
   const lines = make('stop', 'lines');
-  const headsigns = make('stop', 'headsigns');
+  const destinations = make('stop', 'destinations');
   const shown = config.clock ? make('board', 'clock.show') : null;
   const layout = config.clock ? make('board', 'clock.layout') : null;
-  const fields = [called, lines, headsigns, shown, layout].filter(Boolean);
-  const its = { fields: [lines, headsigns], rows: [] };
+  const fields = [called, lines, destinations, shown, layout].filter(Boolean);
+  const its = { fields: [lines, destinations], rows: [] };
   const guided = guide(fields, [its]);
   const onClock = () => shown?.get() ?? true;
   const update = () => {
@@ -225,7 +225,7 @@ async function keepForm(title) {
     save.disabled = true;
     save.textContent = 'Saving\u2026';
     problem.replaceChildren();
-    const body = { system, stop, name: called.get() ?? '', lines: lines.get() ?? [], headsigns: headsigns.get() ?? [], layout: (onClock() && layout?.get()) || '', on_clock: onClock() };
+    const body = { system, stop, name: called.get() ?? '', lines: lines.get() ?? [], destinations: destinations.get() ?? [], layout: (onClock() && layout?.get()) || '', on_clock: onClock() };
     try {
       // Adding a board leaves the rest as it is, so any version will do.
       const { version } = await load('/config', AbortSignal.timeout(20_000));

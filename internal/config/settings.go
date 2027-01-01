@@ -224,65 +224,70 @@ func (s Setting) ClockOnly() bool { return strings.HasPrefix(s.Key, clockTable) 
 const clockTable = "clock."
 
 // Settings lists every setting except the providers' own, which differ by
-// provider, in the order a person would want to read them.
+// provider, in the order a person would want to read them. On the clock that is
+// when a board shows, its layout, its texts, and then its timing.
 func Settings() []Setting {
 	return []Setting{
 		{
 			Key: "long_waits", Default: `"time"`, Choices: []string{string(LongWaitsTime), string(LongWaitsMinutes)},
-			Help: "How `departures` writes waits of an hour or more: the time, such as 13:04, or minutes.",
+			Help: "How the web app and `departures` write waits of an hour or more: the time, such as 13:04, or minutes.",
 		},
-		{Key: "clock.url", Help: "The address of your AWTRIX NG clock."},
+		{Key: "clock.url", Help: "The address of your AWTRIX NG clock, such as 192.0.2.7. If not set, there is no clock."},
 		{Key: "clock.username", Help: "Only if the clock asks for a login."},
 		{Key: "clock.password", Help: "Only if the clock asks for a login. ${NAME} reads it from the environment."},
+		{Key: "clock.quiet_hours", Help: "When to hide every board on the clock and fetch nothing for it, such as 23:30-06:30."},
 		{
 			Key:  "clock.timezone",
-			Help: "Time zone of quiet_hours, active_hours and \"Next 5:42\", such as \"Europe/Lisbon\". Without it: the TZ variable's, or this computer's.",
+			Help: "Time zone of these hours, the boards' own and \"Next 5:42\", such as Europe/Lisbon. If not set, that of the TZ variable or the computer this runs on.",
 		},
-		{Key: "clock.quiet_hours", Help: "When to hide every board and make no requests, such as \"23:30-06:30\"."},
 
 		{Key: "system", Scope: ScopeStop, Help: "Where the stop is: a verified system, or the name of a [providers] section."},
 		{Key: "stop", Scope: ScopeStop, Help: "The stop's ID."},
 		{Key: "lines", Kind: KindList, Scope: ScopeStop, Help: "Show only these lines, by ID or short name."},
-		{Key: "headsigns", Kind: KindList, Scope: ScopeStop, Help: "Show only departures whose destination contains one of these."},
-		{Key: "directions", Kind: KindList, Scope: ScopeStop, Help: "Show only these directions, as the system names them, such as \"Westbound\"."},
-		{Key: "min_lead", Kind: KindDuration, Scope: ScopeStop, Default: `"0s"`, Help: "Hide departures sooner than this, such as your walk to the stop."},
+		{Key: "destinations", Kind: KindList, Scope: ScopeStop, Help: "Show only departures to these destinations. Part of a name is enough."},
+		{Key: "directions", Kind: KindList, Scope: ScopeStop, Help: "Show only these directions, as the agency names them, such as Westbound."},
+		{Key: "walk_time", Kind: KindDuration, Scope: ScopeStop, Default: `"0s"`, Help: "Your walk to the stop, such as 5m. Departures sooner than this are hidden."},
 		{Key: "keep_canceled", Kind: KindYesNo, Scope: ScopeStop, Default: "false", Help: "Show canceled trips, struck through."},
-		{Key: "fallback.system", Scope: ScopeStop, Help: "A second source to show while the stop's own has no data."},
-		{Key: "fallback.stop", Scope: ScopeStop, Help: "The stop's ID in that source."},
-		{Key: "fallback.lines", Kind: KindList, Scope: ScopeStop, Help: "Like lines, as that source names them."},
-		{Key: "fallback.headsigns", Kind: KindList, Scope: ScopeStop, Help: "Like headsigns, as that source names them."},
-		{Key: "fallback.directions", Kind: KindList, Scope: ScopeStop, Help: "Like directions, as that source names them."},
+		{Key: "fallback.system", Scope: ScopeStop, Help: "A second source, used while the stop's own has no data."},
+		{Key: "fallback.stop", Scope: ScopeStop, Help: "The stop's ID in the second source."},
+		{Key: "fallback.lines", Kind: KindList, Scope: ScopeStop, Help: "Like lines, as the second source names them."},
+		{Key: "fallback.destinations", Kind: KindList, Scope: ScopeStop, Help: "Like destinations, as the second source names them."},
+		{Key: "fallback.directions", Kind: KindList, Scope: ScopeStop, Help: "Like directions, as the second source names them."},
 
-		{Key: "window", Kind: KindDuration, Scope: ScopeBoard, Default: `"90m"`, Help: "How far ahead to look for departures."},
+		{Key: "window", Kind: KindDuration, Scope: ScopeBoard, Default: `"90m"`, Help: "How far ahead to look for departures, such as 90m or 2h."},
 		{Key: "per_row", Kind: KindNumber, Scope: ScopeBoard, Default: "3", Help: "How many departure times to show in a row."},
-		{Key: "clock.show", Kind: KindYesNo, Scope: ScopeBoard, Default: "true", Help: "Show the board on the clock. With false, only the terminal and the web app do."},
-		{Key: "clock.active_hours", Scope: ScopeBoard, Help: "When to show the board, such as \"06:30-23:30\". Without it: all day."},
-		{Key: "clock.timezone", Scope: ScopeBoard, Help: "Time zone of this board's active_hours and \"Next 5:42\". Without it: the one for the whole file."},
+
+		{Key: "clock.show", Kind: KindYesNo, Scope: ScopeBoard, Default: "true", Help: "Show the board on the clock. Without it, only the web app and the terminal have the board."},
+		{Key: "clock.active_hours", Scope: ScopeBoard, Help: "When to show the board on the clock, such as 06:30-23:30. If not set, all day."},
+		{Key: "clock.timezone", Scope: ScopeBoard, Help: "Time zone of this board's hours and \"Next 5:42\". If not set, the one for all boards."},
+
 		{
 			Key: "clock.layout", Scope: ScopeBoard, Default: `"departure"`,
 			Choices: []string{string(render.LayoutDeparture), string(render.LayoutRows), string(render.LayoutGrid)},
-			Help:    "One line and direction like a platform sign, a row for each, or up to four lines without destinations.",
+			Help:    "departure shows one line and direction, like a platform sign. rows has a row for each. grid has up to four lines, without destinations.",
 		},
 		{
 			Key: "clock.group", Scope: ScopeBoard, Default: `"destination"`,
 			Choices: []string{string(render.GroupDestination), string(render.GroupDirection), string(render.GroupTrain)},
-			Help:    "What a row stands for. \"direction\" is not for the grid layout, and \"train\" is only for rows.",
+			Help:    "What to have a row for: each destination, direction or train of a line. direction does not go with the grid layout, and train goes only with rows.",
 		},
-		{Key: "clock.max_rows", Kind: KindNumber, Scope: ScopeBoard, Default: "2", Help: "How many rows to show, in the rows layout."},
+		{Key: "clock.max_rows", Kind: KindNumber, Scope: ScopeBoard, Default: "2", Help: "How many rows the rows layout has, 1 or 2."},
+
 		{Key: "clock.labels", Kind: KindLabels, Scope: ScopeBoard, Help: "Shorter names for destinations, such as { \"Santa Apolónia\" = \"Sta Apolónia\" }."},
 		{
 			Key: "clock.overflow", Scope: ScopeBoard, Default: `"scroll"`,
 			Choices: []string{string(render.OverflowScroll), string(render.OverflowClip)},
-			Help:    "What to do with a name too wide for the display.",
+			Help:    "What to do with names that do not fit: scroll them, or cut them off.",
 		},
-		{Key: "clock.next_text", Scope: ScopeBoard, Default: `"Next"`, Help: "Comes before the next departure's time when none is in the window."},
-		{Key: "clock.empty_text", Scope: ScopeBoard, Default: `"No departures"`, Help: "Shown when there are no departures."},
+		{Key: "clock.next_text", Scope: ScopeBoard, Default: `"Next"`, Help: "Text before the time of the next departure, when there is none as far ahead as the board looks."},
+		{Key: "clock.empty_text", Scope: ScopeBoard, Default: `"No departures"`, Help: "Text when no departure is known."},
 		{Key: "clock.font", Scope: ScopeBoard, Default: `"small"`, Help: "Font of the lines and minutes, as the clock names it."},
-		{Key: "clock.name_font", Scope: ScopeBoard, Help: "Font of destination names. Without it: one that draws the name's accents well."},
-		{Key: "clock.duration", Kind: KindDuration, Scope: ScopeBoard, Help: "How long the board stays on the display in each rotation. Without it: the clock's own setting."},
-		{Key: "clock.poll_interval", Kind: KindDuration, Scope: ScopeBoard, Default: `"60s"`, Help: "How often to fetch departures, at least \"15s\"."},
-		{Key: "clock.max_stale", Kind: KindDuration, Scope: ScopeBoard, Default: `"10m"`, Help: "How long to keep showing the last data while its source fails."},
-		{Key: "clock.lifetime", Kind: KindDuration, Scope: ScopeBoard, Help: "How long the clock keeps the board without an update. Without it: three times poll_interval."},
+		{Key: "clock.name_font", Scope: ScopeBoard, Help: "Font of destinations, as the clock names it. If not set, one that draws the name's accents well."},
+
+		{Key: "clock.show_for", Kind: KindDuration, Scope: ScopeBoard, Help: "How long the board stays on the display in each rotation, such as 10s. If not set, the clock's own setting."},
+		{Key: "clock.poll_interval", Kind: KindDuration, Scope: ScopeBoard, Default: `"60s"`, Help: "How often to fetch departures for the clock, at least 15s."},
+		{Key: "clock.keep_old_for", Kind: KindDuration, Scope: ScopeBoard, Default: `"10m"`, Help: "How long to keep showing the last times while their source does not answer."},
+		{Key: "clock.remove_after", Kind: KindDuration, Scope: ScopeBoard, Help: "When the clock drops the board if it hears nothing new. If not set, after three times as long as between fetches."},
 	}
 }
 

@@ -85,7 +85,7 @@ func TestConfigEdit(t *testing.T) {
 			says: []string{
 				"  1  harvard", "  2  times-sq", "  3  The whole file, and the clock",
 				"Give a number from 1 to 3, or a board's name.",
-				`window = "90m" (default)`, "How far ahead to look for departures.", `Now window = "60m"`, `+ window = "60m"`, "Saved ",
+				`window = "90m" (default)`, "How far ahead to look for departures, such as 90m or 2h.", `Now window = "60m"`, `+ window = "60m"`, "Saved ",
 			},
 		},
 		"two changes and one save": {
@@ -126,7 +126,7 @@ func TestConfigEdit(t *testing.T) {
 		},
 		"half a fallback": {board: "harvard", answers: "fallback.system\nmbta\n\nfallback.lines\nRed\n\n\n", want: editFileText, says: []string{"fallback: system and stop are required"}},
 		"one of two stops": {
-			board: "times-sq", answers: "3\n2\nmin_lead\n4m\n\ny\n", want: editFileText + "min_lead = \"4m\"\n",
+			board: "times-sq", answers: "3\n2\nwalk_time\n4m\n\ny\n", want: editFileText + "walk_time = \"4m\"\n",
 			says: []string{"  1  127N", "  2  R16N", "Stop 2 of 2"},
 		},
 		"the whole file": {
@@ -179,7 +179,7 @@ func TestConfigEditPicksByNumberFirst(t *testing.T) {
 
 func TestConfigEditSaysFirstWhatItCannotChange(t *testing.T) {
 	src := "[[boards]]\nname = \"a\"\nsystem = \"mbta\"\nstops = [{ stop = \"1\" }, { stop = \"2\" }]\n"
-	file, out, err := runEdit(t, src, "a", "1\nmin_lead\nper_row\n2\n\ny\n")
+	file, out, err := runEdit(t, src, "a", "1\nwalk_time\nper_row\n2\n\ny\n")
 	if err != nil || file != src+"per_row = 2\n" || !strings.Contains(out, "Not changed: the file has its boards or stops on one line") {
 		t.Errorf("err %v, file:\n%s\noutput:\n%s", err, file, out)
 	}

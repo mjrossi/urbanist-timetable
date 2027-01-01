@@ -68,8 +68,8 @@ func TestChangeBoard(t *testing.T) {
 			[]string{"name = \"both\"\nsystem = \"mbta\"\n", "name = \"both\"\nsystem = \"mbta\"\nclock = { layout = \"rows\", group = \"train\" }\n"},
 		},
 		"a listed stop": {
-			BoardChange{Name: "both", Stops: map[int]Values{1: {"min_lead": "4m"}}},
-			[]string{"stop = \"2\"\n", "stop = \"2\"\nmin_lead = \"4m\"\n"},
+			BoardChange{Name: "both", Stops: map[int]Values{1: {"walk_time": "4m"}}},
+			[]string{"stop = \"2\"\n", "stop = \"2\"\nwalk_time = \"4m\"\n"},
 		},
 	}
 	for name, tt := range tests {
@@ -101,7 +101,7 @@ func TestChangeBoardRefuses(t *testing.T) {
 		"not a value":           {BoardChange{Values: Values{"per_row": "three"}}, "per_row"},
 		"one of two":            {BoardChange{Values: Values{"per_row": 2.0, "clock.active_hours": "25-1"}}, "clock.active_hours"},
 		"not with the others":   {BoardChange{Values: Values{"clock.layout": "grid", "clock.group": "train"}}, "clock.group"},
-		"not with what is set":  {BoardChange{Values: Values{"clock.lifetime": "20s"}}, "clock.lifetime"},
+		"not with what is set":  {BoardChange{Values: Values{"clock.remove_after": "20s"}}, "clock.remove_after"},
 		"no such setting":       {BoardChange{Values: Values{"nothing": "x"}}, "nothing"},
 		"a setting of the file": {BoardChange{Values: Values{"clock.quiet_hours": "23:00-06:00"}}, "clock.quiet_hours"},
 		"a stop":                {BoardChange{Values: Values{"stop": "x"}}, "stop"},
@@ -112,7 +112,7 @@ func TestChangeBoardRefuses(t *testing.T) {
 		"a name of a line":      {BoardChange{NewName: "a\n[clock]"}, "name"},
 		"too long a name":       {BoardChange{NewName: strings.Repeat("a", 33)}, "name"},
 		"a stop that is not listed": {
-			BoardChange{Stops: map[int]Values{0: {"min_lead": "4m"}}}, "stops.0.min_lead",
+			BoardChange{Stops: map[int]Values{0: {"walk_time": "4m"}}}, "stops.0.walk_time",
 		},
 	}
 	for name, tt := range tests {

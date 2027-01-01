@@ -104,7 +104,7 @@ mean few more requests to the agencies.
 
 | Request | Does |
 |---|---|
-| `POST /api/v1/boards` | Adds a board: `system` and `stop`, and if you like `name`, `lines`, `headsigns`, `layout` and `on_clock` |
+| `POST /api/v1/boards` | Adds a board: `system` and `stop`, and if you like `name`, `lines`, `destinations`, `layout` and `on_clock` |
 | `PATCH /api/v1/boards/NAME` | Changes a board: `values`, `stops` for a board that lists several, and `name` for a new name |
 | `DELETE /api/v1/boards/NAME` | Removes a board; with `?sections=true`, also the `[providers]` sections that only it used |
 | `PATCH /api/v1/settings` | Changes `values` for the whole file and the clock |
@@ -116,7 +116,7 @@ Each needs the version of the file that it changes, in `If-Match`. It is the
 api=http://127.0.0.1:8080/api/v1
 version=$(curl -s "$api/config" | jq -r .version)
 curl -X PATCH "$api/boards/times-square" -H "If-Match: $version" \
-  -H "Content-Type: application/json" -d '{"values": {"min_lead": "4m", "clock.layout": "rows"}}'
+  -H "Content-Type: application/json" -d '{"values": {"walk_time": "4m", "clock.layout": "rows"}}'
 ```
 
 ```json
@@ -129,7 +129,7 @@ curl -X PATCH "$api/boards/times-square" -H "If-Match: $version" \
 - `values` go by the setting's `key` in `/api/v1/config`, whose `kind` says what to
   give: text, a duration such as `"90s"`, a number, `true` or `false`, a list, or
   an object of short names for `labels`. `null` takes a setting out.
-- `stops` has values by the stop's place, from 0: `{"stops": {"1": {"min_lead": "4m"}}}`.
+- `stops` has values by the stop's place, from 0: `{"stops": {"1": {"walk_time": "4m"}}}`.
 - The answer has `unset` when the change needs variables that are not set,
   `unused` for `[providers]` sections that no board uses now, and `notes`.
 

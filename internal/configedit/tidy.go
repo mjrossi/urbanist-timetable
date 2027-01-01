@@ -198,7 +198,7 @@ func arrangeBoard(sections []section) []section {
 	return shortClock(oneStop(sections))
 }
 
-var stopKeys = []string{"stop", "lines", "headsigns", "directions", "min_lead", "keep_canceled", "fallback", "stops"}
+var stopKeys = []string{"stop", "lines", "destinations", "directions", "walk_time", "keep_canceled", "fallback", "stops"}
 
 // oneStop writes the only stop of a board on the board itself.
 func oneStop(sections []section) []section {

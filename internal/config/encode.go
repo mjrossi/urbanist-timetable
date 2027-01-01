@@ -115,7 +115,7 @@ func (s Setting) Check(value string) error {
 		switch s.Key {
 		case "clock.group":
 			src += "clock.layout = \"rows\"\n"
-		case "clock.lifetime":
+		case "clock.remove_after":
 			src += fmt.Sprintf("clock.poll_interval = %q\n", MinPollInterval)
 		}
 	}

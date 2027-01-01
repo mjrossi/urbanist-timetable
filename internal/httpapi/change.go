@@ -212,13 +212,13 @@ func removeBoard(_ *api, r *http.Request) (change, []string, error) {
 
 func addBoard(a *api, r *http.Request) (change, []string, error) {
 	var in struct {
-		System    string   `json:"system"`
-		Stop      string   `json:"stop"`
-		Name      string   `json:"name"`
-		Lines     []string `json:"lines"`
-		Headsigns []string `json:"headsigns"`
-		Layout    string   `json:"layout"`
-		OnClock   *bool    `json:"on_clock"`
+		System       string   `json:"system"`
+		Stop         string   `json:"stop"`
+		Name         string   `json:"name"`
+		Lines        []string `json:"lines"`
+		Destinations []string `json:"destinations"`
+		Layout       string   `json:"layout"`
+		OnClock      *bool    `json:"on_clock"`
 	}
 	if err := read(r, &in); err != nil {
 		return nil, nil, err
@@ -231,7 +231,7 @@ func addBoard(a *api, r *http.Request) (change, []string, error) {
 	}
 	values := app.Values{}
 	lines := given(values, "lines", in.Lines)
-	given(values, "headsigns", in.Headsigns)
+	given(values, "destinations", in.Destinations)
 	if in.Layout != "" {
 		values["clock.layout"] = in.Layout
 	}

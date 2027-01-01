@@ -105,8 +105,8 @@ func outputBoards(cfg *config.Config) map[string]clockout.Board {
 	for _, b := range cfg.Boards {
 		boards[b.Name] = clockout.Board{
 			Render:   b.Clock.Render(),
-			Lifetime: b.Clock.Lifetime.D(),
-			Duration: b.Clock.Duration.D(),
+			Lifetime: b.Clock.RemoveAfter.D(),
+			Duration: b.Clock.ShowFor.D(),
 		}
 	}
 	return boards
@@ -163,7 +163,7 @@ func logBoard(ctx context.Context, log *slog.Logger, b config.Board) {
 	attrs = append(attrs,
 		slog.Any("active_hours", b.Clock.ActiveHours),
 		slog.Duration("poll_interval", b.Clock.PollInterval.D()),
-		slog.Duration("lifetime", b.Clock.Lifetime.D()))
+		slog.Duration("lifetime", b.Clock.RemoveAfter.D()))
 	log.InfoContext(ctx, "board configured", attrs...)
 }
 

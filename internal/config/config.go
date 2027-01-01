@@ -90,9 +90,9 @@ type BoardClock struct {
 	// Timezone is the IANA name for active hours and the time of the next
 	// departure; empty uses the [clock] table's.
 	Timezone string `toml:"timezone"`
-	// MaxStale is how long the last good data is reused while providers
+	// KeepOldFor is how long the last good data is reused while providers
 	// fail.
-	MaxStale Duration `toml:"max_stale"`
+	KeepOldFor Duration `toml:"keep_old_for"`
 	// Layout is "departure" (one line and direction, like a platform sign),
 	// "rows" (one line and direction per row) or "grid" (up to four lines).
 	Layout render.Layout `toml:"layout"`
@@ -100,13 +100,13 @@ type BoardClock struct {
 	// "train".
 	Group   render.Group `toml:"group"`
 	MaxRows int          `toml:"max_rows"`
-	// Lifetime is how long the clock keeps the app without a fresh push.
+	// RemoveAfter is how long the clock keeps the app without a fresh push.
 	// Defaults to three poll intervals.
-	Lifetime Duration `toml:"lifetime"`
-	// Duration is how long the app is shown per rotation; 0 uses the
+	RemoveAfter Duration `toml:"remove_after"`
+	// ShowFor is how long the app is shown per rotation; 0 uses the
 	// clock's setting.
-	Duration Duration `toml:"duration"`
-	Font     string   `toml:"font"`
+	ShowFor Duration `toml:"show_for"`
+	Font    string   `toml:"font"`
 	// NameFont is the font for destination names; empty picks one that
 	// draws the name's accents well.
 	NameFont  string `toml:"name_font"`
@@ -116,7 +116,7 @@ type BoardClock struct {
 	NextText string `toml:"next_text"`
 	// Overflow is "scroll" or "clip" for names wider than their box.
 	Overflow render.Overflow `toml:"overflow"`
-	// Labels maps headsigns to shorter display names.
+	// Labels maps destinations to shorter display names.
 	Labels map[string]string `toml:"labels"`
 }
 
@@ -161,16 +161,16 @@ func orLocal(loc *time.Location) *time.Location {
 // Stop is one stop on a board and the filters applied to it.
 type Stop struct {
 	// System names a [providers] section or a verified system.
-	System    string   `toml:"system"`
-	ID        string   `toml:"stop"`
-	Lines     []string `toml:"lines"`
-	Headsigns []string `toml:"headsigns"`
+	System       string   `toml:"system"`
+	ID           string   `toml:"stop"`
+	Lines        []string `toml:"lines"`
+	Destinations []string `toml:"destinations"`
 	// Directions keeps the departures in these directions, as the provider
 	// names them, such as "Westbound".
 	Directions []string `toml:"directions"`
-	// MinLead hides departures sooner than this, such as the walk to the
-	// stop.
-	MinLead Duration `toml:"min_lead"`
+	// WalkTime is the walk to the stop: departures sooner than this are
+	// hidden.
+	WalkTime Duration `toml:"walk_time"`
 	// KeepCanceled shows canceled trips, struck through, instead of
 	// dropping them.
 	KeepCanceled bool `toml:"keep_canceled"`
@@ -182,15 +182,15 @@ type Stop struct {
 // another provider. Its filters are its own because sources name lines and
 // directions differently.
 type StopFallback struct {
-	System     string   `toml:"system"`
-	ID         string   `toml:"stop"`
-	Lines      []string `toml:"lines"`
-	Headsigns  []string `toml:"headsigns"`
-	Directions []string `toml:"directions"`
+	System       string   `toml:"system"`
+	ID           string   `toml:"stop"`
+	Lines        []string `toml:"lines"`
+	Destinations []string `toml:"destinations"`
+	Directions   []string `toml:"directions"`
 }
 
 // FallbackFilter returns the filter for the stop's fallback: its own
-// lines, headsigns and directions, with the stop's min_lead and
+// lines, destinations and directions, with the stop's walk_time and
 // keep_canceled. It is the zero filter when there is no fallback.
 func (s Stop) FallbackFilter() transit.Filter {
 	if s.Fallback == nil {
@@ -198,9 +198,9 @@ func (s Stop) FallbackFilter() transit.Filter {
 	}
 	return transit.Filter{
 		Lines:        s.Fallback.Lines,
-		Headsigns:    s.Fallback.Headsigns,
+		Headsigns:    s.Fallback.Destinations,
 		Directions:   s.Fallback.Directions,
-		MinLead:      s.MinLead.D(),
+		MinLead:      s.WalkTime.D(),
 		KeepCanceled: s.KeepCanceled,
 	}
 }
@@ -209,9 +209,9 @@ func (s Stop) FallbackFilter() transit.Filter {
 func (s Stop) Filter() transit.Filter {
 	return transit.Filter{
 		Lines:        s.Lines,
-		Headsigns:    s.Headsigns,
+		Headsigns:    s.Destinations,
 		Directions:   s.Directions,
-		MinLead:      s.MinLead.D(),
+		MinLead:      s.WalkTime.D(),
 		KeepCanceled: s.KeepCanceled,
 	}
 }
@@ -378,9 +378,9 @@ func (s Stop) keys() []string {
 	}{
 		{"stop", s.ID != ""},
 		{"lines", len(s.Lines) > 0},
-		{"headsigns", len(s.Headsigns) > 0},
+		{"destinations", len(s.Destinations) > 0},
 		{"directions", len(s.Directions) > 0},
-		{"min_lead", s.MinLead != 0},
+		{"walk_time", s.WalkTime != 0},
 		{"keep_canceled", s.KeepCanceled},
 		{"fallback", s.Fallback != nil},
 	} {
@@ -476,11 +476,11 @@ func (b *Board) applyDefaults() {
 	if b.PerRow == 0 {
 		b.PerRow = DefaultPerRow
 	}
-	if b.Clock.Lifetime == 0 {
-		b.Clock.Lifetime = 3 * b.Clock.PollInterval
+	if b.Clock.RemoveAfter == 0 {
+		b.Clock.RemoveAfter = 3 * b.Clock.PollInterval
 	}
-	if b.Clock.MaxStale == 0 {
-		b.Clock.MaxStale = Duration(DefaultMaxStale)
+	if b.Clock.KeepOldFor == 0 {
+		b.Clock.KeepOldFor = Duration(DefaultMaxStale)
 	}
 }
 
@@ -495,8 +495,8 @@ func (b *Board) validate() error {
 	if b.Clock.PollInterval.D() < MinPollInterval {
 		errs = append(errs, fmt.Errorf("clock.poll_interval must be at least %s", MinPollInterval))
 	}
-	if b.Clock.Lifetime < b.Clock.PollInterval {
-		errs = append(errs, errors.New("clock.lifetime must be at least poll_interval, or the app expires between pushes"))
+	if b.Clock.RemoveAfter < b.Clock.PollInterval {
+		errs = append(errs, errors.New("clock.remove_after must be at least poll_interval, or the app expires between pushes"))
 	}
 	if err := b.Clock.options().Validate(); err != nil {
 		errs = append(errs, fmt.Errorf("clock: %w", err))
@@ -504,13 +504,13 @@ func (b *Board) validate() error {
 	if b.PerRow < 0 {
 		errs = append(errs, errors.New("per_row must not be negative"))
 	}
-	if b.Window < 0 || b.Clock.MaxStale < 0 || b.Clock.Duration < 0 {
+	if b.Window < 0 || b.Clock.KeepOldFor < 0 || b.Clock.ShowFor < 0 {
 		errs = append(errs, errors.New("durations must not be negative"))
 	}
 	for _, d := range []struct {
 		name  string
 		value Duration
-	}{{"window", b.Window}, {"clock.max_stale", b.Clock.MaxStale}, {"clock.duration", b.Clock.Duration}} {
+	}{{"window", b.Window}, {"clock.keep_old_for", b.Clock.KeepOldFor}, {"clock.show_for", b.Clock.ShowFor}} {
 		if err := checkUnit(d.name, d.value); err != nil {
 			errs = append(errs, err)
 		}
@@ -546,10 +546,10 @@ func (s Stop) validate() []error {
 		return []error{err}
 	}
 	var errs []error
-	if s.MinLead < 0 {
-		errs = append(errs, errors.New("min_lead must not be negative"))
+	if s.WalkTime < 0 {
+		errs = append(errs, errors.New("walk_time must not be negative"))
 	}
-	if err := checkUnit("min_lead", s.MinLead); err != nil {
+	if err := checkUnit("walk_time", s.WalkTime); err != nil {
 		errs = append(errs, err)
 	}
 	if fb := s.Fallback; fb != nil {
