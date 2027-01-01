@@ -4,7 +4,7 @@
 # Stage 2 is a minimal non-root Alpine runtime. Time zone data is embedded
 # in the binary (time/tzdata), so the image needs no tzdata package.
 
-FROM golang:1.27.3-alpine AS builder
+FROM golang:1.27.5-alpine AS builder
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
