@@ -7,7 +7,7 @@ model is in [SECURITY.md](../SECURITY.md).
 ## Data flow
 
 ```
-config.toml ──▶ internal/config ──▶ cmd (wire.go): one provider per system, one runner per board
+config.toml ──▶ internal/config ──▶ internal/service: one provider per system, one runner per board
 
 each tick, per board (internal/scheduler.Runner):
   in quiet_hours or outside active_hours ──▶ Output.Withdraw (once)
@@ -18,10 +18,10 @@ each tick, per board (internal/scheduler.Runner):
 clock output (internal/clockout):
   Snapshot.Rows (transit.Filter ──▶ transit.Group) ──▶ render.TC002 ──▶ awtrix PushApp ──▶ clock
 
-departures command (cmd, departures.go), once or every --interval:
+departures command, through internal/app, once or every --interval:
   a source and stops: source.Opener.Open: one [providers.NAME] block (config.File.Provider), else a catalog system,
                       else a directory ID (internal/directory.Resolve), else a type
-  no source: the config's [[boards]] (config.File.Config), building only the providers they use
+  no source: the config's [[boards]] (App.Boards), building only the providers they use
   fetch.All, for each board, each stop:  Provider.Departures ──▶ transit.Filter ──▶ termout (transit.Group) ──▶ stdout
 ```
 
@@ -64,13 +64,15 @@ Mobility Database's feed list, and Transitland lookups of directory IDs.
 | `internal/recent` | the systems and stops searches found, kept in the cache directory for shell completion | `atomicfile` |
 | `internal/directory` | systems from every directory: searching the catalog, the Mobility Database's feed list (cached a week) and Transitland's operators, and turning an ID into a system and its provider block (Transitland lookups cached a week) | `atomicfile`, `fold`, `suggest`, `tomlout`, `catalog` |
 | `internal/source` | opening providers by name: a configuration block, a system, or a type (`Opener`) | `transit`, `config`, `directory`, `catalog`, `providers` |
+| `internal/app` | what a user interface does, without showing it: opening systems (`App.OpenSource`, `OpenNew`), what to fetch for boards (`App.Boards`), helping stop searches (`RankStops`, `SuggestStops`), checking a new board's stops (`App.CheckStops`), and reading and saving the configuration file (`App.ReadForChange`, `File.Save`) | `transit`, `catalog`, `providers`, `awtrix`, `config`, `configedit`, `directory`, `fetch`, `fold`, `scheduler`, `source`, `suggest`, `tomlout` |
+| `internal/service` | running the boards of a configuration on its clock (`Clock`) | `transit`, `awtrix`, `app`, `clockout`, `config`, `scheduler`, `source` |
 | `internal/configedit` | changing the configuration file as text, so comments stay: adding or removing a board (`Append`, `RemoveBoard`), changing settings (`Set`), converting and ordering the file (`Tidy`), comparing what two files mean (`SameMeaning`), and hiding secrets in one for showing (`Mask`) | `transit`, `catalog`, `atomicfile`, `config`, `directory`, `fold`, `render`, `termout`, `tomlout` |
 | `internal/fetch` | one fetch of each board for the terminal, with fallbacks and warnings, and checking the stops of a new board (`CheckStops`) | `scheduler` (`Source`), `termout`, `transit` |
 | `internal/atomicfile` | replacing a file in one step | none |
 | `internal/linediff` | the lines that differ between two texts | none |
 | `internal/clockout` | the clock `Output`: snapshot → TC002 app → push or expire; cleanup of removed boards | `atomicfile`, `scheduler`, `render`, `awtrix` |
 | `internal/config` | TOML decoding, `${NAME}` expansion, validation, the file as written (`File`), with one block expanded (`File.Provider`), expanding a block from elsewhere (`ExpandSettings`), finding the provider each stop's `system` means (`systems.go`), the format before v0.12 (`legacy.go`), what each setting does and its default (`settings.go`), monthly request estimates | `transit`, `catalog`, `render`, `awtrix`, `tomlout` |
-| `cmd/urbanist-timetable` | CLI commands and wiring (`wire.go`) | everything |
+| `cmd/urbanist-timetable` | CLI commands: flags, questions, and showing results | everything |
 
 Rules, from [CLAUDE.md](../CLAUDE.md):
 
@@ -78,6 +80,8 @@ Rules, from [CLAUDE.md](../CLAUDE.md):
   outputs, renderer and clock client see only `transit.Departure`.
 - The scheduler imports no output: display policy, such as how stale data
   looks, belongs to the output.
+- `internal/app` and `internal/service` know nothing of the command line: they
+  return results and errors, and do not name commands.
 - `pkg/` is importable by other projects; `internal/` is not.
 - Filtering happens in the core, not in providers.
 

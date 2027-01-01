@@ -143,10 +143,6 @@ func bare(ids []string) []recent.Entry {
 	return cs
 }
 
-// systemIDs lists the catalog's system IDs, or nothing when the catalog
-// cannot be read.
-func systemIDs() []string { return entryIDs(catalogSystems()) }
-
 func entryIDs(es []recent.Entry) []string {
 	ids := make([]string, len(es))
 	for i, e := range es {

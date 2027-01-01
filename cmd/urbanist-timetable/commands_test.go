@@ -18,10 +18,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/urfave/cli/v3"
+
 	"github.com/mjrossi/urbanist-timetable/internal/config"
 	"github.com/mjrossi/urbanist-timetable/internal/render"
 	"github.com/mjrossi/urbanist-timetable/internal/source"
-	"github.com/mjrossi/urbanist-timetable/pkg/awtrix"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit/catalog"
 )
@@ -125,43 +126,31 @@ func TestStopsSearchPrintsMatches(t *testing.T) {
 	}
 }
 
-// countingSearcher finds stops as the providers do, and counts the searches.
+// countingSearcher finds no stop, and counts the searches.
 type countingSearcher struct {
 	transit.Provider
-	names    []string
 	searches int
 }
 
-func (s *countingSearcher) SearchStops(_ context.Context, search string) ([]transit.Stop, error) {
+func (s *countingSearcher) SearchStops(context.Context, string) ([]transit.Stop, error) {
 	s.searches++
-	var out []transit.Stop
-	for _, n := range s.names {
-		if transit.MatchesSearch(n, search) {
-			out = append(out, transit.Stop{ID: n, Name: n})
-		}
-	}
-	return out, nil
+	return nil, nil
 }
 
-func TestSuggestStops(t *testing.T) {
-	names := []string{"Embarcadero", "Harvard Sq @ Garden St", "Harvard Ave", "Cais do Sodré"}
-	tests := map[string]struct {
-		want     string
-		searches int
-	}{
-		"embarcodero":     {"embarcadero", 1},
-		"harvrad square":  {"harvard square", 1},
-		"harvrad gardne":  {"harvard garden", 1},
-		"harvrad station": {"", 1}, // corrected, it still finds nothing
-		"nowhere":         {"", 1},
-		"xyz":             {"", 0},
-		"70061":           {"", 0},
+// JSON has no place for a suggestion, whose search can cost a request against
+// a quota.
+func TestStopsJSONSearchesNoFurther(t *testing.T) {
+	s := &countingSearcher{}
+	var out bytes.Buffer
+	cmd := &cli.Command{
+		Writer: &out,
+		Flags:  []cli.Flag{&cli.BoolFlag{Name: "json"}},
+		Action: func(ctx context.Context, c *cli.Command) error {
+			return writeStops(ctx, c, "x", "harvrad", s, nil)
+		},
 	}
-	for search, tt := range tests {
-		s := &countingSearcher{names: names}
-		if got := suggestStops(t.Context(), s, search); got != tt.want || s.searches != tt.searches {
-			t.Errorf("suggestStops(%q) = %q after %d searches, want %q after %d", search, got, s.searches, tt.want, tt.searches)
-		}
+	if err := cmd.Run(t.Context(), []string{"stops", "--json"}); err != nil || out.String() != "[]\n" || s.searches != 0 {
+		t.Errorf("output %q, err %v, %d more searches; want [] and none", out.String(), err, s.searches)
 	}
 }
 
@@ -187,31 +176,6 @@ func TestPreviewPrintsRowsAndPayload(t *testing.T) {
 
 	if _, err := runCLI(t, demoConfig, "clock", "preview", "--board", "bus"); err == nil || !strings.Contains(err.Error(), `no board named "bus"`) {
 		t.Errorf("err = %v, want no such board", err)
-	}
-}
-
-// A bare host must identify its clock too.
-func TestCleanupIdentifiesTheClock(t *testing.T) {
-	for _, u := range []string{"192.168.1.50", "http://192.168.1.50/"} {
-		clock, err := awtrix.NewClient(u)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got := newCleanup(&config.Config{}, "", clock, nil).Clock; got != "192.168.1.50" {
-			t.Errorf("%q: clock = %q", u, got)
-		}
-	}
-}
-
-func TestCleanupFollowsQuietHours(t *testing.T) {
-	clock, err := awtrix.NewClient("192.168.1.50")
-	if err != nil {
-		t.Fatal(err)
-	}
-	cfg := &config.Config{Clock: config.Clock{QuietHours: "23:00-06:00"}}
-	c := newCleanup(cfg, "", clock, nil)
-	if night := time.Date(2026, 11, 24, 0, 30, 0, 0, cfg.Location()); c.Quiet == nil || !c.Quiet(night) {
-		t.Error("cleanup is not paused in quiet hours")
 	}
 }
 
@@ -265,59 +229,6 @@ func TestPrintRowsMarksHiddenRows(t *testing.T) {
 		hidden := strings.Contains(l, "(not shown)")
 		if strings.Contains(l, "South Ferry") && hidden || strings.Contains(l, "Van Cortlandt") && !hidden {
 			t.Errorf("wrong mark: %q", l)
-		}
-	}
-}
-
-func TestBoardForUsesBoardTimezone(t *testing.T) {
-	src := `[clock]
-url = "http://clock.local"
-timezone = "Europe/Lisbon"
-quiet_hours = "23:00-06:00"
-[providers.demo]
-[[providers.demo.lines]]
-id = "azul"
-headway = "6m"
-[[boards]]
-name = "lisbon"
-system = "demo"
-stop = "s1"
-clock = { active_hours = "07:00-09:00" }
-[[boards]]
-name = "tokyo"
-system = "demo"
-stop = "s1"
-clock = { timezone = "Asia/Tokyo", active_hours = "07:00-09:00" }
-`
-	cfg, err := config.Parse([]byte(src), noEnv)
-	if err != nil {
-		t.Fatal(err)
-	}
-	provs := map[string]transit.Provider{"demo": nil}
-	// 08:00 in Lisbon is 17:00 in Tokyo, so only the Lisbon board is active.
-	instant := time.Date(2026, 11, 24, 8, 0, 0, 0, time.UTC)
-	tests := []struct {
-		board, zone string
-		active      bool
-	}{
-		{"lisbon", "Europe/Lisbon", true},
-		{"tokyo", "Asia/Tokyo", false},
-	}
-	for i, tt := range tests {
-		sb, err := boardFor(cfg, cfg.Boards[i], provs)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if sb.Name != tt.board || sb.Location.String() != tt.zone {
-			t.Errorf("board %s: location = %s, want %s", sb.Name, sb.Location, tt.zone)
-		}
-		if got := sb.Active(instant.In(sb.Location)); got != tt.active {
-			t.Errorf("board %s: active = %v, want %v", sb.Name, got, tt.active)
-		}
-		// 00:30 in Lisbon is 09:30 in Tokyo.
-		night := time.Date(2026, 11, 24, 0, 30, 0, 0, time.UTC)
-		if sb.Quiet(instant.In(sb.Location)) || !sb.Quiet(night.In(sb.Location)) {
-			t.Errorf("board %s: quiet hours do not follow the top-level time zone", sb.Name)
 		}
 	}
 }
@@ -517,14 +428,9 @@ stop = "x"
 	}
 }
 
-func TestRankStops(t *testing.T) {
-	stops := []transit.Stop{{ID: "a", Name: "Beverly"}, {ID: "b", Name: "Cedar Park Street"}, {ID: "c", Name: "Park Street Station"}, {ID: "d", Name: "Park Street"}, {ID: "e", Name: "park street"}}
-	rankStops(stops, "Park Street")
-	var got strings.Builder
-	for _, s := range stops {
-		got.WriteString(s.ID)
-	}
-	if got.String() != "decba" {
-		t.Errorf("order %s, want decba", got.String())
+// An unset shell variable gives an empty name, which must not mean every board.
+func TestDeparturesForAnEmptyName(t *testing.T) {
+	if out, err := runCLI(t, demoConfig, "departures", ""); out != "" || err == nil || !strings.Contains(err.Error(), `no board named ""`) {
+		t.Errorf("output %q, err %v; want no board named that", out, err)
 	}
 }

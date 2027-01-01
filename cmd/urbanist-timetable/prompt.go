@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/mjrossi/urbanist-timetable/internal/app"
 	"github.com/mjrossi/urbanist-timetable/internal/config"
 	"github.com/mjrossi/urbanist-timetable/internal/configedit"
 	"github.com/mjrossi/urbanist-timetable/internal/directory"
@@ -29,8 +30,8 @@ const maxListed = 20
 // Ctrl-D.
 var errInputEnded = errors.New("config: input ended before the answers were complete")
 
-// prompter asks for the answers at a terminal. open is openNew, find searches for systems and resolve looks one up by
-// ID, so tests can give fakes.
+// prompter asks for the answers at a terminal. open is App.OpenNew, find
+// searches for systems and resolve looks one up by ID, so tests can give fakes.
 type prompter struct {
 	in      *bufio.Reader
 	out     io.Writer
@@ -231,12 +232,12 @@ func (p prompter) askStop(ctx context.Context, prov transit.Provider, orKeep str
 			continue
 		}
 		if len(stops) == 0 {
-			fmt.Fprintln(p.out, noMatches("No stops found", suggestStops(ctx, prov, search), "check the spelling, or try fewer words."))
+			fmt.Fprintln(p.out, noMatches("No stops found", app.SuggestStops(ctx, prov, search), "check the spelling, or try fewer words."))
 			continue
 		}
-		rankStops(stops, search)
+		app.RankStops(stops, search)
 		shown := stops[:min(len(stops), maxListed)]
-		termout.Stops(p.out, shown, true, sharedNameLines(ctx, prov, shown))
+		termout.Stops(p.out, shown, true, app.SharedNameLines(ctx, prov, shown, clock()))
 		if len(stops) > len(shown) {
 			fmt.Fprintf(p.out, "  … and %d more; search with more words to narrow them.\n", len(stops)-len(shown))
 		}
@@ -268,7 +269,7 @@ func (p prompter) askPlatform(ctx context.Context, searcher transit.StopSearcher
 	platforms := stops[1:]
 	shown := platforms[:min(len(platforms), maxListed)]
 	fmt.Fprintln(p.out, "\nIts platforms, often one per direction:")
-	termout.Stops(p.out, shown, true, sharedNameLines(ctx, prov, shown))
+	termout.Stops(p.out, shown, true, app.SharedNameLines(ctx, prov, shown, clock()))
 	if len(platforms) > len(shown) {
 		fmt.Fprintf(p.out, "  … and %d more, which you can give by ID.\n", len(platforms)-len(shown))
 	}

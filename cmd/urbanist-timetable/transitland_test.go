@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mjrossi/urbanist-timetable/internal/app"
 	"github.com/mjrossi/urbanist-timetable/internal/config"
 	"github.com/mjrossi/urbanist-timetable/internal/scheduler"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit"
@@ -43,7 +44,7 @@ func TestOneFailedTransitlandFetchKeepsTheBoard(t *testing.T) {
 			}
 			b := config.Board{Name: "b", Window: config.Duration(time.Hour), Clock: config.BoardClock{PollInterval: config.Duration(poll), MaxStale: config.Duration(config.DefaultMaxStale)}}
 			b.Stops = []config.Stop{{System: "tl", ID: "f-x:1"}}
-			sb, err := boardFor(&config.Config{}, b, map[string]transit.Provider{"tl": p})
+			sb, err := app.SchedulerBoard(&config.Config{}, b, map[string]transit.Provider{"tl": p})
 			if err != nil {
 				t.Fatal(err)
 			}

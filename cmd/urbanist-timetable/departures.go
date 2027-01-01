@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -16,9 +15,9 @@ import (
 
 	"github.com/urfave/cli/v3"
 
+	"github.com/mjrossi/urbanist-timetable/internal/app"
 	"github.com/mjrossi/urbanist-timetable/internal/config"
 	"github.com/mjrossi/urbanist-timetable/internal/fetch"
-	"github.com/mjrossi/urbanist-timetable/internal/scheduler"
 	"github.com/mjrossi/urbanist-timetable/internal/termout"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit/providers"
@@ -219,11 +218,7 @@ func sourceQuery(ctx context.Context, c *cli.Command, source string, stops []str
 }
 
 func adHocQuery(c *cli.Command, source string, p transit.Provider, stops []string) query {
-	f := flagFilter(c, transit.Filter{})
-	b := fetch.Board{Sources: []string{source}, Window: c.Duration("window")}
-	for _, stop := range dedupe(stops) {
-		b.Stops = append(b.Stops, scheduler.Source{Name: source + ":" + stop, Provider: p, StopID: stop, Filter: f})
-	}
+	b := app.StopsBoard(source, p, dedupe(stops), flagFilter(c, transit.Filter{}), c.Duration("window"))
 	return query{boards: []fetch.Board{b}, perRow: []int{c.Int("per-row")}}
 }
 
@@ -231,7 +226,11 @@ func adHocQuery(c *cli.Command, source string, p transit.Provider, stops []strin
 // one named.
 func boardsQuery(c *cli.Command, args []string) (query, error) {
 	path := c.String("config")
-	cfg, missing, err := loadWithoutKeys(c)
+	var names []string
+	if len(args) == 1 {
+		names = args
+	}
+	file, err := readConfig(c, warnOn(c))
 	var noConfig *noConfigError
 	switch {
 	case errors.As(err, &noConfig):
@@ -242,100 +241,47 @@ func boardsQuery(c *cli.Command, args []string) (query, error) {
 	case err != nil:
 		return query{}, err
 	}
-	boards := cfg.Boards
-	if len(args) == 1 {
-		boards = filterBoards(boards, args[0])
-		if len(boards) == 0 {
-			return query{}, oneArgumentError(c, path, args[0])
-		}
+	boards, notes, err := newApp(c).Boards(file, names)
+	for _, n := range notes {
+		noteScheduleOnly(c.Root().ErrWriter, n)
 	}
-	if len(boards) == 0 {
+	var unknown *app.UnknownBoardError
+	switch {
+	case errors.As(err, &unknown):
+		return query{}, oneArgumentError(c, path, unknown.Name)
+	case errors.Is(err, app.ErrNoBoards):
 		return query{}, newUsageError(c, "no saved boards in %s; %s, or save boards with `urbanist-timetable config add`", path, departuresUsage)
-	}
-
-	provs, err := openWithoutKeys(c, blocksFor(cfg, boards), missing)
-	if err != nil {
+	case err != nil:
 		return query{}, err
 	}
 	q := query{list: true}
 	for _, b := range boards {
-		sb, err := boardFor(cfg, b, provs)
-		if err != nil {
-			return query{}, err
-		}
-		perRow := sb.PerRow
+		perRow := b.Config.PerRow
 		if c.IsSet("per-row") {
 			perRow = c.Int("per-row")
 		}
-		q.boards, q.perRow = append(q.boards, savedBoard(c, b, sb)), append(q.perRow, perRow)
+		q.boards, q.perRow = append(q.boards, withFlags(c, b.Fetch)), append(q.perRow, perRow)
 	}
 	return q, nil
 }
 
-// openWithoutKeys opens blocks. One whose keys are missing gives its schedule,
-// or fails only the boards that read it.
-func openWithoutKeys(c *cli.Command, blocks map[string]map[string]any, missing map[string][]string) (map[string]transit.Provider, error) {
-	o := newOpener(c, nil)
-	keyless := map[string]transit.Provider{}
-	for _, name := range slices.Sorted(maps.Keys(blocks)) {
-		vars := missing[name]
-		if len(vars) == 0 {
-			continue
-		}
-		p, hasSchedule, err := o.OpenWithoutKeys(name, blocks[name], vars)
-		if err != nil {
-			return nil, err
-		}
-		if hasSchedule {
-			noteScheduleOnly(c.Root().ErrWriter, name, vars)
-		}
-		keyless[name] = p
-		delete(blocks, name)
-	}
-	provs, err := o.OpenBlocks(blocks)
-	if err != nil {
-		return nil, err
-	}
-	maps.Copy(provs, keyless)
-	return provs, nil
+func noteScheduleOnly(w io.Writer, s app.ScheduleOnly) {
+	fmt.Fprintf(w, "note: %s is from the schedule only, without live times: set %s in the environment\n", termout.Clean(s.System), strings.Join(s.Vars, " and "))
 }
 
-func noteScheduleOnly(w io.Writer, system string, vars []string) {
-	fmt.Fprintf(w, "note: %s is from the schedule only, without live times: set %s in the environment\n", termout.Clean(system), strings.Join(vars, " and "))
-}
-
-// blocksFor is the provider blocks that boards read, so a query does not
-// build the others.
-func blocksFor(cfg *config.Config, boards []config.Board) map[string]map[string]any {
-	used := map[string]map[string]any{}
-	for _, b := range boards {
-		for _, s := range b.Stops {
-			used[s.System] = cfg.Providers[s.System]
-			if fb := s.Fallback; fb != nil {
-				used[fb.System] = cfg.Providers[fb.System]
-			}
-		}
-	}
-	return used
-}
-
-// savedBoard is what to fetch for b, built as sb, with the flags that were
-// given in place of its settings.
-func savedBoard(c *cli.Command, b config.Board, sb scheduler.Board) fetch.Board {
-	fb := fetch.Board{Name: sb.Name, Stops: sb.Sources, Window: sb.Window, FallbackBlocks: map[string]string{}}
+// withFlags is b with the flags that were given in place of its settings.
+func withFlags(c *cli.Command, b fetch.Board) fetch.Board {
 	if c.IsSet("window") {
-		fb.Window = c.Duration("window")
+		b.Window = c.Duration("window")
 	}
-	for i, s := range b.Stops {
-		fb.Sources = append(fb.Sources, s.System)
-		src := &fb.Stops[i]
+	for i := range b.Stops {
+		src := &b.Stops[i]
 		src.Filter = flagFilter(c, src.Filter)
 		if src.Fallback != nil {
 			src.Fallback.Filter = flagFilter(c, src.Fallback.Filter)
-			fb.FallbackBlocks[src.Fallback.Name] = s.Fallback.System
 		}
 	}
-	return fb
+	return b
 }
 
 // oneArgumentError explains a single argument that names no board.

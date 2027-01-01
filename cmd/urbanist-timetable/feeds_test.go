@@ -13,10 +13,10 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
+	"github.com/mjrossi/urbanist-timetable/internal/app"
 	"github.com/mjrossi/urbanist-timetable/internal/config"
 	"github.com/mjrossi/urbanist-timetable/internal/configedit"
 	"github.com/mjrossi/urbanist-timetable/internal/directory"
-	"github.com/mjrossi/urbanist-timetable/internal/source"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit"
 )
 
@@ -222,7 +222,7 @@ func TestPrompterTakesFeedAddresses(t *testing.T) {
 					return directory.System{}, directory.Block{}, errors.New("no")
 				},
 				open: func(sys directory.System, b directory.Block) (transit.Provider, []string, error) {
-					return openNew(t.Context(), source.Opener{}, &config.File{}, sys, b)
+					return (&app.App{}).OpenNew(t.Context(), &config.File{}, sys, b)
 				},
 			}
 			a, err := p.ask(t.Context())

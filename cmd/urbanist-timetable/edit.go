@@ -6,21 +6,19 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"maps"
-	"os"
-	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/urfave/cli/v3"
 
+	"github.com/mjrossi/urbanist-timetable/internal/app"
 	"github.com/mjrossi/urbanist-timetable/internal/config"
 	"github.com/mjrossi/urbanist-timetable/internal/configedit"
-	"github.com/mjrossi/urbanist-timetable/internal/directory"
 	"github.com/mjrossi/urbanist-timetable/internal/fetch"
 	"github.com/mjrossi/urbanist-timetable/internal/termout"
 	"github.com/mjrossi/urbanist-timetable/internal/tomlout"
-	"github.com/mjrossi/urbanist-timetable/pkg/awtrix"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit/catalog"
 )
@@ -41,50 +39,31 @@ func editCommand() *cli.Command {
 			if c.Args().Len() > 1 {
 				return newUsageError(c, "edit takes one board")
 			}
-			path, board := c.String("config"), c.Args().First()
-			src, err := readText(path)
-			if err != nil {
-				return err
-			}
-			if err := checkForChange(path, src); err != nil {
-				return err
-			}
-			file, err := config.Decode([]byte(src))
-			if err != nil {
+			core, board := newApp(c), c.Args().First()
+			file, err := core.ReadForChange()
+			switch {
+			case errors.Is(err, app.ErrDanglingLink), err == nil && !file.Exists:
+				return &noConfigError{path: core.ConfigPath, err: fs.ErrNotExist}
+			case err != nil:
 				return err
 			}
 			if names := file.BoardNames(); board != "" && !slices.Contains(names, board) {
 				return noBoardError(c, board, names)
 			}
 			if !canAsk(c) {
-				return newUsageError(c, "edit asks questions, which needs a terminal; without one, change %s itself", path)
+				return newUsageError(c, "edit asks questions, which needs a terminal; without one, change %s itself", file.Path)
 			}
-			dir := newDirectory(c)
-			e := editor{prompter: newPrompter(c), path: path, src: src, open: func(ctx context.Context, file *config.File, system string) (transit.Provider, []string, error) {
-				return openNamed(ctx, c, dir, file, system)
-			}}
+			e := editor{prompter: newPrompter(c), read: file, src: file.Text, open: core.OpenNamed}
 			return e.save(ctx, c.Root().Writer, board, c.Bool("stdout"))
 		}),
 	}
 }
 
-// openNamed is openNew for a system as a board in file names it.
-func openNamed(ctx context.Context, c *cli.Command, dir *directory.Directory, file *config.File, name string) (p transit.Provider, missing []string, err error) {
-	if _, ok := file.Blocks()[name]; ok {
-		p, err = newOpener(c, dir).Open(ctx, file, name)
-		return p, nil, err
-	}
-	sys, b, err := dir.Resolve(ctx, name)
-	if err != nil {
-		return nil, nil, err
-	}
-	return openNew(ctx, newOpener(c, dir), file, sys, b)
-}
-
 // editor changes the settings of one file by asking.
 type editor struct {
 	prompter
-	path string
+	// read is the file before the changes.
+	read app.File
 	// src is the file with the changes so far.
 	src string
 	// shown is how many settings the list has numbers for.
@@ -96,7 +75,6 @@ type editor struct {
 
 // save asks for the changes, then saves them all or prints the result to w.
 func (e *editor) save(ctx context.Context, w io.Writer, board string, stdout bool) error {
-	old := e.src
 	if err := e.askSettings(ctx, board); err != nil {
 		return inContext("nothing was saved", err)
 	}
@@ -104,13 +82,13 @@ func (e *editor) save(ctx context.Context, w io.Writer, board string, stdout boo
 		_, err := io.WriteString(w, e.src)
 		return err
 	}
-	if e.src == old {
+	if e.src == e.read.Text {
 		fmt.Fprintln(w, "Nothing changed.")
 		return nil
 	}
 	fmt.Fprintln(w)
-	showChange(w, old, e.src)
-	ok, err := e.confirm(ctx, "Save this to "+e.path+"?")
+	showChange(w, e.read.Text, e.src)
+	ok, err := e.confirm(ctx, "Save this to "+e.read.Path+"?")
 	if err != nil {
 		return inContext("nothing was saved", err)
 	}
@@ -118,28 +96,17 @@ func (e *editor) save(ctx context.Context, w io.Writer, board string, stdout boo
 		fmt.Fprintln(w, "Nothing was saved.")
 		return nil
 	}
-	if err := configedit.Replace(e.path, old, e.src); err != nil {
-		return &notSavedError{e.path, err}
+	if err := e.read.Save(e.src); err != nil {
+		return err
 	}
-	fmt.Fprintf(w, "Saved %s.\n", e.path)
-	file, _ := config.Decode([]byte(old))
-	before := unsetIn(file)
-	unset := slices.DeleteFunc(unsetIn(e.file()), func(v string) bool { return slices.Contains(before, v) })
+	fmt.Fprintf(w, "Saved %s.\n", e.read.Path)
+	before := app.UnsetIn(e.read.File)
+	unset := slices.DeleteFunc(app.UnsetIn(e.file()), func(v string) bool { return slices.Contains(before, v) })
 	if len(unset) > 0 {
 		fmt.Fprintf(w, "Set %s in the environment: without it, commands that use the file fail.\n", strings.Join(unset, " and "))
 	}
 	if e.file().HasClock() {
 		fmt.Fprintln(w, "A running `clock run` reads it when it is restarted.")
-	}
-	return nil
-}
-
-// unsetIn lists the variables that file reads and the environment lacks.
-func unsetIn(file *config.File) []string {
-	_, err := file.Config(os.LookupEnv)
-	var missing *config.MissingEnvError
-	if errors.As(err, &missing) {
-		return missing.Names
 	}
 	return nil
 }
@@ -270,7 +237,7 @@ func (e *editor) list(board, stop int) []placed {
 			if len(names) > 1 {
 				verb = "are"
 			}
-			fmt.Fprintf(e.out, "\n%s %s changed in %s itself.\n", sectionNames(names, "and"), verb, e.path)
+			fmt.Fprintf(e.out, "\n%s %s changed in %s itself.\n", sectionNames(names, "and"), verb, e.read.Path)
 		}
 		e.shown = len(out)
 		return out
@@ -410,7 +377,7 @@ func (e *editor) change(ctx context.Context, s placed) error {
 		}
 		value := ""
 		if answer != "-" {
-			if value, err = parseAnswer(s.Setting, answer); err != nil {
+			if value, err = app.ParseSetting(s.Setting, answer); err != nil {
 				e.refuse(err)
 				continue
 			}
@@ -425,29 +392,6 @@ func (e *editor) change(ctx context.Context, s placed) error {
 		}
 		return nil
 	}
-}
-
-var onlyVar = regexp.MustCompile(`^\$\{([^}]*)\}$`)
-
-// parseAnswer is Setting.Parse with the checks that need more than the
-// setting.
-func parseAnswer(s config.Setting, answer string) (string, error) {
-	switch s.Key {
-	case "clock.password":
-		name := onlyVar.ReplaceAllString(answer, "$1")
-		if !directory.IsVarName(name) {
-			return "", errors.New("give the name of the variable, not the password: capital letters, digits and _, such as CLOCK_PASSWORD")
-		}
-		return tomlout.String("${" + name + "}"), nil
-	case "clock.url":
-		// A reference is not known yet to be an address.
-		if !strings.Contains(answer, "${") {
-			if _, err := awtrix.NewClient(strings.Trim(answer, `"`)); err != nil {
-				return "", err
-			}
-		}
-	}
-	return s.Parse(answer)
 }
 
 // stopOf is the stop that s belongs to, with its system.

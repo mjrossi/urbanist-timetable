@@ -7,13 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/go-cmp/cmp"
 
+	"github.com/mjrossi/urbanist-timetable/internal/app"
 	"github.com/mjrossi/urbanist-timetable/internal/configedit"
 	"github.com/mjrossi/urbanist-timetable/internal/directory"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit"
@@ -265,50 +265,11 @@ func withCatalog(p prompter) prompter {
 	}
 	p.resolve = func(ctx context.Context, id string) (directory.System, directory.Block, error) {
 		if directory.IsID(id) {
-			return directory.System{}, directory.Block{}, unknownSystemError(id)
+			return directory.System{}, directory.Block{}, &app.UnknownSystemError{ID: id}
 		}
 		return (&directory.Directory{}).Resolve(ctx, id)
 	}
 	return p
-}
-
-// linerSource records which stops it is asked for lines about.
-type linerSource struct {
-	fakeSource
-	asked *[]string
-}
-
-func (s linerSource) StopLines(_ context.Context, ids []string, _ time.Time) (map[string][]transit.StopLine, error) {
-	*s.asked = append(*s.asked, ids...)
-	out := map[string][]transit.StopLine{}
-	for _, id := range ids {
-		out[id] = []transit.StopLine{{Line: transit.Line{ID: "L" + id, ShortName: "L" + id}}}
-	}
-	return out, nil
-}
-
-func TestSharedNameLinesAsksOnlyAboutRepeatedNames(t *testing.T) {
-	var asked []string
-	stops := []transit.Stop{{ID: "1", Name: "Pike St"}, {ID: "2", Name: "Market"}, {ID: "3", Name: "PIKE ST"}}
-	got := sharedNameLines(t.Context(), linerSource{asked: &asked}, stops)
-	if diff := cmp.Diff([]string{"1", "3"}, asked); diff != "" {
-		t.Errorf("asked (-want +got):\n%s", diff)
-	}
-	if len(got) != 2 {
-		t.Errorf("lines %v", got)
-	}
-	asked = nil
-	many := make([]transit.Stop, maxLinedStops+1)
-	for i := range many {
-		many[i] = transit.Stop{ID: strconv.Itoa(i), Name: "Hub"}
-	}
-	sharedNameLines(t.Context(), linerSource{asked: &asked}, many)
-	if len(asked) != maxLinedStops {
-		t.Errorf("asked about %d stops, want at most %d", len(asked), maxLinedStops)
-	}
-	if got := sharedNameLines(t.Context(), fakeSource{}, stops); got != nil {
-		t.Errorf("a provider without StopLines gave %v", got)
-	}
 }
 
 // stationSource is a station whose ID lists its platforms.

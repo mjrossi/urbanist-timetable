@@ -12,6 +12,7 @@ import (
 
 	"github.com/urfave/cli/v3"
 
+	"github.com/mjrossi/urbanist-timetable/internal/app"
 	"github.com/mjrossi/urbanist-timetable/internal/config"
 	"github.com/mjrossi/urbanist-timetable/internal/configedit"
 	"github.com/mjrossi/urbanist-timetable/internal/directory"
@@ -218,7 +219,7 @@ func hint(err error) string {
 		missing  *catalog.MissingOptionsError
 		keys     *source.MissingKeysError
 		vars     *config.MissingEnvError
-		notSaved *notSavedError
+		notSaved *app.NotSavedError
 		unknown  *config.UnknownSystemError
 		inURL    *directory.KeyInURLError
 	)
