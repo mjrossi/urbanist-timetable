@@ -49,6 +49,8 @@ version may break configuration.
 - Wrong passwords for the web app are logged, at most once a minute.
 - In the web app, the letter beside a board's name points to its fallback while the
   times are from there. The API marks the sources in use with `used`.
+- When an agency's timetable has not started or has ended, the web app says on which date,
+  instead of that the departures could not be loaded.
 - Each of New York's bus systems shows only its own buses. Those of another borough showed
   as a bare route ID without a color. `shared_realtime` does the same for other feeds that
   several systems share.

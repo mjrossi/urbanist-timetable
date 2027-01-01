@@ -2,11 +2,12 @@ package gtfsrt
 
 import (
 	"archive/zip"
-	"errors"
 	"fmt"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/mjrossi/urbanist-timetable/pkg/transit"
 )
 
 // date is a calendar date as the number YYYYMMDD, which orders like the
@@ -210,22 +211,21 @@ func (d date) next() date {
 	return dateOf(t)
 }
 
-// outOfRange returns errScheduleEnded or errScheduleNotStarted, with the
-// date, when now is outside the coverage.
+// outOfRange returns a *transit.ScheduleError when now is outside the coverage.
 func (c coverage) outOfRange(now time.Time, loc *time.Location) error {
 	if end := c.endsAt(loc); !end.IsZero() && !now.Before(end) {
-		return fmt.Errorf("%w on %s; the departures and line names it gives may be out of date", errScheduleEnded, c.end.iso())
+		return &transit.ScheduleError{Date: c.end.utc(), Ended: true}
 	}
 	if start := c.startsAt(loc); !start.IsZero() && now.Before(start) {
-		return fmt.Errorf("%w on %s; until then, the departures and line names it gives may be out of date", errScheduleNotStarted, c.start.iso())
+		return &transit.ScheduleError{Date: c.start.utc()}
 	}
 	return nil
 }
 
-var (
-	errScheduleEnded      = errors.New("the schedule ended")
-	errScheduleNotStarted = errors.New("the schedule starts")
-)
+// utc is the start of d in UTC.
+func (d date) utc() time.Time {
+	return time.Date(int(d)/10000, time.Month(int(d)/100%100), int(d)%100, 0, 0, 0, 0, time.UTC)
+}
 
 // iso writes d as YYYY-MM-DD.
 func (d date) iso() string {

@@ -259,8 +259,8 @@ type outcome struct {
 	stopKnown                  bool // the schedule has the stop
 	timetableErr               error
 	noTimetable                bool // the schedule has no timetable
-	// outOfRange is errScheduleEnded or errScheduleNotStarted when the
-	// query falls outside the schedule's coverage.
+	// outOfRange is a *transit.ScheduleError when the query falls outside the
+	// schedule's coverage.
 	outOfRange error
 }
 

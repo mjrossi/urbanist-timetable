@@ -11,6 +11,7 @@ func TestOutcomeFailure(t *testing.T) {
 	errSchedule := errors.New("schedule down")
 	errFeed := errors.New("feed down")
 	errTT := errors.New("timetable unreadable")
+	errEnded, errStarts := &transit.ScheduleError{Ended: true}, &transit.ScheduleError{}
 	tests := []struct {
 		name string
 		o    outcome
@@ -42,16 +43,16 @@ func TestOutcomeFailure(t *testing.T) {
 		{"schedule only, no timetable", outcome{schedule: true, stopKnown: true, noTimetable: true}, errNoTimetable},
 		{"schedule only, stop has times", outcome{schedule: true, stopKnown: true, hasTimes: true}, nil},
 		{"schedule only, ended, nothing planned", outcome{
-			schedule: true, stopKnown: true, hasTimes: true, outOfRange: errScheduleEnded,
-		}, errScheduleEnded},
+			schedule: true, stopKnown: true, hasTimes: true, outOfRange: errEnded,
+		}, errEnded},
 		{"schedule only, not started, nothing planned", outcome{
-			schedule: true, stopKnown: true, hasTimes: true, outOfRange: errScheduleNotStarted,
-		}, errScheduleNotStarted},
+			schedule: true, stopKnown: true, hasTimes: true, outOfRange: errStarts,
+		}, errStarts},
 		{"schedule only, ended, trips still planned", outcome{
-			schedule: true, stopKnown: true, hasTimes: true, planned: 2, outOfRange: errScheduleEnded,
+			schedule: true, stopKnown: true, hasTimes: true, planned: 2, outOfRange: errEnded,
 		}, nil},
 		{"ended, with realtime", outcome{
-			realtime: true, schedule: true, stopKnown: true, feedsLoaded: 1, servedByOK: true, outOfRange: errScheduleEnded,
+			realtime: true, schedule: true, stopKnown: true, feedsLoaded: 1, servedByOK: true, outOfRange: errEnded,
 		}, nil},
 		{"realtime with a schedule lacking a timetable", outcome{
 			realtime: true, schedule: true, stopKnown: true, feedsLoaded: 1, servedByOK: true, noTimetable: true,
@@ -72,9 +73,10 @@ func TestOutcomeFailure(t *testing.T) {
 
 func TestOutcomeProblems(t *testing.T) {
 	errSchedule, errFeed, errTT := errors.New("schedule"), errors.New("feed"), errors.New("timetable")
-	o := outcome{scheduleErr: errSchedule, feedProblems: []error{errFeed}, timetableErr: errTT, outOfRange: errScheduleEnded}
+	errEnded := &transit.ScheduleError{Ended: true}
+	o := outcome{scheduleErr: errSchedule, feedProblems: []error{errFeed}, timetableErr: errTT, outOfRange: errEnded}
 	got := o.problems()
-	if len(got) != 4 || !errors.Is(got[0], errFeed) || !errors.Is(got[1], errSchedule) || !errors.Is(got[2], errTT) || !errors.Is(got[3], errScheduleEnded) {
+	if len(got) != 4 || !errors.Is(got[0], errFeed) || !errors.Is(got[1], errSchedule) || !errors.Is(got[2], errTT) || !errors.Is(got[3], errEnded) {
 		t.Errorf("problems = %v, want feed, schedule, timetable, ended", got)
 	}
 	if got := (outcome{}).problems(); len(got) != 0 {

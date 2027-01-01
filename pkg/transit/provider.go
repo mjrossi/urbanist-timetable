@@ -40,6 +40,23 @@ type Provider interface {
 // know.
 var ErrUnknownStop = errors.New("unknown stop")
 
+// ScheduleError reports that a source's timetable does not cover the time asked
+// about, and so gives no departures, or not all.
+type ScheduleError struct {
+	// Date is the first day that the timetable covers, or with Ended the last,
+	// as midnight UTC.
+	Date  time.Time
+	Ended bool
+}
+
+func (e *ScheduleError) Error() string {
+	date := e.Date.Format(time.DateOnly)
+	if e.Ended {
+		return "the schedule ended on " + date + "; the departures and line names it gives may be out of date"
+	}
+	return "the schedule starts on " + date + "; until then, the departures and line names it gives may be out of date"
+}
+
 // SortByTime sorts deps in place by Departure.Time, keeping ties in input
 // order, as the Provider contract requires.
 func SortByTime(deps []Departure) {

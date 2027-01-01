@@ -115,21 +115,34 @@ func TestScheduleFreshUntil(t *testing.T) {
 	}
 }
 
+// periodOf is the *transit.ScheduleError in err, or nil.
+func periodOf(err error) *transit.ScheduleError {
+	var e *transit.ScheduleError
+	errors.As(err, &e)
+	return e
+}
+
+func endedOn(d date) *transit.ScheduleError {
+	return &transit.ScheduleError{Date: d.utc(), Ended: true}
+}
+
+func startsOn(d date) *transit.ScheduleError { return &transit.ScheduleError{Date: d.utc()} }
+
 func TestOutOfRange(t *testing.T) {
 	c := coverage{start: 20260301, end: 20260331}
 	tests := []struct {
 		now  time.Time
-		want error
+		want *transit.ScheduleError
 	}{
-		{at(2026, 2, 28, 23, 59), errScheduleNotStarted},
+		{at(2026, 2, 28, 23, 59), startsOn(20260301)},
 		{at(2026, 3, 1, 0, 0), nil},
 		{at(2026, 3, 31, 23, 59), nil},
-		{at(2026, 4, 1, 0, 0), errScheduleEnded},
+		{at(2026, 4, 1, 0, 0), endedOn(20260331)},
 	}
 	for _, tt := range tests {
 		err := c.outOfRange(tt.now, lisbon)
-		if !errors.Is(err, tt.want) || (tt.want == nil) != (err == nil) {
-			t.Errorf("outOfRange(%v) = %v, want %v", tt.now, err, tt.want)
+		if diff := cmp.Diff(tt.want, periodOf(err)); diff != "" || (tt.want == nil) != (err == nil) {
+			t.Errorf("outOfRange(%v) = %v (-want +got):\n%s", tt.now, err, diff)
 		}
 	}
 	if err := (coverage{}).outOfRange(monday8, lisbon); err != nil {
@@ -144,17 +157,17 @@ func TestScheduleOutOfRange(t *testing.T) {
 		name     string
 		files    map[string]string
 		realtime bool
-		want     error
+		want     *transit.ScheduleError
 		partial  bool
 	}{
 		{"ended: nothing planned, schedule only", map[string]string{
 			"calendar.txt":       "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\nWK,1,1,1,1,1,0,0,20260101,20260329\n",
 			"calendar_dates.txt": "",
-		}, false, errScheduleEnded, false},
+		}, false, endedOn(20260329), false},
 		{"ended: nothing planned, with realtime", map[string]string{
 			"calendar.txt":       "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\nWK,1,1,1,1,1,0,0,20260101,20260329\n",
 			"calendar_dates.txt": "",
-		}, true, errScheduleEnded, true},
+		}, true, endedOn(20260329), true},
 		{"an out-of-date feed_info while the calendar runs", map[string]string{"feed_info.txt": feedInfo("20260101", "20260329", "")}, false, nil, false},
 		{"not started: trips are still planned", map[string]string{
 			"calendar.txt":       "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\nWK,1,1,1,1,1,0,0,20260330,20261231\n",
@@ -163,7 +176,7 @@ func TestScheduleOutOfRange(t *testing.T) {
 		{"not started", map[string]string{
 			"calendar.txt":       "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\nWK,1,1,1,1,1,0,0,20260401,20261231\n",
 			"calendar_dates.txt": "",
-		}, false, errScheduleNotStarted, false},
+		}, false, startsOn(20260401), false},
 		{"in range", nil, false, nil, false},
 	}
 	for _, tt := range tests {
@@ -177,7 +190,7 @@ func TestScheduleOutOfRange(t *testing.T) {
 			switch {
 			case tt.want == nil && err != nil:
 				t.Fatalf("err = %v, want none", err)
-			case tt.want != nil && !errors.Is(err, tt.want):
+			case !cmp.Equal(tt.want, periodOf(err)):
 				t.Fatalf("err = %v, want it to wrap %v", err, tt.want)
 			case tt.want != nil && errors.As(err, &partial) != tt.partial:
 				t.Errorf("err = %v, partial = %t, want partial %t", err, !tt.partial, tt.partial)
@@ -427,8 +440,8 @@ func TestFailedCheckKeepsEndedSchedule(t *testing.T) {
 				t.Error("the kept schedule's timetable is closed")
 			}
 			_, err := p.Departures(t.Context(), transit.Query{StopID: "S", Now: monday8, Window: time.Hour})
-			if !errors.Is(err, errScheduleEnded) {
-				t.Errorf("err = %v, want it to wrap %v", err, errScheduleEnded)
+			if want := endedOn(20260329); !cmp.Equal(want, periodOf(err)) {
+				t.Errorf("err = %v, want it to wrap %v", err, want)
 			}
 		})
 	}
