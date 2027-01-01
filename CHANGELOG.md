@@ -11,6 +11,15 @@ version may break configuration.
 
 - Saving a stop in the browser asks for the layout on the clock only while "Show on the
   clock" is checked.
+||||||| 9c05fc9
+
+### Fixed
+
+- A source that is slow or down no longer holds back the other boards in the browser.
+  They show after 2 seconds at most, and the slow board keeps its last times while new
+  ones load.
+||||||| 9c05fc9
+- The credit for Boston's MBTA names MassDOT, as its license agreement asks.
 
 ## [0.13.0] - 2027-01-01
 

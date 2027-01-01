@@ -62,7 +62,7 @@ func (s *Server) Set(st State) {
 	}
 	a := &api{
 		Config: s.config, State: st, loadedAt: s.config.App.Now(),
-		boards: newMemo[fetched](departuresTTL, max(len(st.Saved.Boards), 1)),
+		boards: newBoards(max(len(st.Saved.Boards), 1)),
 	}
 	if prev != nil {
 		a.agencies = prev.agencies
@@ -72,7 +72,7 @@ func (s *Server) Set(st State) {
 	if prev != nil && sameSources(prev.File, st.File) {
 		a.departures, a.stops, a.systems = prev.departures, prev.stops, prev.systems
 	} else {
-		a.departures = newMemo[fetched](departuresTTL, maxAnswers)
+		a.departures = newBoards(maxAnswers)
 		a.stops = newMemo[stopsBody](searchTTL, maxAnswers)
 		a.systems = newPool()
 	}
