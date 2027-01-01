@@ -15,8 +15,8 @@ This repository includes recorded transit data used as test fixtures:
 
 - pkg/transit/providers/metrolisboa/testdata/
   Data © Metropolitano de Lisboa, E.P.E., licensed under the Creative
-  Commons Attribution 4.0 International License (CC BY 4.0):
-  https://creativecommons.org/licenses/by/4.0/
+  Commons Attribution-ShareAlike 4.0 International License (CC BY-SA 4.0):
+  https://creativecommons.org/licenses/by-sa/4.0/
   Source: https://api.metrolisboa.pt:8243/estadoServicoML/1.0.1
 
 - pkg/transit/providers/tfl/testdata/

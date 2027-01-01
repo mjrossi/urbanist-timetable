@@ -12,7 +12,7 @@ curl http://127.0.0.1:8080/api/v1/departures
 | `/api/v1/departures` | Every saved board; `?board=NAME` gives one |
 | `/api/v1/agencies?q=` | Systems by agency, name or place, as `agencies` finds them |
 | `/api/v1/systems` | The verified systems |
-| `/api/v1/systems/ID` | One system, the keys it needs, which are not set (`unset`), and whether its timetable works without them (`schedule_without`) |
+| `/api/v1/systems/ID` | One system, the variables of the keys it needs (`needs`), which of them are not set (`unset`), and whether its timetable works without them (`schedule_without`) |
 | `/api/v1/systems/ID/stops?q=` | Stops by name or ID, at most 50; `more` counts the rest |
 | `/api/v1/systems/ID/departures?stop=` | Departures at any stop |
 | `/api/v1/status` | How the configuration and the clock are doing |
@@ -22,13 +22,16 @@ curl http://127.0.0.1:8080/api/v1/departures
 `ID` is a verified system, a directory ID such as `mdb-2929`, or a `[providers]`
 section. Searches take 2 to 100 characters.
 
-`host` answers the same addresses for who is signed in, without the clock. Its errors name no
-variables or files, but the `help` of a setting is the same as in `serve`. It adds
-`/api/v1/session` and `/api/v1/account`, which are for its own pages. It can also answer:
+`host` answers the same addresses for who is signed in, without the clock and its settings.
+Its answers name no variables, so `unset` and `keys` are absent, and its errors name no files,
+but the `help` of a setting is the same as in `serve`. Its `/healthz` also checks the
+database. It adds `/api/v1/session` and `/api/v1/account`, which are for its own pages. It can
+also answer:
 
 | Status | Means |
 |---|---|
 | 401 | Nobody is signed in |
+| 403 | The link to sign in was used, has ended or is not known |
 | 429 | Too many requests: `Retry-After` has the seconds to wait |
 | 503 | The accounts cannot be reached now |
 
@@ -104,7 +107,7 @@ mean few more requests to the agencies.
 
 ```json
 {
-  "configuration": { "loaded_at": "2027-01-04T11:40:02-05:00", "unset": ["TRANSITLAND_API_KEY"] },
+  "configuration": { "loaded_at": "2027-01-04T11:40:02-05:00", "unset": ["AWTRIX_PASSWORD", "TRANSITLAND_API_KEY"] },
   "clock": { "state": "kept", "sent": true, "unset": ["AWTRIX_PASSWORD"], "error": "AWTRIX_PASSWORD is not set where Urbanist Timetable runs." },
   "quota": [{ "systems": ["ferry"], "requests_per_month": 21600, "quota": 50000, "over": false }],
   "keys": [{ "name": "TRANSITLAND_API_KEY", "set": false }]

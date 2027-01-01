@@ -64,8 +64,8 @@ again before a site opens to the public or takes money.
 | `bart` | [BART](https://www.bart.gov/schedules/developers/developer-license-agreement) | Using, copying and passing on the data | No BART trademarks. BART can end it | None |
 | `mbta` | MassDOT Developers License Agreement, of 2009-11-13, from [the MBTA's page](https://www.mbta.com/developers) | Using, copying and passing on the data, also with other data | Credit MassDOT. Do not misrepresent the data or guarantee it. No logos. MassDOT can end it | None |
 
-How the site keeps to them: the sources are credited at the foot of each page with departures, and
-so is that times can be late, wrong or missing and that no agency endorses the site. A board says
-when its live times are more than a minute old. People never get the keys, and
-[taking a system off](./hosting.md#changes) deletes its data, and Fly.io's snapshots of the
-volume lose it within 5 days.
+How the site keeps to them: the foot of each page with departures credits the sources, and says
+that times can be late, wrong or missing and that no agency endorses the site. A board says
+when its live times are more than a minute old. People never get the keys.
+[Taking a system off](./hosting.md#changes) deletes its data, which Fly.io's snapshots of the
+volume lose within 5 days.

@@ -35,7 +35,7 @@ import (
 
 // version is the release version reported by --version. The Dockerfile's
 // VERSION build argument overrides it.
-var version = "0.14.0"
+var version = "0.15.0"
 
 func main() {
 	// os.Exit skips defers, so run's cleanup happens inside run.

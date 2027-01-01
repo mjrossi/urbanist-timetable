@@ -12,7 +12,7 @@ body:
     attributes:
       label: Version
       description: Output of `urbanist-timetable --version`, or the image tag you run.
-      placeholder: 0.14.0
+      placeholder: 0.15.0
     validations:
       required: true
   - type: dropdown
@@ -21,6 +21,8 @@ body:
       label: Where
       options:
         - Terminal (departures, stops, agencies, ...)
+        - Web app (serve)
+        - Site with accounts (host)
         - Clock (clock run or clock preview, in Docker)
         - Clock (clock run, outside Docker)
         - Go packages under pkg/

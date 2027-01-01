@@ -82,7 +82,7 @@ release-check:
 vuln:
     go run golang.org/x/vuln/cmd/govulncheck@latest ./...
 
-# lint, tests, the example importer and the example config; CI also runs release-check, the oldest Go and a Docker build
+# lint, tests, the example importer and the example config; CI also runs release-check, the oldest Go, a Docker build, compose-check and host-check
 [group('verify')]
 ci: lint test example
     go run ./cmd/urbanist-timetable --config config.example.toml config validate
@@ -99,6 +99,7 @@ docker-run config="config.toml":
     @test -f {{config}} || { echo "{{config}} not found: cp config.example.toml {{config}}" >&2; exit 1; }
     docker run --rm -v "$(realpath {{config}}):/config/config.toml:ro" \
         -e AWTRIX_PASSWORD -e TRANSITLAND_API_KEY -e METRO_LISBOA_CLIENT_ID -e METRO_LISBOA_CLIENT_SECRET \
+        -e CTA_API_KEY -e MTA_BUSTIME_KEY -e TFL_APP_KEY \
         {{image}}
 
 # run the web app in the Docker image at http://127.0.0.1:8080, against ./config.toml
@@ -108,7 +109,7 @@ docker-serve config="config.toml":
     docker run --rm -p 127.0.0.1:8080:8080 -v "$(dirname "$(realpath {{config}})"):/config:ro" \
         -e TIMETABLE_CONFIG="/config/$(basename "$(realpath {{config}})")" -e TIMETABLE_LISTEN=0.0.0.0:8080 -e TIMETABLE_WEB_PASSWORD -e TIMETABLE_PUBLIC_URL \
         -e AWTRIX_PASSWORD -e TRANSITLAND_API_KEY -e METRO_LISBOA_CLIENT_ID -e METRO_LISBOA_CLIENT_SECRET \
-        -e CTA_API_KEY -e TFL_APP_KEY \
+        -e CTA_API_KEY -e MTA_BUSTIME_KEY -e TFL_APP_KEY \
         {{image}} serve
 
 # start compose.yaml with the local image on port 8080, open to your network; run docker-build first
@@ -175,6 +176,13 @@ host-check:
     start
     saved
 
+    # As `just site-sql` reads the database, which must not stop the site from saving.
+    [ "$(docker exec --user app $name sqlite3 -readonly /data/accounts.db 'SELECT name FROM accounts')" = Sam ]
+    for waits in time minutes; do
+        version=$(api -H "Cookie: $cookie" -D - -o /dev/null $at/api/v1/config | tr -d '\r' | sed -n 's/^[Ee][Tt][Aa][Gg]: //p')
+        api -H "Cookie: $cookie" -H "If-Match: $version" -X PATCH -d "{\"values\": {\"long_waits\": \"$waits\"}}" $at/api/v1/settings >/dev/null
+    done
+
     as_root urbanist-timetable host backup /tmp/backup.db
     as_root urbanist-timetable host delete Sam --yes
     refused
@@ -197,6 +205,17 @@ site-status:
 [group('site')]
 site-logs:
     fly logs
+
+# a shell on the live site's machine, as root; `urbanist-timetable host` has the site's own commands
+[group('site')]
+site-console:
+    fly ssh console
+
+# the live site's database in a SQL shell, or one query, such as "SELECT name FROM accounts"; read-only
+[group('site')]
+site-sql query="":
+    @# As root, files that SQLite makes beside the database could stop the site from saving.
+    fly ssh console --pty --user app -C {{quote('sqlite3 -readonly -box /data/accounts.db' + if query == "" { "" } else { ' "' + query + '"' })}}
 
 # who has an account on the live site
 [group('site')]

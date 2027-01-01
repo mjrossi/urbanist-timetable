@@ -33,6 +33,31 @@ func TestDocumentTakesTheFirstSystems(t *testing.T) {
 	}
 }
 
+// Decoding a file is slow to find many unknown settings. Comparing the two holds
+// on a busy machine too, where a limit in seconds does not.
+func TestCheckDocumentIsQuick(t *testing.T) {
+	var text strings.Builder
+	for i := range 2000 {
+		fmt.Fprintf(&text, "k%d = 0\n", i)
+	}
+	fastest := func(do func() error) time.Duration {
+		best := time.Hour
+		for range 3 {
+			start := time.Now()
+			if do() == nil {
+				t.Fatal("unknown settings were taken")
+			}
+			best = min(best, time.Since(start))
+		}
+		return best
+	}
+	check := fastest(func() error { return CheckDocument(text.String(), "") })
+	decode := fastest(func() error { _, err := config.Decode([]byte(text.String())); return err })
+	if check >= decode {
+		t.Errorf("took %s, and decoding %s", check, decode)
+	}
+}
+
 func TestCheckDocument(t *testing.T) {
 	board := "[[boards]]\nname = \"b\"\nsystem = \"bart\"\nstop = \"1\"\n"
 	many := func(n int) string {
@@ -91,11 +116,7 @@ func TestCheckDocument(t *testing.T) {
 					t.Fatalf("the test's own text: %v", err)
 				}
 			}
-			start := time.Now()
 			err := CheckDocument(tt.text, "")
-			if took := time.Since(start); took > time.Second {
-				t.Errorf("took %s", took)
-			}
 			var bad *SettingError
 			if errors.As(err, &bad); (err == nil) != (tt.key == "") || bad != nil && bad.Key != tt.key && (name != "many unknown" || bad.Key[0] != 'k') {
 				t.Errorf("got %v, want key %q", err, tt.key)

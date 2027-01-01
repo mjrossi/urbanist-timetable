@@ -56,7 +56,7 @@ func addCommand() *cli.Command {
 // boardFlags are the flags that describe the board.
 func boardFlags() []cli.Flag {
 	return []cli.Flag{
-		&cli.StringFlag{Name: "system", Usage: "a system ID from `systems` or `agencies`"},
+		&cli.StringFlag{Name: "system", Usage: "a system ID, as the agencies command finds it"},
 		&cli.StringSliceFlag{Name: "stop", Usage: "a stop ID for the board"},
 		&cli.StringSliceFlag{Name: "lines", Usage: "only these lines (IDs or short names)"},
 		&cli.StringFlag{Name: "name", Usage: "the board's name (default: from the stop)"},
