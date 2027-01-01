@@ -777,8 +777,19 @@ func TestDeparturesNameTheZone(t *testing.T) {
 			}
 		}
 	}
-	if _, _, err := runCLIOut(t, hourly, "departures", "--show-timezone", "home"); err == nil {
-		t.Error("--show-timezone is still a flag")
+}
+
+func TestShowTimezoneStillPasses(t *testing.T) {
+	at(t, time.Date(2026, 11, 25, 8, 0, 0, 0, time.UTC))
+	want, _, err := runCLIOut(t, hourly, "departures", "home")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, flag := range []string{"--show-timezone", "--show-timezone=false"} {
+		out, warned, err := runCLIOut(t, hourly, "departures", flag, "home")
+		if err != nil || out != want || !strings.Contains(warned, "--show-timezone does nothing now") {
+			t.Errorf("%s: err %v, warning %q, output %q", flag, err, warned, out)
+		}
 	}
 }
 
