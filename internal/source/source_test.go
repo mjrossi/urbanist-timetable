@@ -54,6 +54,11 @@ func TestOpen(t *testing.T) {
 	if _, err := given.Open(t.Context(), none, "metro-lisboa"); err != nil {
 		t.Errorf("keys from elsewhere: %v", err)
 	}
+	keys["TT_ELSEWHERE"] = "k"
+	listed := directory.System{ID: "mdb-1", Needs: []string{"TT_ELSEWHERE"}}
+	if _, err := given.openBlock(listed, directory.Block{Type: "gtfsrt", Options: map[string]any{"static_url": "https://example.org/${TT_ELSEWHERE}"}}); err != nil {
+		t.Errorf("a directory's system with keys from elsewhere: %v", err)
+	}
 
 	var te *TypeError
 	if _, err := o.Open(t.Context(), none, "nowhere"); !errors.As(err, &te) || te.Name != "nowhere" || !errors.Is(err, registry.ErrUnknownProvider) {

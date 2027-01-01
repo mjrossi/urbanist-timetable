@@ -90,7 +90,7 @@ func (a *App) OpenNamed(ctx context.Context, file *config.File, name string) (p 
 // MissingFor lists the environment variables a board of sys needs that are
 // not set. A section in the file that it would read says which those are.
 func (a *App) MissingFor(file *config.File, sys directory.System, b directory.Block) []string {
-	if name, ok := file.BlockFor(b.Settings(), sys.Source == directory.SourceGiven); ok {
+	if name, ok := file.BlockFor(b.Settings(), sys.Source == directory.SourceGiven); ok && !a.Rules.NoSections {
 		return a.MissingIn(file, name)
 	}
 	return a.unset(sys.Needs)

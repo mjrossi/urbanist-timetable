@@ -11,6 +11,7 @@ import (
 
 	"github.com/mjrossi/urbanist-timetable/internal/config"
 	"github.com/mjrossi/urbanist-timetable/internal/directory"
+	"github.com/mjrossi/urbanist-timetable/internal/source"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit"
 )
 
@@ -140,5 +141,62 @@ func TestOffered(t *testing.T) {
 		if _, _, err := a.ResolveSystem(t.Context(), id); !errors.As(err, &got) || *got != want {
 			t.Errorf("%s: %+v, want %+v", id, got, want)
 		}
+	}
+}
+
+// The section that was refused has the settings that bart has without one.
+func TestRefusalEndsWithItsCause(t *testing.T) {
+	a := offline(t, Rules{Only: []string{"bart"}, NoSections: true})
+	saved, err := a.OpenSaved(decode(t, "[providers.bart]\nsystem = \"bart\"\n"+bartBoard), Saved{})
+	if err != nil || !refused(saved.Broken["bart"], "bart") {
+		t.Fatalf("broken %v, %v", saved.Broken, err)
+	}
+	if saved, err = a.OpenSaved(decode(t, bartBoard), saved); err != nil || len(saved.Broken) > 0 {
+		t.Errorf("without the section: broken %v, %v", saved.Broken, err)
+	}
+}
+
+func TestOpenBoardsRefusesRules(t *testing.T) {
+	cfg, err := decode(t, bartBoard).Config(func(string) (string, bool) { return "", false })
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range []Rules{{Only: []string{"mbta"}}, {NoSections: true}} {
+		if _, err := offline(t, r).OpenBoards(cfg, nil); err == nil {
+			t.Errorf("%+v: opened without asking the rules", r)
+		}
+	}
+}
+
+func TestHoldingKeepsRulesAndKeys(t *testing.T) {
+	a := offline(t, Rules{Only: []string{"bart"}})
+	a.Pool = &source.Pool{}
+	a.Env = func(string) (string, bool) { return "k", true }
+	held, release := a.Holding()
+	defer release()
+	if _, _, err := held.OpenSource(t.Context(), &config.File{}, "mbta"); !refused(err, "mbta") {
+		t.Errorf("mbta: %v", err)
+	}
+	if !held.IsSet("TT_UNSET") {
+		t.Error("the keys are not the App's")
+	}
+}
+
+func TestOnlyVerifiedSystemsCanBeListed(t *testing.T) {
+	a := offline(t, Rules{Only: []string{"bart", "mdb-53"}})
+	if _, _, err := a.ResolveSystem(t.Context(), "mdb-53"); !refused(err, "mdb-53") {
+		t.Errorf("mdb-53: %v", err)
+	}
+}
+
+func TestRefusedSectionsNameNoKeys(t *testing.T) {
+	a := offline(t, Rules{NoSections: true})
+	sys, b, err := a.ResolveSystem(t.Context(), "bart")
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := decode(t, "[providers.x]\nsystem = \"bart\"\nstatic_url = \"https://example.org/${TT_UNSET}\"\n")
+	if got := a.MissingFor(file, sys, b); len(got) > 0 {
+		t.Errorf("bart lacks %v, which only the section needs", got)
 	}
 }

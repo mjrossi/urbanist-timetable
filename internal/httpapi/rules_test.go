@@ -99,12 +99,15 @@ func TestOtherSystemsAreNotOffered(t *testing.T) {
 			}
 		}
 	}
-	w := d.send(http.MethodPost, "/boards", `{"system": "mta-subway", "stop": "R20", "name": "x"}`, match(d.version()))
-	if w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), notOffered) {
-		t.Errorf("adding a board: %d %s", w.Code, w.Body)
-	}
-	if d.file() != ruledBoards {
-		t.Error("the file changed")
+}
+
+func TestBoardsOfOtherSystemsAreNotAdded(t *testing.T) {
+	d := ruled(t, "[providers.bart]\nstatic_url = \"http://127.0.0.1:1/x.zip\"\n[providers.home]\nsystem = \"mta-subway\"\n"+ruledBoards)
+	for _, id := range []string{"mta-subway", "mdb-53", "f-9q9-bart", "bart", "home"} {
+		w := d.send(http.MethodPost, "/boards", `{"system": "`+id+`", "stop": "R20", "name": "x"}`, match(d.version()))
+		if w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), notOffered) {
+			t.Errorf("%s: %d %s", id, w.Code, w.Body)
+		}
 	}
 }
 

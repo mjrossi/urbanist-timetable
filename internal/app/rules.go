@@ -11,6 +11,8 @@ import (
 )
 
 // Rules limit which systems an App uses. The zero value allows all there are.
+// A file that is not trusted needs both: Only does not look at the addresses in
+// its sections.
 type Rules struct {
 	// Only, unless nil, lists the verified systems that may be used. Systems
 	// from a directory are then refused.
@@ -65,10 +67,11 @@ func (a *App) Allowed(file *config.File, name string) error {
 
 // allowedSystem is Allowed for the ID of a system.
 func (a *App) allowedSystem(id string) error {
-	if a.Rules.Only == nil || slices.Contains(a.Rules.Only, id) {
+	_, verified := catalog.Get(id)
+	if a.Rules.Only == nil || verified && slices.Contains(a.Rules.Only, id) {
 		return nil
 	}
-	if _, verified := catalog.Get(id); verified || directory.IsID(id) {
+	if verified || directory.IsID(id) {
 		return &NotOfferedError{ID: id}
 	}
 	return a.unknownSystem(id)

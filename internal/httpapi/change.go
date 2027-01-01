@@ -237,6 +237,9 @@ func addBoard(a *api, r *http.Request) (change, []string, error) {
 	if err := checkID(in.Stop, "stop"); err != nil {
 		return nil, nil, err
 	}
+	if err := a.App.Allowed(a.File, in.System); err != nil {
+		return nil, nil, systemProblem(in.System, err)
+	}
 	values := app.Values{}
 	lines := given(values, "lines", in.Lines)
 	given(values, "destinations", in.Destinations)
