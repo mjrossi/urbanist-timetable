@@ -211,6 +211,16 @@ nav a:focus-visible { outline-offset: -4px; }
 .welcome { max-width: 760px; }
 .welcome p { margin-top: 14px; font-size: 18px; color: var(--ink-2); }
 
+/* Accounts */
+.plain, .devices { list-style: none; }
+.plain { padding-bottom: 10px; font-size: 15.5px; color: var(--ink-2); }
+.devices li { display: flex; justify-content: space-between; align-items: center; gap: 12px 24px; padding: 14px 0; border-top: 1px solid var(--rule); }
+.devices li:last-child { border-bottom: 1px solid var(--rule); }
+.devices strong { display: block; font: 600 19px/1.3 var(--serif); letter-spacing: -.01em; }
+.devices em { font-size: 15px; font-style: normal; color: var(--muted); }
+input.link { width: 100%; min-height: 44px; padding: 7px 12px; background: var(--paper); border: 1px solid var(--rule-strong); border-radius: 0; font-size: 16px; }
+.devices + div:not(:empty) { padding-top: 18px; }
+
 /* Settings and forms */
 .part { margin-top: 48px; }
 .part:first-child { margin-top: 0; }
@@ -260,8 +270,8 @@ summary { cursor: pointer; padding: 16px 0; font: 700 11px/1.5 var(--sans); lett
 summary::marker { content: "+  "; font-size: 14px; }
 [open] > summary::marker { content: "–  "; }
 .actions { display: flex; flex-wrap: wrap; gap: 12px; padding-top: 18px; }
-.button, .actions button, .savebar button, .danger button { display: inline-flex; align-items: center; justify-content: center; min-height: 46px; padding: 0 24px; font: 700 12px/1 var(--sans); letter-spacing: .18em; text-transform: uppercase; text-decoration: none; background: none; border: 1px solid var(--rule-strong); transition: background .12s, color .12s, border-color .12s; }
-:is(.actions, .savebar, .danger) button:hover:enabled { border-color: var(--ink); }
+.button, .actions button, .savebar button, .danger button, .devices button { display: inline-flex; align-items: center; justify-content: center; min-height: 46px; padding: 0 24px; font: 700 12px/1 var(--sans); letter-spacing: .18em; text-transform: uppercase; text-decoration: none; background: none; border: 1px solid var(--rule-strong); transition: background .12s, color .12s, border-color .12s; }
+:is(.actions, .savebar, .danger, .devices) button:hover:enabled { border-color: var(--ink); }
 .button, :is(.actions, .savebar) .primary { background: var(--amber); border-color: var(--amber); color: var(--paper); }
 .button:hover, :is(.actions, .savebar) .primary:hover:enabled { background: var(--ink); border-color: var(--ink); color: var(--paper); }
 .danger p { padding-bottom: 14px; max-width: 60ch; }

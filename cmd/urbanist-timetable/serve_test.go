@@ -56,13 +56,19 @@ func startServe(t *testing.T, src string, args ...string) (address string, log *
 	if os.Getenv("TIMETABLE_LISTEN") == "" {
 		t.Setenv("TIMETABLE_LISTEN", "127.0.0.1:0")
 	}
+	return start(t, append([]string{"serve"}, args...)...)
+}
+
+// start runs a command that serves, as startServe does.
+func start(t *testing.T, args ...string) (address string, log *syncBuffer, stop func() error) {
+	t.Helper()
 	log = &syncBuffer{}
 	cmd := newRootCommand()
 	cmd.Writer, cmd.ErrWriter = io.Discard, log
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	go func() {
-		done <- cmd.Run(ctx, append([]string{"urbanist-timetable", "--cache-dir", "off", "--log-format", "text", "serve"}, args...))
+		done <- cmd.Run(ctx, append([]string{"urbanist-timetable", "--cache-dir", "off", "--log-format", "text"}, args...))
 	}()
 	stop = sync.OnceValue(func() error {
 		cancel()

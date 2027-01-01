@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -17,12 +18,26 @@ import (
 
 func get(t *testing.T, path string, header ...string) *httptest.ResponseRecorder {
 	t.Helper()
+	return from(t, web.Handler(), path, header...)
+}
+
+// sites are the pages of serve, and those of a site with accounts.
+var sites = map[string]struct {
+	handler http.Handler
+	pages   []string
+}{
+	"serve":  {web.Handler(), []string{"/", "/find", "/settings"}},
+	"hosted": {web.Hosted(), []string{"/", "/find", "/settings", "/welcome", "/join", "/account"}},
+}
+
+func from(t *testing.T, h http.Handler, path string, header ...string) *httptest.ResponseRecorder {
+	t.Helper()
 	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil)
 	if len(header) == 2 {
 		r.Header.Set(header[0], header[1])
 	}
 	w := httptest.NewRecorder()
-	web.Handler().ServeHTTP(w, r)
+	h.ServeHTTP(w, r)
 	return w
 }
 
@@ -41,34 +56,56 @@ var types = map[string]string{
 	".webp": "image/webp", ".svg": "image/svg+xml", ".txt": "text/plain; charset=utf-8",
 }
 
-func served(t *testing.T, from, path string) {
+func served(t *testing.T, h http.Handler, page, path string) {
 	t.Helper()
 	if path == "/" || path == "/find" || path == "/settings" {
 		return
 	}
-	w := get(t, path)
+	w := from(t, h, path)
 	want := types[path[strings.LastIndex(path, "."):]]
 	if got := w.Header().Get("Content-Type"); w.Code != http.StatusOK || got != want {
-		t.Errorf("%s uses %s: %d %q, want %q", from, path, w.Code, got, want)
+		t.Errorf("%s uses %s: %d %q, want %q", page, path, w.Code, got, want)
 	}
 }
 
 func TestPages(t *testing.T) {
-	for _, path := range []string{"/", "/find", "/find?system=bart&stop=EMBR", "/settings", "/settings?board=home"} {
-		w := get(t, path)
-		body := abroad.ReplaceAllString(w.Body.String(), "<a")
-		if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "text/html; charset=utf-8" || !strings.HasPrefix(body, "<!doctype html>") {
-			t.Fatalf("%s: %d %q", path, w.Code, w.Header().Get("Content-Type"))
+	for name, site := range sites {
+		for _, path := range append([]string{"/find?system=bart&stop=EMBR", "/settings?board=home"}, site.pages...) {
+			w := from(t, site.handler, path)
+			body := abroad.ReplaceAllString(w.Body.String(), "<a")
+			if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "text/html; charset=utf-8" || !strings.HasPrefix(body, "<!doctype html>") {
+				t.Fatalf("%s %s: %d %q", name, path, w.Code, w.Header().Get("Content-Type"))
+			}
+			if m := inline.FindString(body); m != "" {
+				t.Errorf("%s holds %q, which the content policy blocks", path, m)
+			}
+			found := links.FindAllStringSubmatch(body, -1)
+			if len(found) < 5 {
+				t.Errorf("%s names only %d files and pages", path, len(found))
+			}
+			for _, l := range found {
+				served(t, site.handler, path, l[1])
+			}
 		}
-		if m := inline.FindString(body); m != "" {
-			t.Errorf("%s holds %q, which the content policy blocks", path, m)
+	}
+}
+
+// The scripts tell by this mark what to leave out.
+func TestHostedMark(t *testing.T) {
+	const mark = `<html lang="en" data-hosted>`
+	for name, site := range sites {
+		for _, path := range site.pages {
+			if got := strings.Count(from(t, site.handler, path).Body.String(), mark) == 1; got != (name == "hosted") {
+				t.Errorf("%s %s: marked %t", name, path, got)
+			}
 		}
-		found := links.FindAllStringSubmatch(body, -1)
-		if len(found) < 5 {
-			t.Errorf("%s names only %d files and pages", path, len(found))
-		}
-		for _, l := range found {
-			served(t, path, l[1])
+	}
+	if a, b := get(t, "/").Header().Get("ETag"), from(t, web.Hosted(), "/").Header().Get("ETag"); a == b {
+		t.Errorf("both front pages have the ETag %s", a)
+	}
+	for _, path := range []string{"/welcome", "/join", "/account", "/static/join.js", "/static/join.html"} {
+		if w := get(t, path); w.Code != http.StatusNotFound {
+			t.Errorf("serve has %s: %d", path, w.Code)
 		}
 	}
 }
@@ -78,9 +115,13 @@ func TestPagesShareTheirFrame(t *testing.T) {
 	const current = ` aria-current="page"`
 	frame := regexp.MustCompile(`(?s)<header class="mast">.*?</nav>|<footer class="foot">.*?</footer>\s*<div class="strip">.*?</div>`)
 	var want []string
-	for _, path := range []string{"/", "/find", "/settings"} {
-		body := get(t, path).Body.String()
-		if n := strings.Count(body, `href="`+path+`"`+current); n != 1 || strings.Count(body, current) != 1 {
+	for _, path := range sites["hosted"].pages {
+		body := from(t, web.Hosted(), path).Body.String()
+		listed := 0
+		if slices.Contains(sites["serve"].pages, path) {
+			listed = 1
+		}
+		if n := strings.Count(body, `href="`+path+`"`+current); n != listed || strings.Count(body, current) != listed {
 			t.Errorf("%s marks itself %d times in the nav, and %d pages in all", path, n, strings.Count(body, current))
 		}
 		got := frame.FindAllString(strings.ReplaceAll(body, current, ""), -1)
@@ -129,7 +170,7 @@ func TestFiles(t *testing.T) {
 			t.Errorf("%s uses %s: feed text must only be set as text", path, m)
 		}
 		for _, l := range loads.FindAllStringSubmatch(string(b), -1) {
-			served(t, path, strings.Replace(l[1]+l[2], "./", "/static/", 1))
+			served(t, web.Hosted(), path, strings.Replace(l[1]+l[2], "./", "/static/", 1))
 		}
 		return nil
 	})

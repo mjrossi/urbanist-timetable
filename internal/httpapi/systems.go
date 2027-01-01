@@ -95,7 +95,7 @@ func (a *api) openWith(ctx context.Context, held *app.App, id string) (*system, 
 		return nil, err
 	}
 	if p == nil {
-		return nil, newProblem(http.StatusUnprocessableEntity, notSet(missing))
+		return nil, newProblem(http.StatusUnprocessableEntity, a.words().notSet(missing))
 	}
 	s := &system{id: id, title: display.Clean(sys.Title()), via: app.ViaOf("", b.Settings()), provider: p, credits: func() []app.Credit { return a.App.SystemCredits(sys, b) }}
 	if len(missing) > 0 {
@@ -106,7 +106,7 @@ func (a *api) openWith(ctx context.Context, held *app.App, id string) (*system, 
 
 func (a *api) resolve(ctx context.Context, id string) (directory.System, directory.Block, error) {
 	if strings.HasPrefix(id, "f-") && a.App.Dir != nil && a.App.Dir.TransitlandKey == "" {
-		return directory.System{}, directory.Block{}, newProblem(http.StatusUnprocessableEntity, notSet([]string{directory.TransitlandKeyVar}))
+		return directory.System{}, directory.Block{}, newProblem(http.StatusUnprocessableEntity, a.words().notSet([]string{directory.TransitlandKeyVar}))
 	}
 	return a.App.ResolveSystem(ctx, id)
 }
@@ -127,10 +127,20 @@ type systemBody struct {
 
 func (a *api) systemBody(sys directory.System, b directory.Block) systemBody {
 	missing := a.App.MissingFor(a.File, sys, b)
-	return systemBody{
+	body := systemBody{
 		System: sys, Title: display.Clean(sys.Title()), Via: app.ViaOf("", b.Settings()), InfoURL: sys.InfoURL,
 		Unset: missing, OptionalUnset: a.App.UnsetOptional(b), ScheduleWithout: len(missing) > 0 && app.HasSchedule("", b.Settings()),
 	}
+	if a.Guest {
+		return body.forGuest()
+	}
+	return body
+}
+
+// forGuest leaves out the keys, which a guest cannot set.
+func (b systemBody) forGuest() systemBody {
+	b.Unset, b.OptionalUnset, b.Needs, b.KeyInfo = nil, nil, nil, ""
+	return b
 }
 
 func (a *api) listSystems(r *http.Request) (any, error) {
@@ -200,6 +210,9 @@ func (a *api) searchAgencies(r *http.Request) (any, error) {
 	body := agenciesBody{Systems: make([]systemBody, len(res.Systems)), More: res.More, Suggestion: res.Suggestion, Transitland: !res.NoTransitland}
 	for i, s := range res.Systems {
 		body.Systems[i] = systemBody{System: s, Title: display.Clean(s.Title()), InfoURL: s.InfoURL, Unset: a.App.MissingFor(a.File, s, directory.Block{System: s.ID})}
+		if a.Guest {
+			body.Systems[i] = body.Systems[i].forGuest()
+		}
 	}
 	if slices.ContainsFunc(res.Systems, func(s directory.System) bool { return s.Source == directory.SourceTransitland }) {
 		body.Credits = []app.Credit{app.SearchCredit}
@@ -209,7 +222,7 @@ func (a *api) searchAgencies(r *http.Request) (any, error) {
 		a.agencies.forget(key)
 		for _, err := range res.Problems {
 			a.Log.WarnContext(r.Context(), "directory not searched", logs.Err(err))
-			body.Problems = append(body.Problems, explain(err, "Some agencies may be missing: a directory did not answer."))
+			body.Problems = append(body.Problems, a.words().explain(err, "Some agencies may be missing: a directory did not answer."))
 		}
 	}
 	return body, nil

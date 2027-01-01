@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -17,6 +18,7 @@ import (
 	"github.com/mjrossi/urbanist-timetable/internal/config"
 	"github.com/mjrossi/urbanist-timetable/internal/configedit"
 	"github.com/mjrossi/urbanist-timetable/internal/httpapi"
+	"github.com/mjrossi/urbanist-timetable/internal/logs"
 )
 
 const (
@@ -25,6 +27,9 @@ const (
 	// saveWait bounds a save, which goes on when the request ends.
 	saveWait = 5 * time.Second
 )
+
+// errUnreadable is a document that CheckDocument did not see.
+var errUnreadable = errors.New("boards cannot be read")
 
 // members are the accounts that are in use.
 type members struct {
@@ -44,9 +49,11 @@ type member struct {
 	server *httpapi.Server
 
 	// busy is how many requests are under way, and idle ends the wait after the
-	// last one. Both are guarded by members.mu.
-	busy int
-	idle *time.Timer
+	// last one. waits counts those waits, so that one that a request ended just
+	// in time does nothing. All are guarded by members.mu.
+	busy  int
+	idle  *time.Timer
+	waits int
 
 	// mu guards what is open.
 	mu     sync.Mutex
@@ -76,6 +83,7 @@ func (ms *members) acquire(ctx context.Context, id int64) (m *member, done func(
 	if m.idle != nil {
 		m.idle.Stop()
 		m.idle = nil
+		m.waits++
 	}
 	return m, func() { ms.release(id, m) }, nil
 }
@@ -86,17 +94,18 @@ func (ms *members) release(id int64, m *member) {
 	if m.busy--; m.busy > 0 || ms.open[id] != m {
 		return
 	}
-	var wait *time.Timer
-	wait = time.AfterFunc(idleAfter, func() {
-		ms.mu.Lock()
-		defer ms.mu.Unlock()
-		// A request can come just as the wait ends.
-		if m.idle == wait && ms.open[id] == m {
-			delete(ms.open, id)
-			m.close()
-		}
-	})
-	m.idle = wait
+	wait := m.waits
+	m.idle = time.AfterFunc(idleAfter, func() { ms.expire(id, m, wait) })
+}
+
+// expire drops m after wait, unless a request came just as the wait ended.
+func (ms *members) expire(id int64, m *member, wait int) {
+	ms.mu.Lock()
+	defer ms.mu.Unlock()
+	if m.waits == wait && ms.open[id] == m {
+		delete(ms.open, id)
+		m.close()
+	}
 }
 
 // drop forgets an account that was deleted. Requests under way still end.
@@ -132,7 +141,7 @@ func (ms *members) load(ctx context.Context, id int64) (*member, error) {
 	}
 	m := &member{}
 	m.server = httpapi.New(httpapi.Config{
-		App: ms.app, Log: ms.log, VersionKey: ms.key,
+		App: ms.app, Log: ms.log, VersionKey: ms.key, Guest: true,
 		Read: func(ctx context.Context) (app.File, error) { return ms.read(ctx, id) },
 		Save: func(f app.File, text string) error { return ms.save(id, m, f, text) },
 	}, m.state(ms.app, f.File))
@@ -145,21 +154,23 @@ func (ms *members) read(ctx context.Context, id int64) (app.File, error) {
 		return app.File{}, err
 	}
 	f := app.File{Text: cmp.Or(text, configedit.Header), Exists: text != ""}
-	f.File, err = config.Decode([]byte(f.Text))
-	return f, err
+	if f.File, err = config.Decode([]byte(f.Text)); err != nil {
+		return f, fmt.Errorf("%w: %w", errUnreadable, err)
+	}
+	return f, nil
 }
 
 func (ms *members) save(id int64, m *member, f app.File, text string) error {
-	if err := app.CheckDocument(text); err != nil {
+	old := f.Text
+	if !f.Exists {
+		old = ""
+	}
+	if err := app.CheckDocument(text, old); err != nil {
 		return err
 	}
 	file, err := config.Decode([]byte(text))
 	if err != nil {
 		return err
-	}
-	old := f.Text
-	if !f.Exists {
-		old = ""
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), saveWait)
 	defer cancel()
@@ -210,6 +221,13 @@ func (s *Site) boards(w http.ResponseWriter, r *http.Request) {
 	m, done, err := s.members.acquire(r.Context(), id)
 	if errors.Is(err, accounts.ErrNoAccount) {
 		httpapi.WriteProblem(w, http.StatusUnauthorized, signInFirst)
+		return
+	}
+	if errors.Is(err, errUnreadable) {
+		if s.trouble.Changed("boards "+strconv.FormatInt(id, 10), err) {
+			s.members.log.ErrorContext(r.Context(), "an account's boards cannot be read", logs.Err(err))
+		}
+		httpapi.WriteProblem(w, http.StatusConflict, httpapi.Unreadable)
 		return
 	}
 	if err != nil {

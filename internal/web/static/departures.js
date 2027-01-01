@@ -1,4 +1,4 @@
-import { $, arrive, button, el, flash, follow, link } from './parts.js';
+import { $, arrive, button, el, flash, follow, hosted, link } from './parts.js';
 
 const said = arrive();
 let scroll = said?.board;
@@ -24,7 +24,7 @@ follow('/departures', {
             'welcome lookup',
             el('div', 'label', '\u00a7 Nothing here yet'),
             el('h2', '', 'Add your first board.'),
-            el('p', '', 'A board is a stop whose departures show here, and on the clock if you have one.'),
+            el('p', '', hosted ? 'A board is a stop whose departures show here, on each of your devices.' : 'A board is a stop whose departures show here, and on the clock if you have one.'),
             el('div', 'actions', button('/find', 'Find a stop')),
           ),
         ],

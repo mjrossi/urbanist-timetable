@@ -38,3 +38,9 @@
 # TIMETABLE_LISTEN = "127.0.0.1:8080"
 # TIMETABLE_PUBLIC_URL = "https://timetable.example.org"
 # TIMETABLE_WEB_PASSWORD = ""
+
+# The site with accounts (`just host` sets its own): the systems to offer, its
+# database, and the header in which a proxy gives a visitor's address.
+# TIMETABLE_SYSTEMS = "mta-subway,mbta,bart,cta"
+# TIMETABLE_DATABASE = "accounts.db"
+# TIMETABLE_CLIENT_ADDRESS = "Fly-Client-IP"

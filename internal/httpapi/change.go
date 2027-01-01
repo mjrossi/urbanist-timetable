@@ -109,6 +109,9 @@ func (s *Server) save(r *http.Request, do change) (changedBody, error) {
 	if file, err := config.Decode([]byte(e.Text)); err == nil {
 		body.Unset = s.config.App.NewlyUnset(f.File, file)
 	}
+	if s.config.Guest {
+		body.Unset = nil
+	}
 	body.Version = s.versionOf(now)
 	return body, nil
 }
@@ -131,6 +134,9 @@ func (s *Server) refuse(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.As(err, &p):
 	case errors.Is(err, configedit.ErrChanged):
 		p = newProblem(http.StatusPreconditionFailed, "The configuration changed meanwhile, so nothing was saved.")
+		if s.config.Guest {
+			p.Detail = "Your boards changed on another device, so nothing was saved."
+		}
 	case errors.As(err, &locked):
 		p = newProblem(http.StatusForbidden, sentence(locked.Reason))
 		p.Field = locked.Key
@@ -249,7 +255,7 @@ func addBoard(a *api, r *http.Request) (change, []string, error) {
 		return nil, nil, err
 	}
 	if err := a.App.Allowed(a.File, in.System); err != nil {
-		return nil, nil, systemProblem(in.System, err)
+		return nil, nil, a.words().systemProblem(in.System, err)
 	}
 	values := app.Values{}
 	lines := given(values, "lines", in.Lines)
@@ -269,7 +275,7 @@ func addBoard(a *api, r *http.Request) (change, []string, error) {
 	} else {
 		var err error
 		if b.System, b.Block, err = a.resolve(r.Context(), in.System); err != nil {
-			return nil, nil, systemProblem(in.System, err)
+			return nil, nil, a.words().systemProblem(in.System, err)
 		}
 	}
 	stop, notes, err := a.checkStop(r.Context(), b.System, b.Block, in.Stop, lines)
@@ -320,7 +326,7 @@ func (a *api) checkStop(ctx context.Context, sys directory.System, block directo
 	case err != nil:
 		return stop, unchecked, nil
 	case check.UnknownErr != nil:
-		return stop, nil, &app.SettingError{Key: "stop", Reason: explain(check.UnknownErr, "This stop could not be found.")}
+		return stop, nil, &app.SettingError{Key: "stop", Reason: a.words().explain(check.UnknownErr, "This stop could not be found.")}
 	}
 	if n, ok := open.provider.(transit.StopNamer); ok {
 		stop.Name, _ = n.StopName(limited, id, a.App.Now())

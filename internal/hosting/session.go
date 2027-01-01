@@ -47,7 +47,7 @@ func (s *Site) signedIn(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		found, token, err := s.sessionIn(r)
 		if errors.Is(err, accounts.ErrNoSession) {
-			setCookie(w, "")
+			// The cookie stays: this answer can come after that of a new sign-in.
 			httpapi.WriteProblem(w, http.StatusUnauthorized, signInFirst)
 			return
 		}

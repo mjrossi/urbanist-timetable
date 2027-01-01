@@ -25,8 +25,8 @@ func TestDocumentTakesTheFirstSystems(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if text = e.Text; CheckDocument(text) != nil {
-			t.Errorf("with %s: %v", id, CheckDocument(text))
+		if text = e.Text; CheckDocument(text, "") != nil {
+			t.Errorf("with %s: %v", id, CheckDocument(text, ""))
 		}
 	}
 }
@@ -90,7 +90,7 @@ func TestCheckDocument(t *testing.T) {
 				}
 			}
 			start := time.Now()
-			err := CheckDocument(tt.text)
+			err := CheckDocument(tt.text, "")
 			if took := time.Since(start); took > time.Second {
 				t.Errorf("took %s", took)
 			}
@@ -100,6 +100,37 @@ func TestCheckDocument(t *testing.T) {
 			}
 			if err != nil && bad == nil {
 				t.Errorf("%T, want a *SettingError", err)
+			}
+		})
+	}
+}
+
+// Boards saved before a limit was lowered can still be changed, one at a time.
+func TestLoweredLimit(t *testing.T) {
+	boards := func(n int, more string) string {
+		var b strings.Builder
+		for i := range n {
+			fmt.Fprintf(&b, "[[boards]]\nname = \"b%d\"\nsystem = \"bart\"\nstop = \"1\"\n%s", i, more)
+		}
+		return b.String()
+	}
+	long := boards(2, "window = \"48h\"\n")
+	for name, tt := range map[string]struct{ old, text, key string }{
+		"one board less":     {boards(MaxBoards+3, ""), boards(MaxBoards+2, ""), ""},
+		"another setting":    {boards(MaxBoards+3, ""), boards(MaxBoards+3, "per_row = 2\n"), ""},
+		"one more":           {boards(MaxBoards+3, ""), boards(MaxBoards+4, ""), "boards"},
+		"one window less":    {long, strings.Replace(long, "48h", "2h", 1), ""},
+		"a longer window":    {long, strings.Replace(long, "48h", "72h", 1), "window"},
+		"another limit":      {long, strings.Replace(long, "48h", "48h\"\nwalk_time = \"48h", 1), "walk_time"},
+		"a clock stays":      {"[clock]\nurl = \"http://192.0.2.7\"\n" + long, "[clock]\nurl = \"http://192.0.2.7\"\n", "clock"},
+		"a variable stays":   {"# ${X}\n" + long, "# ${X}\n", "boards"},
+		"an unreadable text": {"[[boards", long, "window"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := CheckDocument(tt.text, tt.old)
+			var bad *SettingError
+			if tt.key == "" && err != nil || tt.key != "" && (!errors.As(err, &bad) || bad.Key != tt.key) {
+				t.Errorf("%v, want a problem with %q", err, tt.key)
 			}
 		})
 	}

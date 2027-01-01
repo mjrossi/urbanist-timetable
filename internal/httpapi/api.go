@@ -33,7 +33,12 @@ type Config struct {
 	// VersionKey makes servers with the same one agree on versions. Nil means
 	// one of its own.
 	VersionKey []byte
+	// Guest is set when those who read the answers do not run the program: they
+	// cannot see its log, or set a key.
+	Guest bool
 }
+
+func (c Config) words() words { return words{guest: c.Guest} }
 
 // Server answers the API. Create it with New.
 type Server struct {
@@ -123,9 +128,9 @@ func (s *Server) handle(h func(*api, *http.Request) (any, error)) http.HandlerFu
 		}
 		var p *problem
 		if id := r.PathValue("id"); id != "" {
-			p = systemProblem(id, err)
+			p = s.config.words().systemProblem(id, err)
 		} else if !errors.As(err, &p) {
-			p = newProblem(http.StatusBadGateway, explain(err, "This could not be loaded."))
+			p = newProblem(http.StatusBadGateway, s.config.words().explain(err, "This could not be loaded."))
 		}
 		if p.Status >= http.StatusInternalServerError {
 			s.config.Log.WarnContext(r.Context(), "request failed", slog.String("path", r.URL.Path), logs.Err(err))

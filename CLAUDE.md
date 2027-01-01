@@ -13,7 +13,8 @@ A Go command-line tool and service for public transit departures: it
 prints them in a terminal (`departures`), polls them for an AWTRIX NG
 clock (Ulanzi TC002, 52 × 16) as one Docker container with a mounted
 `config.toml` (`clock run`), and shows them in a browser, with the clock
-alongside (`serve`). Only `serve` listens on a port. What comes next is in
+alongside (`serve`). `host` runs the same pages for several people with accounts.
+Only `serve` and `host` listen on a port. What comes next is in
 `docs/PLAN.md`, "Direction".
 
 Part of the Urbanist family with *The Urbanist Lexicon* (mjrossi.com) and
@@ -52,7 +53,7 @@ Part of the Urbanist family with *The Urbanist Lexicon* (mjrossi.com) and
 
 - `cmd/urbanist-timetable/` — thin urfave/cli wrapper: `departures`,
   `stops`, `systems`, `agencies`, `config add|show|edit|remove|tidy|example|validate`, `cache clear`,
-  `serve`, `clock run`, `clock preview`, `completion`. No business logic.
+  `serve`, `host`, `clock run`, `clock preview`, `completion`. No business logic.
 - `pkg/transit/` — the importable core: model, `Provider`, `Filter`,
   `Group`.
 - `pkg/transit/registry/` — building providers by name from configuration.
@@ -69,9 +70,10 @@ Part of the Urbanist family with *The Urbanist Lexicon* (mjrossi.com) and
   configuration file, apart from asking and showing. `edit.go` holds changes as
   data, for the web app.
 - `internal/accounts/` — accounts, links, sessions and each account's boards in
-  SQLite, for a hosted site. All SQL is here. No command uses it yet.
+  SQLite, for `host`. All SQL is here.
 - `internal/hosting/` — the hosted site: signing in with a link, and passing a
-  request on to the API of its account. No command runs it yet.
+  request on to the API of its account. Its log must not name stops or boards
+  (`PrivateLog`).
 - `internal/service/` — running a configuration's boards on the clock, and
   switching to a changed one.
 - `internal/reload/` — noticing that the configuration file changed.

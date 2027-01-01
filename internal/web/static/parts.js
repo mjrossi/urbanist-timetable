@@ -1,5 +1,8 @@
 // What the pages share: boards, credits and the state of the connection.
 
+// hosted is a site with accounts, whose readers do not run it.
+export const hosted = 'hosted' in document.documentElement.dataset;
+
 export const $ = (id) => document.getElementById(id);
 
 // el makes an element. Text goes in as text nodes, never as HTML, because it
@@ -79,9 +82,41 @@ export const send = (method, path, version, body) =>
     body: body && JSON.stringify(body),
   });
 
+// post changes something of the account, which has no version.
+export const post = (method, path, body) =>
+  ask(path, { method, signal: AbortSignal.timeout(60_000), headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
+
+// unanswered is for a server that did not answer, with what to do next.
+export const unanswered = (next) => `Can\u2019t reach Urbanist Timetable. ${hosted ? 'Check your connection' : 'Check that it is running'}, then ${next}.`;
+
+const signedOut = 'You are signed out, so nothing was saved. What you typed is still here.';
+
+// gone leads someone who is signed out to the front door, unless the page has
+// something unsaved and stops the event. It reports whether the page is left.
+function gone() {
+  if (['/welcome', '/join'].includes(location.pathname)) return false;
+  if (!dispatchEvent(new Event('signed-out', { cancelable: true }))) return false;
+  location.replace('/welcome');
+  return true;
+}
+
+// Back can bring up a page as it was left, of someone who has signed out since.
+if (hosted) {
+  addEventListener('pageshow', (e) => {
+    if (!e.persisted) return;
+    document.documentElement.hidden = true;
+    location.reload();
+  });
+}
+
 async function ask(path, { headers, ...options }) {
   const r = await fetch(`/api/v1${path}`, { ...options, headers: { Accept: 'application/json', ...headers } });
   const type = r.headers.get('Content-Type') ?? '';
+  if (hosted && r.status === 401) {
+    if (!options.method && gone()) return new Promise(() => {});
+    throw new Refusal({ detail: signedOut }, 401);
+  }
+  if (r.status === 204) return null;
   if (!r.ok) throw new Refusal(type.includes('json') ? await r.json() : { detail: `The server answered ${r.status}.` }, r.status);
   if (!type.includes('json')) throw new Error('not the API');
   return r.json();
@@ -286,6 +321,10 @@ function board(b, now, longWaits, age, number, notes) {
     if (b.hidden) say(`This board's lines, directions or destinations leave out ${b.hidden} others.`);
   }
   for (const s of b.schedule_only ?? []) {
+    if (!s.vars) {
+      say('From the schedule only: live times are not available here yet.');
+      continue;
+    }
     const unset = `${s.vars.length > 1 ? 'are' : 'is'} not set where Urbanist Timetable runs`;
     if (b.error) say(`${list(s.vars)} ${unset}, so only the schedule was tried.`);
     else say(`From the schedule only: live times need ${list(s.vars)}, which ${unset}.`);

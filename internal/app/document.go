@@ -22,6 +22,43 @@ const (
 	MaxDocument = 64 << 10
 )
 
+// size is what the limits of a document count.
+type size struct {
+	bytes, boards, stops, perRow int
+	window, walkTime             time.Duration
+}
+
+var limits = size{MaxDocument, MaxBoards, MaxStops, MaxPerRow, MaxAhead, MaxAhead}
+
+// limitsFrom lets boards that were saved before a limit was lowered stay as
+// large as they are in old, so that they can be changed one at a time.
+func limitsFrom(old string) size {
+	file, err := config.Decode([]byte(old))
+	if err != nil {
+		return limits
+	}
+	was := measure(file)
+	return size{
+		max(limits.bytes, len(old)), max(limits.boards, was.boards), max(limits.stops, was.stops), max(limits.perRow, was.perRow),
+		max(limits.window, was.window), max(limits.walkTime, was.walkTime),
+	}
+}
+
+// measure finds the largest of each in file, apart from its bytes.
+func measure(file *config.File) size {
+	var out size
+	for _, b := range file.Boards() {
+		out.boards++
+		out.stops = max(out.stops, len(b.Stops))
+		out.perRow = max(out.perRow, b.PerRow)
+		out.window = max(out.window, b.Window.D())
+		for _, s := range append([]config.Stop{b.Stop}, b.Stops...) {
+			out.walkTime = max(out.walkTime, s.WalkTime.D())
+		}
+	}
+	return out
+}
+
 // boardKeys are what a board may have. A stop in its list may too, but not a
 // list of its own.
 var boardKeys = []string{"name", "window", "per_row", "stops", "system", "stop", "lines", "destinations", "directions", "walk_time", "keep_canceled"}
@@ -30,9 +67,11 @@ var errUnreadable = &SettingError{"boards", "your boards cannot be read"}
 
 // CheckDocument says why text, which someone not trusted may have written,
 // cannot be their boards: it may hold boards and how to show them, and nothing
-// that names an address, a variable or a clock. An error is a *SettingError.
-func CheckDocument(text string) error {
-	if len(text) > MaxDocument {
+// that names an address, a variable or a clock. old is the text that it
+// replaces, or empty. An error is a *SettingError.
+func CheckDocument(text, old string) error {
+	most := limitsFrom(old)
+	if len(text) > most.bytes {
 		return &SettingError{"boards", "your boards take too much space"}
 	}
 	// As written: what is read into a config.File does not show an empty section,
@@ -51,7 +90,7 @@ func CheckDocument(text string) error {
 				return errUnreadable
 			}
 			seen = true
-			if err := checkTables(v, "boards", MaxBoards); err != nil {
+			if err := checkTables(v, "boards", most); err != nil {
 				return err
 			}
 		default:
@@ -68,18 +107,13 @@ func CheckDocument(text string) error {
 	if err != nil {
 		return errUnreadable
 	}
-	for _, b := range file.Boards() {
-		if b.Window.D() > MaxAhead {
-			return &SettingError{"window", "give 24h or less"}
-		}
-		if b.PerRow > MaxPerRow {
-			return &SettingError{"per_row", fmt.Sprintf("give %d or less", MaxPerRow)}
-		}
-		for _, s := range append([]config.Stop{b.Stop}, b.Stops...) {
-			if s.WalkTime.D() > MaxAhead {
-				return &SettingError{"walk_time", "give 24h or less"}
-			}
-		}
+	switch is := measure(file); {
+	case is.window > most.window:
+		return &SettingError{"window", "give 24h or less"}
+	case is.perRow > most.perRow:
+		return &SettingError{"per_row", fmt.Sprintf("give %d or less", MaxPerRow)}
+	case is.walkTime > most.walkTime:
+		return &SettingError{"walk_time", "give 24h or less"}
 	}
 	return nil
 }
@@ -95,13 +129,17 @@ func notHere(key string) error {
 }
 
 // checkTables checks v, the list of boards or of a board's stops.
-func checkTables(v any, what string, most int) error {
+func checkTables(v any, what string, most size) error {
 	list, ok := v.([]any)
 	if !ok {
 		return &SettingError{what, "give a list of " + what}
 	}
-	if len(list) > most {
-		return &SettingError{what, fmt.Sprintf("there can be up to %d %s", most, what)}
+	allowed, limit := most.boards, MaxBoards
+	if what == "stops" {
+		allowed, limit = most.stops, MaxStops
+	}
+	if len(list) > allowed {
+		return &SettingError{what, fmt.Sprintf("there can be up to %d %s", limit, what)}
 	}
 	for _, e := range list {
 		table, ok := e.(map[string]any)
@@ -114,7 +152,7 @@ func checkTables(v any, what string, most int) error {
 				return notHere(key)
 			}
 			if key == "stops" {
-				if err := checkTables(v, key, MaxStops); err != nil {
+				if err := checkTables(v, key, most); err != nil {
 					return err
 				}
 			}

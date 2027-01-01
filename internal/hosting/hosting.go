@@ -46,6 +46,7 @@ type Site struct {
 	signIns *limiter
 	asks    *limiter
 	members *members
+	trouble logs.Lasting
 }
 
 // signInsPerMinute is for one address. Links cannot be guessed, so it only keeps
@@ -96,6 +97,9 @@ func (s *Site) health(w http.ResponseWriter, r *http.Request) {
 		s.failed(w, r, err)
 		return
 	}
+	if s.trouble.Changed("store", nil) {
+		s.config.Log.InfoContext(ctx, "the accounts can be used again")
+	}
 	_, _ = io.WriteString(w, "ok\n")
 }
 
@@ -104,7 +108,10 @@ func (s *Site) failed(w http.ResponseWriter, r *http.Request, err error) {
 	if r.Context().Err() != nil {
 		return
 	}
-	s.config.Log.ErrorContext(r.Context(), "the accounts cannot be used", logs.Err(err))
+	// The host asks for /healthz again and again, which tells when it ends.
+	if s.trouble.Changed("store", err) {
+		s.config.Log.ErrorContext(r.Context(), "the accounts cannot be used", logs.Err(err))
+	}
 	httpapi.WriteProblem(w, http.StatusServiceUnavailable, "The site has a problem. Try again in a moment.")
 }
 

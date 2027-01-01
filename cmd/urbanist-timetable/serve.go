@@ -134,7 +134,7 @@ func serve(ctx context.Context, c *cli.Command) error {
 			}
 		}
 	})
-	return serveUntilDone(ctx, listener, handler, log)
+	return serveUntilDone(ctx, listener, &http.Server{Handler: handler}, log)
 }
 
 // listenAddress is where to listen. A variable that is set but empty means
@@ -186,13 +186,10 @@ func (f *follower) setClock(ctx context.Context, st httpapi.State) {
 	}
 }
 
-func serveUntilDone(ctx context.Context, l net.Listener, h http.Handler, log *slog.Logger) error {
-	srv := &http.Server{
-		Handler:           h,
-		ReadHeaderTimeout: 10 * time.Second,
-		IdleTimeout:       2 * time.Minute,
-		ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelWarn),
-	}
+func serveUntilDone(ctx context.Context, l net.Listener, srv *http.Server, log *slog.Logger) error {
+	srv.ReadHeaderTimeout = 10 * time.Second
+	srv.IdleTimeout = 2 * time.Minute
+	srv.ErrorLog = slog.NewLogLogger(log.Handler(), slog.LevelWarn)
 	failed := make(chan error, 1)
 	go func() { failed <- srv.Serve(l) }()
 	select {

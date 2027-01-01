@@ -23,8 +23,8 @@ type Access struct {
 	PublicURLs []string
 	// Password is asked for on every page, unless it is empty.
 	Password string
-	// OnlyPublic answers to the hosts of PublicURLs alone, which must be HTTPS,
-	// and not to IP addresses or localhost. /healthz answers to any.
+	// OnlyPublic answers to the hosts of PublicURLs alone, which must be HTTPS
+	// or localhost, and not to IP addresses. /healthz answers to any.
 	OnlyPublic bool
 	// Log is told of wrong passwords. It may be nil.
 	Log *slog.Logger
@@ -63,7 +63,7 @@ func Secure(h http.Handler, a Access) (http.Handler, error) {
 			strings.Trim(u.Path, "/") != "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
 			return nil, errors.New("the public URL must be an address such as https://timetable.example.org, without a path")
 		}
-		if a.OnlyPublic && u.Scheme != "https" {
+		if a.OnlyPublic && u.Scheme != "https" && u.Hostname() != "localhost" {
 			return nil, errors.New("the address of a public site must start with https://")
 		}
 		if err := cross.AddTrustedOrigin(u.Scheme + "://" + u.Host); err != nil {

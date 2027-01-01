@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"net/http"
 	"path"
+	"strings"
 	"time"
 )
 
@@ -42,8 +43,20 @@ type file struct {
 	etag string
 }
 
+// pages are where the pages are. Those for accounts are only on a hosted site.
+var (
+	pages    = map[string]string{"index.html": "/", "find.html": "/find", "settings.html": "/settings"}
+	accounts = map[string]string{"welcome.html": "/welcome", "join.html": "/join", "account.html": "/account"}
+)
+
 // Handler serves the pages at /, /find and /settings, and their files under /static/.
-func Handler() http.Handler {
+func Handler() http.Handler { return serve(false) }
+
+// Hosted serves the same pages for a site with accounts, marked as such for
+// their scripts, and /welcome, /join and /account.
+func Hosted() http.Handler { return serve(true) }
+
+func serve(hosted bool) http.Handler {
 	files := map[string]file{}
 	err := fs.WalkDir(Files(), ".", func(name string, e fs.DirEntry, err error) error {
 		if err != nil || e.IsDir() {
@@ -53,16 +66,19 @@ func Handler() http.Handler {
 		if err != nil {
 			return err
 		}
-		sum := sha256.Sum256(b)
-		at := "/static/" + name
-		switch name {
-		case "index.html":
-			at = "/"
-		case "find.html":
-			at = "/find"
-		case "settings.html":
-			at = "/settings"
+		at, page := pages[name]
+		if !page {
+			at, page = accounts[name]
 		}
+		switch {
+		case !hosted && accounts[strings.TrimSuffix(name, path.Ext(name))+".html"] != "":
+			return nil
+		case !page:
+			at = "/static/" + name
+		case hosted:
+			b = bytes.Replace(b, []byte(`<html lang="en">`), []byte(`<html lang="en" data-hosted>`), 1)
+		}
+		sum := sha256.Sum256(b)
 		files[at] = file{b, contentTypes[path.Ext(name)], `"` + hex.EncodeToString(sum[:8]) + `"`}
 		return nil
 	})
