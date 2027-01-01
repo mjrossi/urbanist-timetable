@@ -14,6 +14,7 @@ Elsewhere, run the Docker image with the command `host`, the same settings, a vo
 - [People](#people)
 - [Backups](#backups)
 - [Changes](#changes)
+- [When something is wrong](#when-something-is-wrong)
 - [Settings](#settings)
 
 ## Before you start
@@ -26,7 +27,8 @@ Elsewhere, run the Docker image with the command `host`, the same settings, a vo
   `mta-bus-` systems, and [CTA](https://www.transitchicago.com/developers/gtfs/). Without
   one, those systems show their timetable.
 - **Cost.** Fly.io charges for a machine that is always on, its volume and its traffic. See
-  [its prices](https://fly.io/docs/about/pricing/).
+  [its prices](https://docs.fly.io/about/pricing). Add a payment card to your account first:
+  without one, Fly.io stops a machine after 5 minutes.
 
 For a site of your own, change `app` and `TIMETABLE_PUBLIC_URL` in `fly.toml`.
 
@@ -65,7 +67,19 @@ For a site of your own, change `app` and `TIMETABLE_PUBLIC_URL` in `fly.toml`.
    From now on, each merge to `main` updates the site. The token works for a year: make a
    new one the same way before it ends.
 
-4. Point the address at it. `fly certs add` prints the DNS records to make:
+   `FLY_APP` also turns on the nightly [backup](#backups), which fails, and opens an issue,
+   until you have set it up in step 6.
+
+4. Wait for the first deploy, which makes the machine and the site's IP addresses. Choose
+   the run of `publish`, and go on when `fly status` shows one machine that is `started`,
+   with its check passing:
+
+   ```bash
+   gh run watch
+   fly status
+   ```
+
+5. Point the address at it. `fly certs add` prints the DNS records to make:
 
    ```bash
    fly certs add timetable.mjrossi.com
@@ -75,9 +89,21 @@ For a site of your own, change `app` and `TIMETABLE_PUBLIC_URL` in `fly.toml`.
    In Cloudflare, set these records to "DNS only". Behind Cloudflare's proxy, every visitor
    would seem to come from Cloudflare.
 
-5. Invite yourself, as [below](#people), and save a board.
+   Go on when `https://timetable.mjrossi.com/healthz` answers `ok`.
 
-6. Set up [backups](#backups), and put one back for practice.
+6. Set up [backups](#backups), and run one by hand, as the last step there does. It also
+   proves that GitHub's token may open a console on the machine, which a deploy does not.
+
+7. Have the site watched. Fly.io does not tell you when it is down. Any uptime monitor will
+   do: let it ask for `https://timetable.mjrossi.com/healthz` every few minutes, and write
+   to you unless the answer is status 200. That address also checks the database. It does
+   not check the agencies, whose problems are in `fly logs`.
+
+   A request also starts the machine again if it has stopped after crashes, so the monitor
+   does that too.
+
+8. Invite yourself, as [below](#people), and save a board. Run the backup again, and
+   [put it back](#putting-one-back) for practice. Then invite others.
 
 ## People
 
@@ -86,14 +112,25 @@ Run these on your computer. Each acts on the site while it runs.
 | To | Command |
 |---|---|
 | Invite someone | `fly ssh console -C "urbanist-timetable host invite Sam"` |
-| Give someone who lost every device a new link | `fly ssh console -C "urbanist-timetable host invite Sam --again"` |
+| Give someone another link | `fly ssh console -C "urbanist-timetable host invite Sam --again"` |
 | See who there is | `fly ssh console -C "urbanist-timetable host accounts"` |
 | Sign out all of someone's devices | `fly ssh console -C "urbanist-timetable host sign-out Sam"` |
 | Delete an account and its boards | `fly ssh console -C "urbanist-timetable host delete Sam --yes"` |
 
 An invitation works once, for 7 days, and signs in whoever opens it. Send it to that person
-alone. With a signed-in device, they add others themselves, under Settings, "Your account".
+alone. It signs in only the browser that opens it, so they should open it in the one they
+normally use, not inside another app. With a signed-in device, they add others themselves,
+under Settings, "Your account".
 A device stays signed in until it has not been used for 180 days.
+
+For someone who lost every device, sign out first, and then make the new link:
+
+```bash
+fly ssh console -C "urbanist-timetable host sign-out Sam"
+fly ssh console -C "urbanist-timetable host invite Sam --again"
+```
+
+The other way round, signing out cancels the new link.
 
 ## Backups
 
@@ -101,9 +138,9 @@ The workflow [`backup.yml`](../.github/workflows/backup.yml) copies the accounts
 night, and opens an issue if that fails. To set it up:
 
 1. In Cloudflare, create a private R2 bucket. Under its settings, add a lifecycle rule that
-   deletes objects after 30 days. The account page promises that deleted accounts are gone
-   from backups by then.
-2. Create an R2 API token that may read and write objects in that bucket only.
+   deletes objects after 29 days. Cloudflare can take a day more to delete them, and the
+   account page promises that deleted accounts are gone from backups after 30 days.
+2. Create an R2 API token with the permission "Object Read & Write", for that bucket only.
 3. Give GitHub the values. Each command asks for its value:
 
    ```bash
@@ -111,25 +148,38 @@ night, and opens an issue if that fails. To set it up:
    gh secret set R2_ACCESS_KEY_ID
    gh secret set R2_SECRET_ACCESS_KEY
    gh secret set R2_BUCKET
-   gh workflow run backup.yml
    ```
 
-GitHub stops scheduled workflows in a public repository after 60 days without activity, and
-sends an email when it does. Turn it on again under "Actions".
+4. Make the first backup. Choose its run, and when it has passed, look for the file in the
+   bucket:
+
+   ```bash
+   gh workflow run backup.yml
+   gh run watch
+   ```
+
+GitHub stops scheduled workflows in a public repository after 60 days without activity.
+No backup is made then, and no issue opened. After a quiet month, look for a new file in the
+bucket, and turn the workflow on again with `gh workflow enable backup.yml`.
 
 A backup holds everyone's names and stops. The links and sessions in it are hashes, which
 sign nobody in.
 
-Fly.io also takes a snapshot of the volume each day, and keeps it for 5 days. For when R2
-has nothing newer, `fly volumes snapshots list ID` shows them, with the ID from
-`fly volumes list`.
-
 ### Putting one back
 
-Everything since the backup is lost. Accounts that were deleted since then are back: delete
-them again.
+Everything since the backup is lost, and what was ended since then is back:
 
-Download the file from the bucket, and run, with its name:
+- **Deleted accounts.** Delete them again.
+- **Devices that were signed out,** also a lost one.
+- **Invitations that were used,** until the 7 days from when they were made are over.
+  Whoever has the message can sign in with it.
+
+If the site still answers, first write down who has an account, with `host accounts` as
+[above](#people). Who is missing there, and is back later, was deleted.
+
+These commands need a machine that runs. If the site does not start, do
+[this](#the-site-does-not-start) first. Download the file from the bucket, and run, with its
+name:
 
 ```bash
 gunzip accounts-2027-01-31-0917.db.gz
@@ -138,7 +188,42 @@ fly ssh console -C "sh -euc 'chown app:app /data/restored.db; rm -f /data/accoun
 fly machine restart
 ```
 
-Then delete your copy. `just host-check` tries these steps with the local image.
+Then sign out everyone who may have ended a device or used an invitation since the backup,
+and send them a new link, as for [lost devices](#people). If you do not know who did, sign
+out everyone. Their boards stay.
+
+Delete your copy. `just host-check` tries the commands above with the local image.
+
+### From a snapshot of the volume
+
+Fly.io also takes a snapshot of the volume each day, and keeps it for 5 days. Use one when R2
+has nothing newer, or when the volume itself is lost. What a backup brings back, a snapshot
+does too.
+
+A snapshot becomes a new volume, which needs a new machine. Find the IDs of the volume, its
+snapshots and the machine:
+
+```bash
+fly volumes list
+fly volumes snapshots list vol_OLD
+fly machine list
+```
+
+Make the new volume at least as large as the old one. Then make a machine like the old one
+with it, and delete the old machine:
+
+```bash
+fly volumes create timetable_data --region iad --size 1 --snapshot-id vs_SNAPSHOT
+fly machine clone OLD_MACHINE --attach-volume vol_NEW
+fly machine destroy OLD_MACHINE --force
+```
+
+Do not wait between the last two: until the old machine is gone, both answer, each with
+accounts of its own. `clone` does not work while the old machine's host is unreachable: see
+[Fly.io's page on that](https://docs.fly.io/apps/trouble-host-unavailable).
+
+`fly status` must show one machine. When the site is right, delete the old volume, which has
+everyone's stops and costs money: `fly volumes destroy vol_OLD`.
 
 ## Changes
 
@@ -161,7 +246,62 @@ Then delete your copy. `just host-check` tries these steps with the local image.
 - **Another address:** change `TIMETABLE_PUBLIC_URL`, and add a certificate and DNS records
   for it. Everyone has to sign in again, with a new link.
 
-If something is wrong, `fly logs` shows the log, and `fly status` the machine.
+## When something is wrong
+
+`fly logs` shows the log, and `fly status` the machine.
+
+### A deploy was bad
+
+Go back to the image of an earlier commit on `main`. Its name has the first 7 characters of
+the commit, and `fly releases --image` lists those that ran:
+
+```bash
+fly deploy --image ghcr.io/mjrossi/urbanist-timetable:sha-XXXXXXX --ha=false
+fly status
+```
+
+If the machine had stopped, a deploy leaves it stopped: open the site, or run
+`fly machine start`.
+
+- This uses the `fly.toml` in your folder, not the one of that commit. If the bad deploy
+  changed it, run `git switch --detach XXXXXXX` first.
+- It does not bring back keys that you changed.
+- It does not undo what a new version did to the database. That is why the release before
+  must be able to read the database after each migration. If it cannot, put a backup back.
+- The next merge to `main` deploys again, so revert the bad commit there.
+
+### The site does not start
+
+The console and uploads need a machine that runs. If `fly logs` says that the database
+cannot be opened, have the machine sleep instead of running the site, with the same volume:
+
+```bash
+fly machine update --entrypoint "/bin/sh -c 'sleep infinity'" --skip-health-checks
+```
+
+It shows the change and asks. The site is down meanwhile. Keep a copy of the broken file,
+which may have what the backup has not:
+
+```bash
+fly ssh sftp get /data/accounts.db broken.db
+fly ssh sftp get /data/accounts.db-wal broken.db-wal
+```
+
+The second file holds the latest changes, and is not always there.
+
+Then [put a backup back](#putting-one-back), but in place of `fly machine restart`, deploy
+the image that the site had, from `fly releases --image`. That also ends the sleep:
+
+```bash
+fly deploy --image ghcr.io/mjrossi/urbanist-timetable:sha-XXXXXXX --ha=false
+```
+
+### Not tried yet
+
+The `fly` commands for going back, for a site that does not start and for a snapshot follow
+Fly.io's documentation and `fly` 0.5.46, but have not been run on a real site. What they do
+inside the container was tried with the local image. Go back to an earlier image once before
+you invite others.
 
 ## Settings
 
