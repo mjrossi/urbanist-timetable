@@ -211,8 +211,8 @@ const list = (words) => words.join(' and ');
 
 // board draws b as it is at now, the server's time in milliseconds, from an
 // answer that is age old. It has a number when it is one of several.
-function board(b, now, longWaits, age, number) {
-  const heading = el('h2', '', b.title);
+function board(b, now, longWaits, age, number, notes) {
+  const heading = el('h2', '', b.title, ...marks(b, notes));
   const where = [...(b.name ? [el('i', '', b.name)] : []), stopClock(b, now)];
   if (b.name) heading.id = `board-${b.name}`;
   const out = el('section', 'board', el('header', '', ...(number ? [numeral(number)] : []), heading, el('div', 'where', ...where)));
@@ -243,28 +243,57 @@ function board(b, now, longWaits, age, number) {
     else say(`From the schedule only: live times need ${list(s.vars)}, which ${unset}.`);
   }
   for (const p of b.problems ?? []) say(p);
-  if (b.sources?.length) out.append(origin(b.sources));
   return out;
 }
 
 // how says in a few words where departures come from.
 const how = {
-  schedule: 'the agency\u2019s timetable file, without live times',
-  feeds: 'the agency\u2019s timetable file and live feeds',
-  service: 'the agency\u2019s own live service',
+  schedule: 'Timetable file, no live times',
+  feeds: 'Timetable file and live feeds',
+  service: 'The agency\u2019s own live service',
   transitland: 'Transitland, which limits requests',
-  demo: 'made-up times, to try things out',
+  demo: 'Made-up times, to try things out',
 };
 
-export const obtained = (via) => how[via] ?? 'a source of its own';
+export const obtained = (via) => how[via] ?? 'A source of its own';
 
-// origin is the line under a board about its sources. Their names are left out
-// where there is only one.
-function origin(sources) {
-  const named = (list) => list.map((s) => (sources.length > 1 ? `${s.title}: ${obtained(s.via)}` : obtained(s.via))).join('; ');
-  const own = sources.filter((s) => !s.fallback);
-  const spare = sources.filter((s) => s.fallback);
-  return el('p', 'origin', el('b', '', 'From '), `${named(own)}.`, ...(spare.length ? [el('b', '', ' If that fails, '), `${named(spare)}.`] : []));
+// listed puts the sources of boards in a list, once each. Where there are several,
+// each has a letter that stands beside its boards' names, like the notes of a
+// printed timetable.
+function listed(boards) {
+  const out = new Map();
+  for (const s of boards.flatMap((b) => b.sources ?? [])) {
+    const key = noteOf(s);
+    const known = out.get(key);
+    if (known) known.spare &&= !!s.fallback;
+    else out.set(key, { ...s, spare: !!s.fallback });
+  }
+  if (out.size > 1) [...out.values()].forEach((s, i) => (s.letter = String.fromCharCode(97 + (i % 26))));
+  return out;
+}
+
+const noteOf = (s) => JSON.stringify([s.via, s.credit ?? s.title]);
+
+// marks are the letters of the sources that b reads first.
+function marks(b, notes) {
+  const own = [...new Set((b.sources ?? []).filter((s) => !s.fallback).map((s) => notes.get(noteOf(s))))];
+  return own
+    .filter((s) => s?.letter)
+    .map((s) => {
+      const a = link(`#source-${s.letter}`, s.letter);
+      a.className = 'mark';
+      a.title = `${s.title}: ${obtained(s.via)}`;
+      a.setAttribute('aria-label', `Source ${s.letter}, ${s.title}`);
+      return a;
+    });
+}
+
+// imprint is a source's note at the foot of the page. The credit already names
+// Transitland.
+function imprint(s) {
+  const p = el('p', '', ...(s.letter ? [el('b', 'letter', s.letter)] : []), s.credit?.text ?? `${s.title}.`, ' ', el('span', 'how', `${s.via === 'transitland' ? 'Requests are limited by the month' : obtained(s.via)}.${s.spare ? ' Only used when another source fails.' : ''}`), ' ', outside(s.credit?.url, s.credit?.label || 'Terms'));
+  if (s.letter) p.id = `source-${s.letter}`;
+  return p;
 }
 
 function legend() {
@@ -284,9 +313,10 @@ function lay(root, boards) {
   [...root.children].forEach((col, i) => show(col, boards.filter((_, j) => j % n === i)));
 }
 
-// sources credits the data on the page, in its foot.
-export function sources(list, notice) {
-  const said = (list ?? []).map((c) => el('p', '', c.text, ' ', outside(c.url, c.label || 'Terms')));
+// sources credits the data on the page, in its foot. notes are instead of list
+// where it is known how each source is read.
+export function sources(list, notice, notes) {
+  const said = notes?.size ? [...notes.values()].map(imprint) : (list ?? []).map((c) => el('p', '', c.text, ' ', outside(c.url, c.label || 'Terms')));
   if (notice) said.push(el('p', '', notice));
   show($('sources'), said);
   $('sources').parentElement.hidden = !said.length;
@@ -316,13 +346,14 @@ export function follow(path, { after, empty, patience = 20_000 }) {
     const age = Date.now() - got;
     if (data) {
       const now = Date.parse(data.at) + age;
-      const boards = data.boards.map((b, i) => board(b, now, data.long_waits, age, data.boards.length > 1 && i + 1));
+      const notes = listed(data.boards);
+      const boards = data.boards.map((b, i) => board(b, now, data.long_waits, age, data.boards.length > 1 && i + 1, notes));
       if (data.error) boards.push(el('p', 'notice', data.error));
       if ($('before')) show($('before'), data.notice_error ? [el('p', 'notice', data.notice_error)] : []);
       lay($('boards'), boards.length ? boards : empty(data));
       after(data);
       show($('after'), data.boards.length && !data.error ? [legend()] : []);
-      sources(data.credits, data.notice);
+      sources(data.credits, data.notice, notes);
       put('updated', zoned(got));
     }
     $('connection').hidden = !trouble;

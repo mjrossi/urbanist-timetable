@@ -140,11 +140,11 @@ func TestDepartures(t *testing.T) {
 	want := parsed(t, `{
 		"at": "2026-12-31T11:45:00Z", "configured": true, "long_waits": "time",
 		"boards": [
-			{"name": "home", "title": "S", "sources": [{"system": "town", "title": "town", "via": "schedule"}], "stops": ["town:S"], "clock": "11:45 UTC", "window_minutes": 60, "rows": [
+			{"name": "home", "title": "S", "sources": [{"system": "town", "title": "town", "via": "schedule", "credit": {"text": "Data from town. License not stated: ask the agency before reusing it."}}], "stops": ["town:S"], "clock": "11:45 UTC", "window_minutes": 60, "rows": [
 				{"line": {"name": "1", "color": "#D82233", "mode": "metro"}, "headsign": "<b>Harbor</b>", "departures": [
 					{"at": "2026-12-31T11:49:00Z", "live": true}, {"at": "2026-12-31T11:54:00Z", "live": false},
 					{"at": "2026-12-31T12:00:00Z", "live": false, "canceled": true}]}]},
-			{"name": "work", "title": "W", "sources": [{"system": "down", "title": "down", "via": "schedule"}], "stops": ["down:W"], "window_minutes": 60, "rows": [], "error": "These departures could not be loaded. The log says why."}],
+			{"name": "work", "title": "W", "sources": [{"system": "down", "title": "down", "via": "schedule", "credit": {"text": "Data from down. License not stated: ask the agency before reusing it."}}], "stops": ["down:W"], "window_minutes": 60, "rows": [], "error": "These departures could not be loaded. The log says why."}],
 		"credits": [
 			{"text": "Data from town. License not stated: ask the agency before reusing it."},
 			{"text": "Data from down. License not stated: ask the agency before reusing it."}],
@@ -416,7 +416,8 @@ stop = "2"
 `
 	h, _ := handler(t, src, map[string]transit.Provider{"ferry": town{}, "timetable": town{}}, nil)
 	_, _, body := get(t, h, "/api/v1/departures")
-	want := `"sources":[{"system":"ferry","title":"ferry","via":"transitland"},{"system":"timetable","title":"timetable","via":"schedule","fallback":true}]`
+	want := `"sources":[{"system":"ferry","title":"ferry","via":"transitland","credit":{"text":"Data from ferry, through Transitland.","url":"https://www.transit.land/terms","label":"Transitland terms"}},` +
+		`{"system":"timetable","title":"timetable","via":"schedule","credit":{"text":"Data from timetable. License not stated: ask the agency before reusing it."},"fallback":true}]`
 	if !strings.Contains(body, want) || strings.Contains(body, "secret-key") {
 		t.Errorf("body %s", body)
 	}

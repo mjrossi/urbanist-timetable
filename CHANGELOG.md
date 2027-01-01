@@ -9,9 +9,9 @@ version may break configuration.
 
 ### Added
 
-- The web app says how departures and stops are obtained: under each board, beside the
-  stop search, and in Settings, with the clock's estimated requests to Transitland against
-  the plan's limit. The API has it as `sources` and `via`.
+- The web app says how departures and stops are obtained: under "Sources" at the foot
+  of the page, beside the stop search, and in Settings, with the clock's estimated
+  requests to Transitland against the plan's limit. The API has it as `sources` and `via`.
 
 ## [0.13.0] - 2027-01-01
 

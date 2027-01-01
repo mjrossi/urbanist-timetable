@@ -182,10 +182,10 @@ async function stops() {
 
 // loaded says how the stops to search are obtained, and what that costs.
 const loaded = {
-  schedule: 'Its stops are in the agency\u2019s timetable file, which is downloaded for the first search.',
-  feeds: 'Its stops are in the agency\u2019s timetable file, which is downloaded for the first search.',
+  schedule: 'Its stops come from a timetable file, downloaded for the first search.',
+  feeds: 'Its stops come from a timetable file, downloaded for the first search.',
   service: 'Its stops come from the agency\u2019s own service.',
-  transitland: 'Its stops are looked up at Transitland. Searches and departures count against the monthly requests of your key.',
+  transitland: 'Its stops come from Transitland. Each search counts against your monthly requests.',
 };
 
 // keepForm saves the stop as a board.

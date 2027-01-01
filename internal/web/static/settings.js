@@ -66,8 +66,8 @@ async function titles(boards) {
 
 const count1000 = (n) => n.toLocaleString('en-US');
 
-// origins lists the systems that the boards read and how, and then the requests
-// that the clock makes where they are limited.
+// origins lists the systems that the boards read and how, with the requests that
+// the clock makes where they are limited.
 async function origins(box) {
   const [known, status] = await Promise.allSettled([load('/departures', AbortSignal.timeout(20_000)), load('/status', AbortSignal.timeout(20_000))]);
   const systems = new Map((known.value?.boards ?? []).flatMap((b) => b.sources ?? []).map((s) => [s.system, s]));
@@ -75,11 +75,16 @@ async function origins(box) {
     box.replaceChildren(el('p', '', known.value ? 'Nothing yet: add a board first.' : 'Can\u2019t tell right now.'));
     return;
   }
-  const out = [...systems.values()].map((s) => el('p', '', el('b', '', `${s.title}:`), ` ${obtained(s.via)}.`));
+  const list = el('dl', 'from');
+  for (const s of systems.values()) list.append(el('div', '', el('dt', '', s.title), el('dd', '', `${obtained(s.via)}.`)));
   for (const q of status.value?.quota ?? []) {
-    out.push(el('p', q.over ? 'over' : '', `The clock makes about ${count1000(q.requests_per_month)} requests a month to Transitland, of the ${count1000(q.quota)} that your plan allows.${q.over ? ' That is too many: show those boards for fewer hours, or raise refresh_interval in the file.' : ''} Open pages can add to them.`));
+    const bar = el('i');
+    bar.style.width = `${Math.min(100, (100 * q.requests_per_month) / q.quota)}%`;
+    const advice = q.over ? ' That is too many: show those boards for fewer hours, or raise refresh_interval in the file.' : '';
+    const text = `About ${count1000(q.requests_per_month)} of ${count1000(q.quota)} a month, for the clock. Open pages can add to them.${advice}`;
+    list.append(el('div', '', el('dt', '', 'Requests to Transitland'), el('dd', '', el('div', 'gauge', bar), text)));
   }
-  box.replaceChildren(...out);
+  box.replaceChildren(list);
 }
 
 const states = { running: 'Running.', failing: 'Not reached.', off: 'Off.', 'not started': 'Not started.', kept: 'It goes on with the settings it had.' };
@@ -112,7 +117,7 @@ function general() {
   file.classList.add('amber');
   return {
     parts: [part(1, 'Boards', boardList(config.boards)), part(2, 'The clock', ...nodes(clock)), part(3, 'These pages and the terminal', ...nodes(rest))],
-    beside: [block('The clock', state), block('Where times come from', from), file],
+    beside: [block('The clock', state), block('Sources', from), file],
   };
 }
 
