@@ -297,7 +297,7 @@ summary::marker { content: "+  "; font-size: 14px; }
 .foot-note { max-width: 40ch; font-size: 14.5px; color: var(--muted); }
 .foot ul { list-style: none; }
 .foot li { padding: 4px 0; }
-.foot li a { font-size: 15px; color: var(--ink-2); text-decoration: none; }
+.foot li :is(a, span) { font-size: 15px; color: var(--ink-2); text-decoration: none; }
 .foot li a:hover { color: var(--amber); text-decoration: underline; }
 .credits { font: italic 400 14px/1.55 var(--serif); color: var(--muted); }
 .credits p + p { margin-top: 8px; }
