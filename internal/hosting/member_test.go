@@ -311,6 +311,17 @@ func TestNoEnvironment(t *testing.T) {
 	}
 }
 
+// A member cannot set the key that the first board of a system lacks.
+func TestUnsetKeysAreNotNamed(t *testing.T) {
+	internet.reset(t, nil)
+	s := newSite(t)
+	d := s.member("Sam")
+	w := d.send(http.MethodPost, "/api/v1/boards", `{"system": "cta", "stop": "HALL", "name": "home"}`, "If-Match", d.version())
+	if w.Code != http.StatusCreated || strings.Contains(w.Body.String(), "unset") || strings.Contains(w.Body.String(), "CTA_API_KEY") {
+		t.Errorf("%d %s", w.Code, w.Body)
+	}
+}
+
 func TestMemberLogs(t *testing.T) {
 	internet.reset(t, func(*http.Request) error { return errors.New("the cause") })
 	s := newSite(t)

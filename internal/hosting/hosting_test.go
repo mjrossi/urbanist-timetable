@@ -517,6 +517,13 @@ func TestSignInLimit(t *testing.T) {
 	})
 }
 
+func TestLongSignInIsRefused(t *testing.T) {
+	s := newSite(t)
+	if w := s.device(iPhone).signIn(strings.Repeat("x", 1<<20)); w.Code != http.StatusRequestEntityTooLarge {
+		t.Errorf("%d %s, want 413", w.Code, w.Body)
+	}
+}
+
 func TestNewRefusesAnOpenApp(t *testing.T) {
 	s := newSite(t)
 	for name, change := range map[string]func(*Config){
