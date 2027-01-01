@@ -32,8 +32,9 @@ type departuresBody struct {
 }
 
 type boardBody struct {
-	Name  string `json:"name,omitempty"`
-	Title string `json:"title"`
+	Sources []sourceBody `json:"sources,omitempty"`
+	Name    string       `json:"name,omitempty"`
+	Title   string       `json:"title"`
 	// Stops tell whether two boards of one name are the same.
 	Stops         []string           `json:"stops"`
 	Clock         string             `json:"clock,omitempty"`
@@ -48,6 +49,17 @@ type boardBody struct {
 	Loading bool `json:"loading,omitempty"`
 	// Refreshing is set when it does, but has the times from before.
 	Refreshing bool `json:"refreshing,omitempty"`
+}
+
+// sourceBody is a system that a board reads, and how.
+type sourceBody struct {
+	System string  `json:"system"`
+	Title  string  `json:"title"`
+	Via    app.Via `json:"via"`
+	// Credit is absent for made-up departures.
+	Credit *app.Credit `json:"credit,omitempty"`
+	// Fallback is set for one that is read only when a stop's own fails.
+	Fallback bool `json:"fallback,omitempty"`
 }
 
 type rowBody struct {
@@ -117,7 +129,8 @@ func (a *api) savedDepartures(r *http.Request) (any, error) {
 		return nil, err
 	}
 	var names []string
-	for _, b := range saved {
+	for i, b := range saved {
+		boards[i].body.Sources = a.sourcesOf(b.Config)
 		names = append(names, b.Config.Systems()...)
 	}
 	body := a.body(boards, a.App.Credits(a.File, a.Saved.Providers, names))
@@ -141,6 +154,7 @@ func (a *api) stopDepartures(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	b.body.Sources = []sourceBody{{System: sys.id, Title: sys.title, Via: sys.via, Credit: first(sys.credits())}}
 	body := a.body([]fetched{b}, sys.credits())
 	body.Configured = len(a.Saved.Boards) > 0
 	return body, nil
@@ -162,6 +176,35 @@ func (a *api) body(boards []fetched, credits []app.Credit) departuresBody {
 		}
 	}
 	return body
+}
+
+// sourcesOf lists the systems of b once each, its stops' own first.
+func (a *api) sourcesOf(b config.Board) []sourceBody {
+	var out []sourceBody
+	add := func(name string, fallback bool) {
+		if !slices.ContainsFunc(out, func(s sourceBody) bool { return s.System == name }) {
+			out = append(out, sourceBody{
+				System: name, Title: titleOf(a.File, name), Via: app.ViaOf(name, a.File.Blocks()[name]),
+				Credit: first(a.App.Credits(a.File, a.Saved.Providers, []string{name})), Fallback: fallback,
+			})
+		}
+	}
+	for _, s := range b.Stops {
+		add(s.System, false)
+	}
+	for _, s := range b.Stops {
+		if s.Fallback != nil {
+			add(s.Fallback.System, true)
+		}
+	}
+	return out
+}
+
+func first(credits []app.Credit) *app.Credit {
+	if len(credits) == 0 {
+		return nil
+	}
+	return &credits[0]
 }
 
 // notesFor is the systems of b that lack a key.

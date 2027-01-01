@@ -216,7 +216,12 @@ An agency that is slow to answer does not hold back the other boards: they show 
 2 seconds at most. The slow board shows its last times until the new ones come, or
 "Loading" when it has none from the last 10 minutes.
 
-"Sources", at the foot of the page, is there because many agencies ask for a credit;
+"Sources", at the foot of the page, says how the times are obtained: from a timetable
+file, live feeds, the agency's own service, or Transitland, which limits requests.
+With several sources, a small letter beside a board's name points to its own. Settings
+lists the sources too, with the requests that the clock makes to Transitland in a month.
+
+The credits are there because many agencies ask for one;
 [data.md](./data.md) explains them, and how to set your own. Lines show the name and
 color in the agency's data, not its official symbols, which are trademarks.
 
