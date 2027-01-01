@@ -1,6 +1,7 @@
 agency = "MTA"
 name = "Subway"
 city = "New York"
+aliases = ["NYC"]
 country = "US"
 modes = ["metro"]
 provider = "gtfsrt"

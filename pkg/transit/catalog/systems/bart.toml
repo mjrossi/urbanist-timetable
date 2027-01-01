@@ -1,5 +1,6 @@
 agency = "BART"
 city = "San Francisco Bay Area"
+aliases = ["SF"]
 country = "US"
 modes = ["metro"]
 provider = "gtfsrt"

@@ -1,5 +1,5 @@
 import { $, aftermath, badge, block, crumbs, el, follow, leave, link, load, notice, outside, Refusal, send, show, sources } from './parts.js';
-import { field as settingField, place, unreachable } from './forms.js';
+import { field as settingField, guide, place, slug, unreachable } from './forms.js';
 
 const params = new URLSearchParams(location.search);
 const system = params.get('system');
@@ -95,7 +95,7 @@ function agencies() {
       const r = await load(`/agencies?${new URLSearchParams({ q })}`, signal);
       const out = [];
       if (r.systems.length) out.push(index(r.systems.map(agencyItem)));
-      else out.push(...message(`No agency found for \u201c${q}\u201d. ${r.suggestion ? `Did you mean \u201c${r.suggestion}\u201d?` : 'Try the city, or the agency\u2019s full name.'}`));
+      else out.push(...message(`No agency found for \u201c${q}\u201d. ${r.suggestion ? `Did you mean \u201c${r.suggestion}\u201d?` : 'Search for the city or the agency first. Its stops come next.'}`));
       if (r.more) out.push(...message(`${r.more} more. Add a word to narrow the search.`));
       for (const p of r.problems ?? []) out.push(...message(p));
       return { shown: out, credits: r.credits };
@@ -180,16 +180,6 @@ async function stops() {
   });
 }
 
-// nameFrom is about what the server names a board after a stop.
-const nameFrom = (title) =>
-  title
-    .normalize('NFD')
-    .replace(/\p{M}/gu, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .slice(0, 32)
-    .replace(/^-|-$/g, '');
-
 // keepForm saves the stop as a board.
 async function keepForm(title) {
   let config;
@@ -201,11 +191,14 @@ async function keepForm(title) {
   if (!config.writable) return { node: notice('This stop cannot be saved here.', config.read_only) };
   const setting = (scope, key) => config.settings.find((s) => s.scope === scope && s.key === key);
   const make = (scope, key) => settingField(setting(scope, key));
-  const called = settingField({ key: 'name', scope: 'board', kind: 'text', default: nameFrom(title) });
+  const called = settingField({ key: 'name', scope: 'board', kind: 'text', default: slug(title.slice(0, 32)) });
   const lines = make('stop', 'lines');
+  const headsigns = make('stop', 'headsigns');
   const shown = config.clock ? make('board', 'clock.show') : null;
   const layout = config.clock ? make('board', 'clock.layout') : null;
-  const fields = [called, lines, shown, layout].filter(Boolean);
+  const fields = [called, lines, headsigns, shown, layout].filter(Boolean);
+  const its = { fields: [lines, headsigns], rows: [] };
+  const update = guide(fields, [its]);
   const save = Object.assign(el('button', 'primary', 'Save board'), { type: 'submit' });
   const problem = el('div');
   problem.setAttribute('role', 'alert');
@@ -213,12 +206,13 @@ async function keepForm(title) {
   const head = el('div', 'slip-head', el('span', 'label', '\u00a7 New board'), el('h2', '', 'Keep this stop'), el('span', 'label', 'For the front page'));
   const form = el('form', 'form slip', head, el('div', 'slip-body', el('p', 'lead', lead), problem, ...fields.map((f) => f.node), el('div', 'actions', save)));
   form.noValidate = true;
+  form.addEventListener('input', update);
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
     save.disabled = true;
     save.textContent = 'Saving\u2026';
     problem.replaceChildren();
-    const body = { system, stop, name: called.get() ?? '', lines: lines.get() ?? [], layout: layout?.get() ?? '', on_clock: shown?.get() ?? true };
+    const body = { system, stop, name: called.get() ?? '', lines: lines.get() ?? [], headsigns: headsigns.get() ?? [], layout: layout?.get() ?? '', on_clock: shown?.get() ?? true };
     try {
       // Adding a board leaves the rest as it is, so any version will do.
       const { version } = await load('/config', AbortSignal.timeout(20_000));
@@ -232,7 +226,11 @@ async function keepForm(title) {
       place(e instanceof Refusal ? { message: e.status === 412 ? 'The configuration changed at the same moment. Save again.' : e.message, field } : { message: unreachable }, fields, problem);
     }
   });
-  return { node: form, offer: lines.offer };
+  const offer = (rows) => {
+    its.rows = rows;
+    update();
+  };
+  return { node: form, offer };
 }
 
 async function departures() {
@@ -253,12 +251,12 @@ async function departures() {
           // An unknown stop is not worth keeping; one that lacks a key is.
           if (b.error && !s.unset?.length) return;
           form = await keepForm(b.title);
-          form.offer?.(b.rows.map((r) => r.line));
+          form.offer?.(b.rows);
           $('keep').replaceChildren(form.node);
-          if (form.offer) another.before(el('p', '', 'These are its departures now. If they look right, keep the stop below.'));
+          if (form.offer) another.before(el('p', '', 'These are its departures now. If they look right, ', link('#keep', 'keep this stop'), '.'));
         });
       }
-      form?.offer?.(b.rows.map((r) => r.line));
+      form?.offer?.(b.rows);
     },
     empty: () => [],
   });

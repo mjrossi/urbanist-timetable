@@ -42,9 +42,8 @@ func departuresCommand() *cli.Command {
 			"With --static or --realtime there is no source. Flags replace a board's\n" +
 			"settings, including those of stops' fallbacks. Times marked * are\n" +
 			"timetabled, without a live prediction. Times are the stop's own, with\n" +
-			"the zone named where it differs from yours. A board whose stops are in\n" +
-			"different zones shows your time, with your zone named. The --json shape may change\n" +
-			"before 1.0.\n\n" +
+			"its zone. A board whose stops are in different zones shows your time, with\n" +
+			"yours. The --json shape may change before 1.0.\n\n" +
 			"   urbanist-timetable departures\n" +
 			"   urbanist-timetable departures mta-subway 127N\n" +
 			"   urbanist-timetable departures mta-subway 127N --lines 1,2,3 --watch\n" +
@@ -71,6 +70,8 @@ func departuresCommand() *cli.Command {
 			&cli.BoolFlag{Name: "watch", Usage: "redraw every --interval until stopped"},
 			&cli.DurationFlag{Name: "interval", Value: 30 * time.Second, Usage: "time between redraws with --watch"},
 			&cli.StringSliceFlag{Name: "realtime", Usage: "a GTFS-Realtime TripUpdates URL, instead of a system"},
+			// Scripts written for v0.12 pass it.
+			&cli.BoolFlag{Name: "show-timezone", Hidden: true},
 			&cli.StringFlag{Name: "static", Usage: "a GTFS schedule zip, alone or with --realtime, instead of a system"},
 		},
 		Action: departures,
@@ -79,6 +80,9 @@ func departuresCommand() *cli.Command {
 
 func departures(ctx context.Context, c *cli.Command) error {
 	w := c.Root().Writer
+	if c.IsSet("show-timezone") {
+		fmt.Fprintln(c.Root().ErrWriter, "warning: --show-timezone does nothing now, since the time zone always shows, and a later version will refuse it")
+	}
 	watching := c.Bool("watch")
 	switch {
 	case watching && c.Bool("json"):

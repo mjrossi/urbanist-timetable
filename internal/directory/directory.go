@@ -257,7 +257,7 @@ func (d *Directory) Search(ctx context.Context, words string) (Results, error) {
 		if u, ok := s.Options["static_url"].(string); ok {
 			known[u] = true
 		}
-		text := strings.Join([]string{s.ID, s.Agency, s.Name, s.City, s.Country}, " ")
+		text := strings.Join(append([]string{s.ID, s.Agency, s.Name, s.City, s.Country}, s.Aliases...), " ")
 		texts = append(texts, text)
 		if matches(text, words) {
 			found = append(found, catalogSystem(s))

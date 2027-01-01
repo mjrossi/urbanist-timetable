@@ -43,6 +43,23 @@ func (p town) Departures(_ context.Context, q transit.Query) ([]transit.Departur
 	}, nil
 }
 
+// initialed has a line whose ID is not its name.
+type initialed struct{ town }
+
+func (initialed) Departures(_ context.Context, q transit.Query) ([]transit.Departure, error) {
+	return []transit.Departure{{StopID: q.StopID, Line: transit.Line{ID: "Red", ShortName: "Red Line"}, Scheduled: q.Now.Add(time.Minute), Status: transit.StatusScheduled}}, nil
+}
+
+// A board's lines can hold IDs, which a page has to recognize.
+func TestLinesHaveTheirID(t *testing.T) {
+	h, _ := handler(t, src, map[string]transit.Provider{"town": initialed{}}, nil)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/systems/town/departures?stop=S", nil))
+	if want := `"line":{"name":"Red Line","id":"Red"}`; !strings.Contains(w.Body.String(), want) {
+		t.Errorf("%d %s, want %s in it", w.Code, w.Body, want)
+	}
+}
+
 func (town) SearchStops(_ context.Context, search string) ([]transit.Stop, error) {
 	if search != "central" {
 		return nil, nil

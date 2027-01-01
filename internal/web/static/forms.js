@@ -13,11 +13,11 @@ export const worded = (v) => (typeof v === 'boolean' ? yesNo(v) : text(v).replac
 // setting has the one that the command line shows. short is a narrow field, and
 // empty stands in one that has no value.
 const words = {
-  name: { label: 'Name', help: 'Up to 32 letters, digits, - or _.' },
+  name: { label: 'Name', help: 'Up to 32 letters, digits, - or _. Spaces become -.' },
   lines: { label: 'Lines', help: 'None picked means all of them.' },
   min_lead: { label: 'Walk to the stop', help: 'Hides departures sooner than this, such as 5m.', short: true },
   per_row: { label: 'Times in a row', help: 'How many departures to show for each line.', short: true },
-  headsigns: { label: 'Destinations', help: 'Only departures whose destination contains one of these. One on each line.' },
+  headsigns: { label: 'Destinations', help: 'For one direction, pick where it goes. None picked means all of them, and a part of a name is enough.' },
   directions: { label: 'Directions', help: 'Only these, as the agency names them, such as Westbound. One on each line.' },
   keep_canceled: { label: 'Show canceled trips', help: 'Struck through.' },
   window: { label: 'How far ahead to look', help: 'Such as 90m or 2h.', short: true },
@@ -65,7 +65,8 @@ function textField(s, w) {
       return pairs.every(([long, short]) => long && short) ? Object.fromEntries(pairs) : node.value;
     },
   }[s.kind];
-  return { single: true, nodes: [node], input: node, get: get ?? (() => node.value.trim() || null), set: (v) => (node.value = text(v)) };
+  const typed = () => node.value.trim();
+  return { single: true, nodes: [node], input: node, get: get ?? (() => (s.key === 'name' ? nameOf(typed()) : typed()) || null), set: (v) => (node.value = text(v)) };
 }
 
 function yesNoField(s) {
@@ -93,37 +94,96 @@ function choiceField(s, w, id) {
   };
 }
 
-// linesField has a tag for each line that is set or, by offer, known to leave
-// from the stop, and a field for others.
-function linesField() {
-  const other = input({ type: 'text', className: 'other', placeholder: 'Another line' });
-  other.setAttribute('aria-label', 'Another line');
+// A name that the server takes as it is. Others are made into one.
+const plainName = /^[\w-]+$/;
+
+// slug is about what the server names a board after a stop.
+export const slug = (name) =>
+  name
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '');
+
+const nameOf = (typed) => (!typed || plainName.test(typed) ? typed : slug(typed) || typed);
+
+const alike = (a, b) => a.toLowerCase() === b.toLowerCase();
+
+// What the fields with tags differ in. covers tells whether a value in the file
+// means what is offered under another name. Where one value can cover several,
+// it keeps its own tag. split takes what is typed apart.
+const tagged = {
+  // The file can have a line's ID where the offer has its name.
+  lines: { another: 'Another line', draw: badge, one: true, covers: (value, line) => alike(value, line.id ?? ''), split: (typed) => typed.split(',') },
+  // A part of a destination is enough, and a destination can have a comma.
+  headsigns: { another: 'Another destination', draw: (d) => el('span', '', d.name), one: false, covers: (value, d) => d.name.toLowerCase().includes(value.toLowerCase()), split: (typed) => [typed] },
+};
+
+// tagsField has a tag for each value that is set or, by offer, known to leave
+// from the stop, and a field for others. A tag's values are as the file has
+// them, and stay so.
+function tagsField({ another, draw, one, covers, split }) {
+  const other = input({ type: 'text', className: 'other', placeholder: another });
+  other.setAttribute('aria-label', another);
   const box = el('div', 'picks', other);
-  const tags = new Map();
-  const tag = (line, on) => {
-    let t = tags.get(line.name);
-    if (!t) {
-      t = { box: input({ type: 'checkbox' }), label: el('label') };
-      t.label.append(t.box, badge(line));
-      tags.set(line.name, t);
-      other.before(t.label);
-    } else if (line.color) t.label.lastChild.replaceWith(badge(line));
-    if (on !== undefined) t.box.checked = on;
+  const order = [];
+  let tags = [];
+  const add = (item, values, on) => {
+    const t = { name: item.name, values, offered: false, box: input({ type: 'checkbox', checked: on }), label: el('label') };
+    t.label.append(t.box, draw(item));
+    tags.push(t);
+    other.before(t.label);
+    return t;
   };
+  const named = (name) => tags.find((t) => alike(t.name, name));
+  const place = (v) => (order.includes(v) ? order.indexOf(v) : order.length);
   return {
     nodes: [box],
     input: other,
     get: () => {
-      const names = [...tags].filter(([, t]) => t.box.checked).map(([name]) => name);
-      for (const n of other.value.split(',').map((n) => n.trim())) if (n && !names.includes(n)) names.push(n);
-      return names.length ? names : null;
+      const out = tags.filter((t) => t.box.checked).flatMap((t) => (t.values.length ? t.values : [t.name]));
+      out.sort((a, b) => place(a) - place(b));
+      for (const v of split(other.value).map((v) => v.trim())) if (v && !out.includes(v)) out.push(v);
+      return out.length ? out : null;
     },
-    set: (v) => {
+    set: (values) => {
       other.value = '';
-      for (const t of tags.values()) t.box.checked = false;
-      for (const name of v ?? []) tag({ name }, true);
+      for (const t of tags) t.box.checked = false;
+      for (const v of values ?? []) {
+        order.push(v);
+        const t = tags.find((t) => t.values.includes(v)) ?? named(v);
+        if (t) t.box.checked = true;
+        else add({ name: v }, [v], true);
+      }
     },
-    offer: (lines) => lines.forEach((l) => tag(l)),
+    offer: (items) => {
+      for (const item of items) {
+        let t = named(item.name);
+        // One line's ID can be another's name, and the name counts first.
+        const same = tags.find((o) => o !== t && !o.offered && !items.some((i) => alike(i.name, o.name)) && o.values.some((v) => covers(v, item)));
+        if (same && !one) {
+          if (!t && same.box.checked) continue;
+        } else if (same && t) {
+          if (same.box.checked) {
+            t.values.push(...same.values);
+            t.box.checked = true;
+          }
+          same.label.remove();
+          tags = tags.filter((o) => o !== same);
+        } else if (same) {
+          t = same;
+          t.name = item.name;
+        }
+        t ??= add(item, [], false);
+        t.offered = true;
+        t.label.lastChild.replaceWith(draw(item));
+      }
+    },
+    // limit hides the tags that are neither picked nor in names.
+    limit: (names) => {
+      for (const t of tags) t.label.hidden = !t.box.checked && !names.some((n) => alike(n, t.name));
+    },
   };
 }
 
@@ -139,7 +199,7 @@ export function field(s, value, { at = s.key, locked } = {}) {
     const out = el('output', '', shown || (s.kind === 'yes/no' ? yesNo(s.default) : w.empty ?? (text(s.default) || 'Not set')));
     return { at, key: s.key, node: el('div', 'field locked', el('div', '', el('span', 'label', w.label), ...about), out), changed: () => false };
   }
-  const f = s.key === 'lines' ? linesField() : s.kind === 'yes/no' ? yesNoField(s) : s.choices ? choiceField(s, w, id) : textField(s, w);
+  const f = tagged[s.key] ? tagsField(tagged[s.key]) : s.kind === 'yes/no' ? yesNoField(s) : s.choices ? choiceField(s, w, id) : textField(s, w);
   const error = Object.assign(el('p', 'error'), { id: `${id}-error`, hidden: true });
   let node;
   if (f.single) {
@@ -178,21 +238,64 @@ export function field(s, value, { at = s.key, locked } = {}) {
     const shown = worded(first) || text(s.default) || 'empty';
     other.textContent = `Now ${shown} in the file. Saving puts yours in its place.`;
   };
-  return { at, key: s.key, label: w.label, node, first, meanwhile, get: f.get, set: f.set, offer: f.offer, fail, changed: () => !same(f.get(), first) };
+  return { at, key: s.key, label: w.label, node, first, meanwhile, get: f.get, set: f.set, offer: f.offer, limit: f.limit, fail, changed: () => !same(f.get(), first) };
 }
 
 // more is fields that are seldom needed.
 export const more = (title, fields) => (fields.length ? [el('details', '', el('summary', '', title), ...fields.map((f) => f.node))] : []);
 
-// offerLines adds the lines that leave from a stop to the field of its lines.
-export async function offerLines(f, system, stop) {
-  if (!f?.offer) return;
+// leaving is what leaves from a stop now, as rows, or nothing if that is not known.
+export async function leaving(system, stop) {
   try {
     const r = await load(`/systems/${encodeURIComponent(system)}/departures?${new URLSearchParams({ stop })}`, AbortSignal.timeout(60_000));
-    f.offer(r.boards.flatMap((b) => b.rows.map((row) => row.line)));
+    return r.boards.flatMap((b) => b.rows);
   } catch {
-    // Lines can still be typed.
+    // Lines and destinations can still be typed.
+    return [];
   }
+}
+
+// How many rows each layout has on the clock, or lines for the grid.
+const room = { departure: 1, rows: 2, grid: 4 };
+
+// guide returns what to call when a form changes or the rows of its stops do.
+// It offers the lines and destinations of those rows, and says under the
+// layout when the clock has no room for all that are picked. board has the
+// board's fields, and each of stops its own in fields.
+export function guide(board, stops) {
+  const field = (list, key) => list.find((f) => f.key === key && f.get);
+  const value = (list, key) => field(list, key)?.get() ?? null;
+  const among = (picked, test) => !picked || picked.some(test);
+  const layout = field(board, 'clock.layout');
+  const note = el('p', 'room');
+  note.setAttribute('role', 'status');
+  layout?.node.append(note);
+  return () => {
+    const all = new Set();
+    const shape = value(board, 'clock.layout') ?? 'departure';
+    const group = value(board, 'clock.group');
+    for (const { fields, rows } of stops) {
+      if (!rows.length) continue;
+      const [lines, headsigns] = [field(fields, 'lines'), field(fields, 'headsigns')];
+      lines?.offer?.(rows.map((r) => r.line));
+      const on = rows.filter((r) => among(lines?.get(), (v) => alike(v, r.line.name) || alike(v, r.line.id ?? '')));
+      const names = (list) => [...new Set(list.map((r) => r.headsign).filter(Boolean))];
+      headsigns?.offer?.(names(rows).map((name) => ({ name })));
+      headsigns?.limit?.(names(on));
+      for (const r of on) {
+        if (!among(headsigns?.get(), (v) => r.headsign.toLowerCase().includes(v.toLowerCase()))) continue;
+        if (!among(value(fields, 'directions'), (v) => alike(v, r.direction ?? ''))) continue;
+        const way = group === 'direction' && r.direction ? [r.direction] : [r.headsign, r.direction];
+        all.add(JSON.stringify(shape === 'grid' ? [r.line.name] : [r.line.name, ...way]));
+      }
+    }
+    const fits = shape === 'rows' ? Math.min(room.rows, Number(value(board, 'clock.max_rows')) || room.rows) : room[shape];
+    // With a row for each train, the clock is meant to show only the next ones.
+    const short = value(board, 'clock.show') !== false && group !== 'train' && all.size > fits;
+    const what = shape === 'grid' ? 'lines' : 'lines and destinations';
+    const text = short ? `The clock has room for ${fits} of the ${all.size} ${what} that leave now. Pick fewer, or another layout.` : '';
+    if (note.textContent !== text) note.textContent = text;
+  };
 }
 
 const layouts = {

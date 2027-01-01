@@ -45,9 +45,12 @@ type System struct {
 	Agency string `toml:"agency"`
 	// Name is the system's name within the agency, such as "Subway", or
 	// empty when the entry covers all of the agency.
-	Name    string `toml:"name"`
-	City    string `toml:"city"`
-	Country string `toml:"country"`
+	Name string `toml:"name"`
+	City string `toml:"city"`
+	// Aliases are other names that people search for the system or its city
+	// by, such as "NYC".
+	Aliases []string `toml:"aliases"`
+	Country string   `toml:"country"`
 	// Modes lists the modes the system serves, for display.
 	Modes    []string `toml:"modes"`
 	Provider string   `toml:"provider"`

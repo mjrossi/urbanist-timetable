@@ -108,11 +108,12 @@ func TestSearch(t *testing.T) {
 		// realtime systems rank above the schedule-only variant.
 		"agency with several systems": {words: "mta", want: []string{"mta-subway", "mdb-507", "mdb-511", "mdb-512"}},
 		// Metro-North is listed under its own name, not MTA's.
-		"system name":    {words: "metro-north", want: []string{"mdb-524"}},
-		"acronym":        {words: "hsl", want: []string{"hsl"}},
-		"accent-folded":  {words: "lisboa", without: []string{"mdb-2027", "tld-716"}},
-		"place":          {words: "san mateo", want: []string{"mdb-54"}},
-		"national feeds": {words: "ovapi", want: []string{"mdb-1077"}},
+		"system name":       {words: "metro-north", want: []string{"mdb-524"}},
+		"acronym":           {words: "hsl", want: []string{"hsl"}},
+		"accent-folded":     {words: "lisboa", without: []string{"mdb-2027", "tld-716"}},
+		"place":             {words: "san mateo", want: []string{"mdb-54"}},
+		"a city's initials": {words: "nyc subway", want: []string{"mta-subway", "mdb-511"}},
+		"national feeds":    {words: "ovapi", want: []string{"mdb-1077"}},
 	}
 	d := newServer(t).directory(t.TempDir(), "")
 	for name, tt := range tests {
