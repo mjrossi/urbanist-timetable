@@ -180,6 +180,17 @@ func (a *App) open(file *config.File, names []string, tolerant bool, prev Saved)
 	}
 	out := Saved{Providers: map[string]transit.Provider{}, Broken: map[string]error{}, opened: map[string]opened{}, earlier: map[string]opened{}}
 	toOpen := blocksFor(cfg, saved)
+	for _, name := range slices.Sorted(maps.Keys(toOpen)) {
+		err := a.allowed(file, name)
+		if err == nil {
+			continue
+		}
+		if !tolerant {
+			return Saved{}, err
+		}
+		out.opened[name] = opened{provider: source.Failing(err), settings: toOpen[name], err: err}
+		delete(toOpen, name)
+	}
 	for name, settings := range toOpen {
 		for _, o := range []opened{prev.opened[name], prev.earlier[name]} {
 			if o.provider != nil && reflect.DeepEqual(o.settings, settings) {

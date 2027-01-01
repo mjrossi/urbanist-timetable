@@ -19,6 +19,9 @@ import (
 // OpenSource opens the block, system or provider type called name. only is set
 // when its keys are missing, and p gives its schedule alone.
 func (a *App) OpenSource(ctx context.Context, file *config.File, name string) (p transit.Provider, only *ScheduleOnly, err error) {
+	if err := a.allowed(file, name); err != nil {
+		return nil, nil, err
+	}
 	o := a.Opener()
 	p, err = o.Open(ctx, file, name)
 	if vars := MissingVars(err); len(vars) > 0 {
@@ -49,6 +52,17 @@ func MissingVars(err error) []string {
 // OpenNew opens the system of a board to add. When its keys are missing, p is
 // its schedule alone, or nil if that needs a key too.
 func (a *App) OpenNew(ctx context.Context, file *config.File, sys directory.System, b directory.Block) (p transit.Provider, missing []string, err error) {
+	if a.Rules.NoSections {
+		if sys.Source == directory.SourceGiven {
+			return nil, nil, &NotOfferedError{ID: sys.ID}
+		}
+		file = &config.File{}
+	}
+	if sys.Source != directory.SourceGiven {
+		if err := a.allowedSystem(sys.ID); err != nil {
+			return nil, nil, err
+		}
+	}
 	if missing = a.MissingFor(file, sys, b); len(missing) > 0 {
 		p, err = a.Opener().OpenSchedule(b)
 		return p, missing, err
@@ -59,6 +73,9 @@ func (a *App) OpenNew(ctx context.Context, file *config.File, sys directory.Syst
 
 // OpenNamed is OpenNew for a system as a board in file names it.
 func (a *App) OpenNamed(ctx context.Context, file *config.File, name string) (p transit.Provider, missing []string, err error) {
+	if err := a.allowed(file, name); err != nil {
+		return nil, nil, err
+	}
 	if _, ok := file.Blocks()[name]; ok {
 		p, err = a.Opener().Open(ctx, file, name)
 		return p, nil, err
@@ -190,24 +207,27 @@ func (e *UnknownSystemError) Unwrap() error { return catalog.ErrUnknownSystem }
 // ResolveSystem finds a system by catalog or directory ID. The error for an ID
 // that is neither is an *UnknownSystemError.
 func (a *App) ResolveSystem(ctx context.Context, id string) (directory.System, directory.Block, error) {
+	if err := a.allowedSystem(id); err != nil {
+		return directory.System{}, directory.Block{}, err
+	}
 	sys, b, err := a.Dir.Resolve(ctx, id)
 	if errors.Is(err, catalog.ErrUnknownSystem) {
-		err = unknownSystem(id)
+		err = a.unknownSystem(id)
 	}
 	return sys, b, err
 }
 
-func unknownSystem(id string) *UnknownSystemError {
+func (a *App) unknownSystem(id string) *UnknownSystemError {
 	e := &UnknownSystemError{ID: id}
-	if to, ok := catalog.Renamed(id); ok {
-		e.Renamed = to
-		return e
-	}
 	// Without the catalog there is only no suggestion.
-	all, _ := catalog.All()
+	all, _ := a.Offered()
 	ids := make([]string, len(all))
 	for i, s := range all {
 		ids[i] = s.ID
+	}
+	if to, ok := catalog.Renamed(id); ok && slices.Contains(ids, to) {
+		e.Renamed = to
+		return e
 	}
 	e.Suggestion = suggest.Closest(id, ids)
 	return e

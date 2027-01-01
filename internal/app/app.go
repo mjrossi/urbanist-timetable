@@ -21,6 +21,8 @@ type App struct {
 	Now     func() time.Time
 	// Env finds the systems' keys. Nil reads the environment.
 	Env config.Lookup
+	// Rules limit which systems may be used.
+	Rules Rules
 	// Pool shares open systems among configurations and searches, for a program
 	// that keeps running. Nil opens each anew.
 	Pool *source.Pool
