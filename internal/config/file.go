@@ -295,6 +295,24 @@ func (f *File) ConfigWithoutKeys(lookup func(string) (string, bool)) (cfg *Confi
 	return cfg, missing, nil
 }
 
+// ConfigForClock is ConfigWithoutKeys with usable settings for the clock: a
+// variable that those need is an error when it is not set.
+func (f *File) ConfigForClock(lookup func(string) (string, bool)) (cfg *Config, missing map[string][]string, err error) {
+	lacking := map[string]bool{}
+	clock := f.cfg.Clock
+	clock.expand(expander(lookup, lacking))
+	if err := missingError(lacking); err != nil {
+		return nil, nil, fmt.Errorf("config: %w", err)
+	}
+	cfg, missing, err = f.ConfigWithoutKeys(lookup)
+	if err != nil {
+		return nil, nil, err
+	}
+	// Variables that are set but empty have a stand-in there.
+	cfg.Clock.URL, cfg.Clock.Username, cfg.Clock.Password = clock.URL, clock.Username, clock.Password
+	return cfg, missing, nil
+}
+
 // Parse decodes, expands and validates a file's contents.
 func Parse(b []byte, lookup func(string) (string, bool)) (*Config, error) {
 	f, err := Decode(b)

@@ -70,16 +70,7 @@ func configCommand() *cli.Command {
 	}
 }
 
-// loadConfig loads the whole configuration, for commands that need one.
-func loadConfig(c *cli.Command) (*config.Config, error) {
-	file, err := readConfig(c)
-	if err != nil {
-		return nil, err
-	}
-	return file.Config(os.LookupEnv)
-}
-
-// readConfig is loadConfig without the checks and the environment.
+// readConfig reads the configuration without the checks and the environment.
 func readConfig(c *cli.Command) (*config.File, error) {
 	path := c.String("config")
 	file, err := config.Read(path)

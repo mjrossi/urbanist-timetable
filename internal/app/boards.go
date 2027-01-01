@@ -191,6 +191,21 @@ func (a *App) open(file *config.File, names []string, tolerant bool, prev Saved)
 	return out, nil
 }
 
+// OpenBoards opens the systems that cfg's boards read. missing lists the
+// variables that sections lack, as from config.File.ConfigForClock: those give
+// what works without them.
+func (a *App) OpenBoards(cfg *config.Config, missing map[string][]string) (map[string]transit.Provider, error) {
+	all := map[string]opened{}
+	if err := a.openWithoutKeys(blocksFor(cfg, cfg.Boards), missing, false, all); err != nil {
+		return nil, err
+	}
+	out := make(map[string]transit.Provider, len(all))
+	for name, o := range all {
+		out[name] = o.provider
+	}
+	return out, nil
+}
+
 // openWithoutKeys opens blocks into out. One whose keys are missing gives its
 // schedule, or fails only the boards that read it.
 func (a *App) openWithoutKeys(blocks map[string]map[string]any, missing map[string][]string, tolerant bool, out map[string]opened) error {

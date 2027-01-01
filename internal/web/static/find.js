@@ -1,4 +1,4 @@
-import { $, aftermath, badge, block, crumbs, el, follow, leave, link, load, notice, outside, Refusal, send, show, sources } from './parts.js';
+import { $, aftermath, badge, block, crumbs, el, follow, keySteps, leave, link, load, notice, outside, Refusal, send, show, sources } from './parts.js';
 import { field as settingField, guide, place, slug, unreachable } from './forms.js';
 
 const params = new URLSearchParams(location.search);
@@ -75,7 +75,7 @@ function lookup({ id, label, eyebrow, title, hint, help, busy, find, more = [], 
 
 function agencyItem(s) {
   const data = s.data === 'realtime' ? 'Live times' : 'Schedule only';
-  const key = s.unset?.length || (s.needs?.length && !s.unset && s.source !== 'catalog') ? ', needs a key' : '';
+  const key = s.unset?.length ? ', needs a key' : '';
   return item(address({ system: s.id }), s.title, s.place || s.id, el('span', s.data === 'realtime' ? 'side on' : 'side', data + key));
 }
 
@@ -134,7 +134,8 @@ function stopItem(s) {
   return item(address({ system, stop: s.id }), s.name, sub, el('span', 'side', ...tags(s.lines)));
 }
 
-const needs = (s) => `Live times need ${s.unset.join(' and ')}, which ${s.unset.length > 1 ? 'are' : 'is'} not set where Urbanist Timetable runs.`;
+// keyOf is the key that s lacks, for keySteps, or null.
+const keyOf = (s) => (s.unset?.length ? { unset: s.unset, url: s.key_info || s.info_url, schedule: s.schedule_without } : null);
 
 async function describe() {
   try {
@@ -155,9 +156,12 @@ async function stops() {
     return;
   }
   $('rail').append(block('The agency', el('p', 'title', s.title), ...(s.place ? [el('p', '', s.place)] : []), ...(loaded[s.via] ? [el('p', '', loaded[s.via])] : []), el('p', '', link('/find', 'Choose another'))));
-  if (s.unset?.length) {
-    const p = el('p', 'none', needs(s), ' ', outside(s.key_info || s.info_url, 'Get a key'));
-    root.append(p);
+  const key = keyOf(s);
+  if (key?.schedule) root.append(el('p', 'none', 'Live times need a key. You can save a stop now, with its timetable, and add the key later. ', outside(key.url, 'Get a key')));
+  else if (key) {
+    // Its stops cannot be searched without the key either.
+    root.append(el('h1', 'sr', s.title), el('div', 'notice', keySteps(key)));
+    return;
   }
   lookup({
     id: 'stop',
@@ -189,7 +193,7 @@ const loaded = {
 };
 
 // keepForm saves the stop as a board.
-async function keepForm(title) {
+async function keepForm(title, key) {
   let config;
   try {
     config = await load('/config', AbortSignal.timeout(20_000));
@@ -231,7 +235,8 @@ async function keepForm(title) {
       const { version } = await load('/config', AbortSignal.timeout(20_000));
       const r = await send('POST', '/boards', version, body);
       const where = config.clock && body.on_clock ? ' The clock shows it within a few seconds.' : '';
-      leave({ text: `Saved ${r.board}.${r.unset?.length ? '' : where}`, board: r.board, notes: aftermath(r) }, '/');
+      const shows = !key || key.schedule;
+      leave({ text: `Saved ${r.board}.${shows ? where : ''}`, board: r.board, notes: key ? (r.notes ?? []) : aftermath(r), key }, '/');
     } catch (e) {
       save.disabled = false;
       save.textContent = 'Save board';
@@ -263,7 +268,7 @@ async function departures() {
         described.then(async (s) => {
           // An unknown stop is not worth keeping; one that lacks a key is.
           if (b.error && !s.unset?.length) return;
-          form = await keepForm(b.title);
+          form = await keepForm(b.title, keyOf(s));
           form.offer?.(b.rows);
           $('keep').replaceChildren(form.node);
           if (form.offer) another.before(el('p', '', 'These are its departures now. If they look right, ', link('#keep', 'keep this stop'), '.'));
@@ -276,7 +281,8 @@ async function departures() {
   const s = await described;
   where(s.title);
   $('rail').append(about);
-  if (s.unset?.length) root.append(el('p', 'none', needs(s), ' ', outside(s.key_info || s.info_url, 'Get a key')));
+  const key = keyOf(s);
+  if (key) $('rail').append(block('Its key', keySteps(key)));
 }
 
 if (system && stop) departures();

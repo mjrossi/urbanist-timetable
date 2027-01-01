@@ -1,6 +1,7 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"log/slog"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/mjrossi/urbanist-timetable/internal/app"
 	"github.com/mjrossi/urbanist-timetable/internal/config"
+	"github.com/mjrossi/urbanist-timetable/internal/source"
 	"github.com/mjrossi/urbanist-timetable/pkg/awtrix"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit"
 )
@@ -556,5 +558,28 @@ func TestLiveFollowsAChangedFallback(t *testing.T) {
 		b.provs = map[string]transit.Provider{"demo": b.provs["demo"], "other": &counting{}}
 		b.must(withFallback("f2"))
 		check("another provider", 3)
+	})
+}
+
+// A system whose key is not set stops neither the clock nor other changes.
+func TestLiveWithoutAKey(t *testing.T) {
+	t.Setenv("CTA_API_KEY", "")
+	synctest.Test(t, func(t *testing.T) {
+		b := newBench(t)
+		b.provs["cta"] = source.Failing(errors.New("no key"))
+		var log bytes.Buffer
+		b.live.opts.Log = slog.New(slog.NewTextHandler(&log, nil))
+		b.must(clockAt("one") + demoSystems + boardOf("a", "demo", "") + boardOf("keyed", "cta", ""))
+		b.shows("one", "a")
+		if diff := cmp.Diff(app.ClockState{Running: true, Sent: true}, b.live.State()); diff != "" {
+			t.Errorf("state (-want +got):\n%s", diff)
+		}
+		b.must(clockAt("one") + demoSystems + boardOf("b", "demo", "") + boardOf("keyed", "cta", ""))
+		b.shows("one", "b")
+		b.cancel()
+		b.live.Wait()
+		if n := strings.Count(log.String(), "CTA_API_KEY"); n != 1 {
+			t.Errorf("the variable is logged %d times, want once:\n%s", n, log.String())
+		}
 	})
 }

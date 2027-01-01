@@ -12,7 +12,7 @@ curl http://127.0.0.1:8080/api/v1/departures
 | `/api/v1/departures` | Every saved board; `?board=NAME` gives one |
 | `/api/v1/agencies?q=` | Systems by agency, name or place, as `agencies` finds them |
 | `/api/v1/systems` | The verified systems |
-| `/api/v1/systems/ID` | One system, the keys it needs and which are not set |
+| `/api/v1/systems/ID` | One system, the keys it needs, which are not set (`unset`), and whether its timetable works without them (`schedule_without`) |
 | `/api/v1/systems/ID/stops?q=` | Stops by name or ID, at most 50; `more` counts the rest |
 | `/api/v1/systems/ID/departures?stop=` | Departures at any stop |
 | `/api/v1/status` | How the configuration and the clock are doing |
@@ -88,13 +88,16 @@ mean few more requests to the agencies.
 ```json
 {
   "configuration": { "loaded_at": "2027-01-04T11:40:02-05:00", "unset": ["TRANSITLAND_API_KEY"] },
-  "clock": { "state": "kept", "sent": true, "unset": ["TRANSITLAND_API_KEY"], "error": "TRANSITLAND_API_KEY is not set where Urbanist Timetable runs." },
-  "quota": [{ "systems": ["ferry"], "requests_per_month": 21600, "quota": 50000, "over": false }]
+  "clock": { "state": "kept", "sent": true, "unset": ["AWTRIX_PASSWORD"], "error": "AWTRIX_PASSWORD is not set where Urbanist Timetable runs." },
+  "quota": [{ "systems": ["ferry"], "requests_per_month": 21600, "quota": 50000, "over": false }],
+  "keys": [{ "name": "TRANSITLAND_API_KEY", "set": false }]
 }
 ```
 
 - `loaded_at` is when the configuration in use was read. `error` says why a later
   one is not used, and `unset` lists variables that the environment lacks.
+- `keys` are the variables that the boards' systems need, whether each is set, and
+  the `url` to get one where known. Never their values.
 - The clock's `state` is `off` without a clock or boards, `running`, `failing` when
   it did not take the last update, `not started`, or `kept` when it goes on with an
   earlier configuration. `sent` is true once it has taken one. Its `error`, or the

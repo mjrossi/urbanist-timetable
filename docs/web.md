@@ -269,7 +269,7 @@ fewer lines and destinations than the pages: one, two or four, by
 [layout](./clock.md#layouts). Where you choose the layout, a note says when a board has
 more than that.
 
-If the clock cannot start, for example because its password's variable is not set, the
+If the clock cannot start, for example because the variable of its password is not set, the
 pages still work, and Settings says what is missing.
 
 ## Changing the file yourself
@@ -287,7 +287,9 @@ it at their next refresh.
   it, the page says so, and the log says what is wrong. The same goes for deleting
   the file. Removing every board from it does clear the clock.
 - **A variable that is not set** is named on the boards that need it. The clock
-  keeps its earlier boards until every variable is set.
+  shows those boards from the timetable, or leaves them off when that needs the
+  key too. A system without such a timetable, such as Metro de Lisboa, needs its key
+  before its stops can be searched. Settings lists the keys that your boards use, and which are not set.
 - **Restart `serve`** after setting a variable, since a program reads its
   environment once, and after changing one of the settings below.
 

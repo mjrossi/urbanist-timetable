@@ -99,16 +99,38 @@ func (o Opener) OpenSystem(ctx context.Context, file *config.File, sys directory
 // OpenSchedule opens only the schedule of b, a system whose keys are not
 // set. It returns nil when b has none, or none that opens without a key.
 func (o Opener) OpenSchedule(b directory.Block) (transit.Provider, error) {
-	typ, from := b.Type, b.Options
-	if sys, ok := catalog.Get(b.System); ok {
-		typ, from = sys.Provider, sys.Options
+	typ, settings := reads("", b.Settings())
+	return o.openSchedule(typ, settings)
+}
+
+// HasSchedule reports whether the block called name, as written, has a schedule
+// that opens without a key.
+func HasSchedule(name string, settings map[string]any) bool {
+	return scheduleURL(reads(name, settings)) != ""
+}
+
+// reads is the provider type and the options of the block called name, with its
+// system's own. Variables are left as they are.
+func reads(name string, settings map[string]any) (typ string, options map[string]any) {
+	id, typ := catalog.Identify(name, settings)
+	if sys, ok := catalog.Get(id); ok {
+		return sys.Provider, sys.Merge(settings)
 	}
-	return o.openSchedule(typ, from)
+	return typ, settings
+}
+
+// scheduleURL is the address of a schedule that needs no key, or empty.
+func scheduleURL(typ string, settings map[string]any) string {
+	static, _ := settings["static_url"].(string)
+	if typ != "gtfsrt" || strings.Contains(static, "${") {
+		return ""
+	}
+	return static
 }
 
 func (o Opener) openSchedule(typ string, settings map[string]any) (transit.Provider, error) {
-	static, _ := settings["static_url"].(string)
-	if typ != "gtfsrt" || static == "" || strings.Contains(static, "${") {
+	static := scheduleURL(typ, settings)
+	if static == "" {
 		return nil, nil
 	}
 	return providers.Open("schedule", map[string]any{"type": typ, "static_url": static}, o.Options...)
@@ -118,13 +140,12 @@ func (o Opener) openSchedule(typ string, settings map[string]any) (transit.Provi
 // variables it needs: its schedule, or else a provider that only reports them,
 // so that one system does not stop the others.
 func (o Opener) OpenWithoutKeys(name string, settings map[string]any, vars []string) (p transit.Provider, hasSchedule bool, err error) {
-	id, typ := catalog.Identify(name, settings)
+	id, _ := catalog.Identify(name, settings)
 	var missing error = &config.MissingEnvError{Names: vars}
 	if sys, ok := catalog.Get(id); ok {
-		typ, settings = sys.Provider, sys.Merge(settings)
 		missing = &MissingKeysError{ID: id, Vars: vars, KeyURL: sys.InfoURL}
 	}
-	if p, err = o.openSchedule(typ, settings); p != nil || err != nil {
+	if p, err = o.openSchedule(reads(name, settings)); p != nil || err != nil {
 		return p, p != nil, err
 	}
 	return Failing(missing), false, nil

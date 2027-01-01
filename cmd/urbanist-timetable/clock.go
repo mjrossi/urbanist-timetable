@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -47,24 +48,29 @@ func stateFlag() cli.Flag {
 }
 
 // clockConfig loads the configuration for the commands that need a clock.
-func clockConfig(c *cli.Command) (*config.Config, error) {
-	cfg, err := loadConfig(c)
+// missing are the variables that [providers] sections lack.
+func clockConfig(c *cli.Command) (cfg *config.Config, missing map[string][]string, err error) {
+	file, err := readConfig(c)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
+	}
+	cfg, missing, err = file.ConfigForClock(os.LookupEnv)
+	if err != nil {
+		return nil, nil, err
 	}
 	if err := cfg.RequireClock(); err != nil {
-		return nil, fmt.Errorf("config: %w", err)
+		return nil, nil, fmt.Errorf("config: %w", err)
 	}
-	return cfg, nil
+	return cfg, missing, nil
 }
 
 func runBoards(ctx context.Context, c *cli.Command) error {
 	log := newLogger(c)
-	cfg, err := clockConfig(c)
+	cfg, missing, err := clockConfig(c)
 	if err != nil {
 		return err
 	}
-	clock, err := service.New(cfg, newApp(c).Opener(), service.Options{State: c.String("state"), Version: version, Log: log})
+	clock, err := service.New(cfg, missing, newApp(c), service.Options{State: c.String("state"), Version: version, Log: log})
 	if err != nil {
 		return err
 	}
@@ -86,7 +92,7 @@ func previewCommand() *cli.Command {
 }
 
 func preview(ctx context.Context, c *cli.Command) error {
-	cfg, err := clockConfig(c)
+	cfg, missing, err := clockConfig(c)
 	if err != nil {
 		return err
 	}
@@ -110,7 +116,7 @@ func preview(ctx context.Context, c *cli.Command) error {
 		}
 	}
 	out := service.NewOutput(cfg, pusher)
-	provs, err := newApp(c).Opener().OpenBlocks(cfg.Providers)
+	provs, err := newApp(c).OpenBoards(cfg, missing)
 	if err != nil {
 		return err
 	}

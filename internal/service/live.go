@@ -48,7 +48,9 @@ type Live struct {
 	cfg   *config.Config
 	provs map[string]transit.Provider
 	// broken is the sections that could not be opened, and why.
-	broken  map[string]error
+	broken map[string]error
+	// missing is the variables that sections lack, as logged last.
+	missing map[string][]string
 	clock   clock
 	out     *clockout.Output
 	boards  map[string]*liveBoard
@@ -139,7 +141,9 @@ func (l *Live) apply(file *config.File, saved app.Saved) error {
 		l.stop()
 		return nil
 	}
-	cfg, err := file.Config(os.LookupEnv)
+	// A system whose keys are not set concerns only its own boards, and saved
+	// has what works of it.
+	cfg, missing, err := file.ConfigForClock(os.LookupEnv)
 	if err != nil {
 		return err
 	}
@@ -167,6 +171,11 @@ func (l *Live) apply(file *config.File, saved app.Saved) error {
 		return err
 	}
 	l.broken = saved.Broken
+	missing = read(cfg, missing)
+	if !reflect.DeepEqual(l.missing, missing) {
+		logMissing(l.ctx, l.opts.Log, missing)
+	}
+	l.missing = missing
 	return nil
 }
 

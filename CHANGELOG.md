@@ -7,6 +7,21 @@ version may break configuration.
 
 ## [Unreleased]
 
+### Added
+
+- The web app shows in the search which systems need a key that is not set, gives the
+  steps to add it on a stop's page and after saving, and lists in Settings the keys
+  that your boards use, as set or not set.
+- In the web app, the message after saving or removing a board closes by itself, unless
+  it says what is left to do.
+
+### Changed
+
+- A key that is not set no longer stops the whole clock, or changes to other boards.
+  The boards that need it show the timetable, or stay off the clock when that needs the
+  key too. `clock run` and `clock preview` do the same. A variable of the clock's own,
+  such as its password's, is still needed.
+
 ### Fixed
 
 - In the web app, the letter beside a board's name points to its fallback while the

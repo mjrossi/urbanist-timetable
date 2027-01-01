@@ -101,7 +101,7 @@ func (e *editor) save(ctx context.Context, w io.Writer, board string, stdout boo
 	}
 	fmt.Fprintf(w, "Saved %s.\n", e.read.Path)
 	if unset := app.NewlyUnset(e.read.File, e.file()); len(unset) > 0 {
-		fmt.Fprintf(w, "Set %s in the environment: without it, commands that use the file fail.\n", strings.Join(unset, " and "))
+		fmt.Fprintf(w, "Set %s in the environment. Until then, a system that needs it gives what it can, and a clock that needs it does not run.\n", strings.Join(unset, " and "))
 	}
 	if e.file().HasClock() {
 		fmt.Fprintln(w, "A running `clock run` reads it when it is restarted.")
