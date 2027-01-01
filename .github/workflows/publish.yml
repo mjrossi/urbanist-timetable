@@ -68,10 +68,10 @@ jobs:
             type=sha,enable=${{ github.ref_type == 'branch' }}
           labels: |
             org.opencontainers.image.title=urbanist-timetable
-            org.opencontainers.image.description=Public transit departures on an AWTRIX NG clock
+            org.opencontainers.image.description=Public transit departures in a terminal, a web browser and on an AWTRIX NG clock
             org.opencontainers.image.licenses=Apache-2.0
           annotations: |
-            org.opencontainers.image.description=Public transit departures on an AWTRIX NG clock
+            org.opencontainers.image.description=Public transit departures in a terminal, a web browser and on an AWTRIX NG clock
             org.opencontainers.image.licenses=Apache-2.0
       - uses: docker/setup-qemu-action@v4
       - uses: docker/setup-buildx-action@v4

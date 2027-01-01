@@ -297,7 +297,6 @@ each give access to everyone's boards, so turn on two-factor sign-in for all thr
   them add their boards there, and delete the old account.
 - **Someone else may have my link, or my phone.** Run `just site-sign-out Sam`, and then
   `just site-invite Sam --again`.
-- **How many boards can I have?** 20.
 
 ## When something is wrong
 
