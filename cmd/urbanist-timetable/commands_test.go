@@ -179,6 +179,20 @@ func TestPreviewPrintsRowsAndPayload(t *testing.T) {
 	}
 }
 
+func TestPreviewLeavesOutBoardsKeptOffTheClock(t *testing.T) {
+	src := demoConfig + "[[boards]]\nname = \"web\"\nsystem = \"demo\"\nstop = \"s2\"\nclock.show = false\n"
+	out, err := runCLI(t, src, "clock", "preview")
+	if err != nil || !strings.Contains(out, "# metro") || strings.Contains(out, "# web") {
+		t.Errorf("err = %v, output %q; want metro alone", err, out)
+	}
+	if out, err = runCLI(t, src, "clock", "preview", "--board", "web"); err != nil || !strings.Contains(out, "# web") {
+		t.Errorf("err = %v, output %q; want the board that was asked for", err, out)
+	}
+	if _, err = runCLI(t, src, "clock", "preview", "--board", "web", "--push"); err == nil || !strings.Contains(err.Error(), "clock.show") {
+		t.Errorf("--push: err = %v, want it refused", err)
+	}
+}
+
 func TestVersionFlag(t *testing.T) {
 	cmd := newRootCommand()
 	var out bytes.Buffer

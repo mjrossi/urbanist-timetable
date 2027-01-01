@@ -13,8 +13,15 @@ version may break configuration.
   phone, a tablet or a computer. It also runs the clock when there is one, so it
   can replace `clock run`. Only this computer can open it unless you say
   otherwise. See [docs/web.md](docs/web.md).
+- Add, change and remove boards in the browser, and change the clock's settings. A
+  change reaches the clock in seconds. The clock's login, feed addresses and
+  `[providers]` sections are edited only in the file. The [API](docs/api.md) does the same.
+- `compose.yaml` runs the web app and the clock on a NAS or home server, without
+  editing anything first.
 - `serve` follows changes to the configuration file, on the pages and on the
   clock, without a restart. A file with a mistake leaves the boards from before it.
+- `show = false` in a board's `[boards.clock]` keeps it off the clock. The web app
+  and `departures` still show it.
 - The web app credits the agencies whose data it shows.
   [docs/data.md](docs/data.md) says what their terms ask of you.
 - `Line.GroupKey` in the library: the same for the lines that riders see as

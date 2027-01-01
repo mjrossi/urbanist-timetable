@@ -78,6 +78,10 @@ func TestSecure(t *testing.T) {
 			if tt.want == http.StatusMisdirectedRequest && !strings.Contains(w.Body.String(), "TIMETABLE_PUBLIC_URL") {
 				t.Errorf("body %q does not say what to set", w.Body)
 			}
+			if tt.method == "POST" && tt.want == http.StatusForbidden &&
+				(w.Header().Get("Content-Type") != "application/problem+json" || !strings.Contains(w.Body.String(), "TIMETABLE_PUBLIC_URL")) {
+				t.Errorf("%s %q does not tell the page what to set", w.Header().Get("Content-Type"), w.Body)
+			}
 			if got := w.Header().Get("WWW-Authenticate") != ""; got != (tt.want == http.StatusUnauthorized) {
 				t.Errorf("asks for a password: %v", got)
 			}

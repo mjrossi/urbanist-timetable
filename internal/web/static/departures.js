@@ -1,13 +1,21 @@
-import { el, follow } from './parts.js';
+import { $, arrive, el, follow, link, notice } from './parts.js';
 
-const link = (href, text) => {
-  const a = el('a', '', text);
-  a.href = href;
-  return a;
-};
+const said = arrive();
+let scroll = said?.board;
+
+if (said) {
+  const more = said.board ? [' ', link(`/settings?${new URLSearchParams({ board: said.board })}`, 'Change its settings')] : [];
+  $('flash').append(notice(said.text, '', ...more, ...said.notes.map((n) => el('p', '', n))));
+}
 
 follow('/departures', {
-  after: () => [],
+  after: () => {
+    const added = scroll && document.getElementById(`board-${scroll}`);
+    // With notes, those come first.
+    if (added && !said.notes.length) added.closest('section').scrollIntoView({ block: 'nearest' });
+    scroll = null;
+    return [];
+  },
   empty: (data) =>
     data.configured
       ? []
@@ -16,9 +24,7 @@ follow('/departures', {
             'div',
             'welcome',
             el('h2', '', 'Add your first board'),
-            el('p', '', 'A board is a stop whose departures show here, and on the clock if you have one. ', link('/find', 'Find a stop'), ', then add it where Urbanist Timetable runs:'),
-            el('pre', '', el('code', '', 'urbanist-timetable config add')),
-            el('p', '', 'It shows here within a minute.'),
+            el('p', '', 'A board is a stop whose departures show here, and on the clock if you have one. ', link('/find', 'Find a stop'), ', then save it.'),
           ),
         ],
 });

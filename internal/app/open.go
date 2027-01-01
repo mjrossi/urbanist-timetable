@@ -97,6 +97,13 @@ func UnsetIn(file *config.File) []string {
 	return MissingVars(err)
 }
 
+// NewlyUnset lists the variables that after reads and the environment lacks,
+// without those that before lacked too.
+func NewlyUnset(before, after *config.File) []string {
+	old := UnsetIn(before)
+	return slices.DeleteFunc(UnsetIn(after), func(v string) bool { return slices.Contains(old, v) })
+}
+
 // UnknownSystemError is an ID that is no system's. At most one of Renamed, its
 // new ID, and Suggestion, the ID probably meant, is set.
 type UnknownSystemError struct{ ID, Renamed, Suggestion string }

@@ -141,7 +141,7 @@ var samples = map[string]string{
 	"clock.url": `"http://other"`, "clock.username": `"me"`, "clock.password": `"${P}"`, "clock.timezone": `"Europe/Lisbon"`, "clock.quiet_hours": `"23:30-06:30"`,
 	"system": `"bart"`, "stop": `"EMBR"`, "lines": `["Red", "Blue"]`, "headsigns": `["Alewife"]`, "directions": `["North"]`, "min_lead": `"4m"`, "keep_canceled": "true",
 	"fallback.system": `"bart"`, "fallback.stop": `"MONT"`, "fallback.lines": `["1"]`, "fallback.headsigns": `["x"]`, "fallback.directions": `["y"]`,
-	"window": `"60m"`, "per_row": "2", "clock.active_hours": `"06:30-23:30"`, "clock.layout": `"rows"`, "clock.group": `"direction"`, "clock.max_rows": "1",
+	"window": `"60m"`, "per_row": "2", "clock.active_hours": `"06:30-23:30"`, "clock.show": "false", "clock.layout": `"rows"`, "clock.group": `"direction"`, "clock.max_rows": "1",
 	"clock.labels": `{ "Santa Apolónia" = "Sta Apolónia" }`, "clock.overflow": `"clip"`, "clock.next_text": `"Soon"`, "clock.empty_text": `"None"`,
 	"clock.font": `"big"`, "clock.name_font": `"big"`, "clock.duration": `"10s"`, "clock.poll_interval": `"30s"`, "clock.max_stale": `"5m"`, "clock.lifetime": `"5m"`,
 }

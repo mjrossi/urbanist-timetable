@@ -21,6 +21,8 @@ type problem struct {
 	Status int    `json:"status"`
 	Title  string `json:"title"`
 	Detail string `json:"detail"`
+	// Field is the setting that is at fault, if one is.
+	Field string `json:"field,omitempty"`
 }
 
 func (p *problem) Error() string { return p.Detail }

@@ -37,6 +37,8 @@ type Live struct {
 	opts    Options
 	connect func(*config.Config) (clock, error)
 	state   atomic.Pointer[app.ClockState]
+	// pushes is out, for State.
+	pushes atomic.Pointer[clockout.Output]
 
 	// loads are the requests of boards, which can outlast a change.
 	loads sync.WaitGroup
@@ -87,7 +89,13 @@ func NewLive(ctx context.Context, opts Options) *Live {
 }
 
 // State returns how the clock is doing. It does not wait for Apply.
-func (l *Live) State() app.ClockState { return *l.state.Load() }
+func (l *Live) State() app.ClockState {
+	s := *l.state.Load()
+	if out := l.pushes.Load(); out != nil && s.Running {
+		s.Sent, s.Failing = out.Delivery()
+	}
+	return s
+}
 
 // Wait returns once everything has stopped, after the end of NewLive's context.
 func (l *Live) Wait() {
@@ -121,6 +129,7 @@ func (l *Live) Apply(file *config.File, saved app.Saved) error {
 	if s.Running {
 		s.Quota = l.cfg.QuotaUses(l.provs)
 	}
+	l.pushes.Store(l.out)
 	l.state.Store(&s)
 	return err
 }
@@ -133,6 +142,10 @@ func (l *Live) apply(file *config.File, saved app.Saved) error {
 	cfg, err := file.Config(os.LookupEnv)
 	if err != nil {
 		return err
+	}
+	if cfg = cfg.OnClock(); len(cfg.Boards) == 0 {
+		l.stop()
+		return nil
 	}
 	if err := cfg.RequireClock(); err != nil {
 		return err
@@ -292,7 +305,7 @@ func (l *Live) stop() {
 	}
 	l.withdraw(l.end(nil))
 	l.cfg, l.provs, l.clock, l.out = nil, nil, nil, nil
-	l.opts.Log.InfoContext(l.ctx, "the clock is no longer updated: the configuration has no clock or no boards")
+	l.opts.Log.InfoContext(l.ctx, "the clock is no longer updated: the configuration has no clock, or no boards for it")
 }
 
 // end stops the cleanup and every board not in kept, and returns those boards.

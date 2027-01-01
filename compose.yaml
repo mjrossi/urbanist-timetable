@@ -1,0 +1,39 @@
+# The web app, and the clock if you have one. In a folder with this file:
+#
+#   docker compose up -d
+#
+# Then open http://ADDRESS:8080, with this computer's IP address, and add your
+# first board there. docs/web.md has the rest.
+services:
+  timetable:
+    image: ${TIMETABLE_IMAGE:-ghcr.io/mjrossi/urbanist-timetable:latest}
+    command: serve
+    restart: unless-stopped
+    ports:
+      # Everyone on your network can open this port, and change the boards. For a
+      # proxy on this computer alone, write "127.0.0.1:8080:8080".
+      - "${TIMETABLE_PORT:-8080}:8080"
+    environment:
+      TIMETABLE_LISTEN: 0.0.0.0:8080
+      # For quiet hours, and times on the clock, that name no time zone.
+      # TZ: America/New_York
+      # Ask for a password. $$ stands for a $ in it.
+      # TIMETABLE_WEB_PASSWORD: a long password
+      # The address in your browser, if it is a name and not an IP address.
+      # TIMETABLE_PUBLIC_URL: https://timetable.example.org
+      # The keys that your agencies need; the page names them.
+      # TRANSITLAND_API_KEY: your key
+    volumes:
+      # Docker keeps config.toml in a volume. To have it in a folder here, write
+      # ./config:/config, and let user 100 write there: see docs/web.md.
+      - config:/config
+      - data:/data
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, "http://127.0.0.1:8080/healthz"]
+      # Short, because start_interval needs Docker Engine 25, newer than on many a NAS.
+      interval: 10s
+      start_period: 1m
+
+volumes:
+  config:
+  data:

@@ -47,6 +47,7 @@ func New(cfg *config.Config, o source.Opener, opts Options) (*Clock, error) {
 	if err != nil {
 		return nil, err
 	}
+	cfg = cfg.OnClock()
 	runners, err := NewRunners(cfg, provs, NewOutput(cfg, client), opts.Log)
 	if err != nil {
 		return nil, err

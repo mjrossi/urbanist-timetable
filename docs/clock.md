@@ -14,6 +14,10 @@ clock, and the clock rotates through its apps.
 
 ## Setup
 
+The steps below run the clock alone, from a file that you write. To set it up in a
+browser instead, start [the web app](./web.md#on-a-nas-or-home-server), give the
+clock's address under "Settings", and add boards with "Find a stop".
+
 You need a TC002 with AWTRIX NG 1.2.2 or later on your network, and Docker
 on a machine that stays on, such as a NAS. Images for `linux/amd64` and
 `linux/arm64` are published to `ghcr.io/mjrossi/urbanist-timetable`:
@@ -109,7 +113,7 @@ urbanist-timetable config add --system bart --stop MONT --layout grid --stdout >
 `config remove BOARD --stdout` works the same way. `config edit` asks questions,
 which would end up in that output, so use the installed binary for it. A running
 container reads the changed file when it is restarted, or by itself if it runs
-[`serve`](./web.md#changing-the-configuration).
+[`serve`](./web.md#changing-the-file-yourself).
 
 ### 5. Check it
 
@@ -161,6 +165,24 @@ environment, so keys and passwords can stay out of `config.toml`. Pass
 them with `-e NAME=...` or Compose's `environment:`. A variable that is
 referenced but not set is a configuration error for the clock; `departures`
 shows the boards that do not need it, and the schedule where that needs no key.
+
+### Adding the web app
+
+`serve` does what `clock run` does, and shows [the web app](./web.md) too. Your
+`config.toml` works as it is; one from v0.11 or earlier needs
+[converting](#updating-from-v011-or-earlier) before it can be changed in the browser.
+
+1. Stop the old container, or both push to the clock: `docker compose down`, or
+   `docker rm -f urbanist-timetable`. The boards leave the clock within a few minutes,
+   unless the new container is running by then.
+2. In a new folder, get `compose.yaml` and start it, as in
+   [web.md](./web.md#on-a-nas-or-home-server). Copy your variables, such as
+   `AWTRIX_PASSWORD`, to its `environment:` first.
+3. [Put your file in it](./web.md#bring-a-file-or-keep-a-copy). It is used within 10
+   seconds.
+
+The old data volume is not needed: schedules are downloaded again. To go back, stop
+this container and start the old one, whose file has not changed.
 
 ### Updating from v0.11 or earlier
 
@@ -344,6 +366,7 @@ All optional, in `[boards.clock]`, or for a few, on one line of the board:
 
 | Setting | Default | Meaning |
 |---|---|---|
+| `show` | `true` | `false` keeps the board off the clock; `departures` and the web app still show it |
 | `layout` | `departure` | `departure`, `rows` or `grid` |
 | `max_rows` | `2` | Rows in the `rows` layout: 1 or 2 |
 | `group` | `destination` | What a row stands for: `destination`, `direction`, or `train` (`rows` only); see [Busy stops](#busy-stops) |

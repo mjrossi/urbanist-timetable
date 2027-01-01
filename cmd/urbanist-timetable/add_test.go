@@ -189,7 +189,7 @@ func TestConfigAddToAFileThatCannotTakeABoard(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err := runAdd(t, path, "--system", "bart", "--stop", "MONT")
-	if err == nil || !strings.Contains(err.Error(), "would make an invalid file") {
+	if err == nil || !strings.Contains(err.Error(), "write them as [[boards]]") {
 		t.Errorf("err = %v", err)
 	}
 	if readFile(t, path) != src {

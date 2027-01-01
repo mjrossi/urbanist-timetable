@@ -91,13 +91,18 @@ func preview(ctx context.Context, c *cli.Command) error {
 		return err
 	}
 	log := newLogger(c)
-	if name := c.String("board"); name != "" {
+	push := c.Bool("push")
+	if name := c.String("board"); name == "" {
+		cfg = cfg.OnClock()
+	} else {
 		cfg.Boards = filterBoards(cfg.Boards, name)
 		if len(cfg.Boards) == 0 {
 			return fmt.Errorf("no board named %q", name)
 		}
+		if push && !cfg.Boards[0].Clock.Shown() {
+			return fmt.Errorf("board %s has clock.show = false, which keeps it off the clock", name)
+		}
 	}
-	push := c.Bool("push")
 	var pusher clockout.Pusher
 	if push {
 		if pusher, err = service.NewClient(cfg); err != nil {

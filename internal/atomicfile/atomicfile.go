@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"syscall"
 )
 
 // Write puts b in the file at path through a flushed temporary file beside
@@ -14,6 +15,15 @@ import (
 // replaced, not followed.
 func Write(path string, b []byte, perm fs.FileMode) error {
 	return WriteIf(path, b, perm, func() error { return nil })
+}
+
+// CanWrite reports whether files in dir can be written as Write does.
+func CanWrite(dir string) error {
+	tmp, err := os.CreateTemp(dir, ".urbanist-timetable.*")
+	if err != nil {
+		return err
+	}
+	return errors.Join(tmp.Close(), os.Remove(tmp.Name()))
 }
 
 // WriteIf is Write, unless check fails: then path is left alone. check runs
@@ -38,5 +48,9 @@ func WriteIf(path string, b []byte, perm fs.FileMode, check func() error) error 
 	if err := check(); err != nil {
 		return err
 	}
-	return os.Rename(tmp.Name(), path)
+	err = os.Rename(tmp.Name(), path)
+	if errors.Is(err, syscall.EBUSY) {
+		return errors.Join(ErrMounted, err)
+	}
+	return err
 }

@@ -177,10 +177,12 @@ func TestStatus(t *testing.T) {
 		clock app.ClockState
 		want  string
 	}{
-		"off":         {app.ClockState{}, `{"state": "off"}`},
-		"running":     {app.ClockState{Running: true}, `{"state": "running"}`},
-		"not started": {app.ClockState{Unset: []string{"CLOCK_KEY"}}, `{"state": "not started", "unset": ["CLOCK_KEY"], "error": "CLOCK_KEY is not set where Urbanist Timetable runs."}`},
-		"kept":        {app.ClockState{Running: true, Failed: true}, `{"state": "kept", "error": "The clock cannot use the configuration. The log says why."}`},
+		"off":         {app.ClockState{}, `{"state": "off", "sent": false}`},
+		"running":     {app.ClockState{Running: true, Sent: true}, `{"state": "running", "sent": true}`},
+		"at first":    {app.ClockState{Running: true}, `{"state": "running", "sent": false}`},
+		"failing":     {app.ClockState{Running: true, Failing: true}, `{"state": "failing", "sent": false, "error": "The clock does not take what it is sent. Check its address, and that it is on. The log says why."}`},
+		"not started": {app.ClockState{Unset: []string{"CLOCK_KEY"}}, `{"state": "not started", "sent": false, "unset": ["CLOCK_KEY"], "error": "CLOCK_KEY is not set where Urbanist Timetable runs."}`},
+		"kept":        {app.ClockState{Running: true, Failing: true, Failed: true}, `{"state": "kept", "sent": false, "error": "The clock cannot use the configuration. The log says why."}`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			tt.clock.Quota = quota

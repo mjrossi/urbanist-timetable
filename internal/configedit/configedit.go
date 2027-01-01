@@ -32,9 +32,11 @@ type Board struct {
 	// System and Block are where its stops are.
 	System directory.System
 	Block  directory.Block
-	Name   string
-	Stops  []transit.Stop
-	Lines  []string
+	// Section names the [providers] section of the file to use instead.
+	Section string
+	Name    string
+	Stops   []transit.Stop
+	Lines   []string
 	// Layout is empty for the default.
 	Layout render.Layout
 }
@@ -53,6 +55,10 @@ const Header = "# Written by `urbanist-timetable config add`.\n" +
 // Tidy changes.
 var ErrOldFormat = errors.New("the file is written for v0.11 or earlier")
 
+// ErrOneLine reports a file whose boards or stops are in one list, which only a
+// person can change.
+var ErrOneLine = errors.New("the file has its boards or stops on one line")
+
 // Append returns the file old with b at its end. A system that is not
 // verified also gets a [providers] section when old has none for it. added
 // names that section, or is empty.
@@ -64,7 +70,18 @@ func Append(old string, b Board) (src, added string, err error) {
 	if file.Old() {
 		return "", "", ErrOldFormat
 	}
+	if len(file.Boards()) > 0 {
+		if err := CanSet(old, 0, -1); errors.Is(err, ErrOneLine) {
+			return "", "", err
+		}
+	}
 	name, found := file.BlockFor(b.Block.Settings(), b.System.Source == directory.SourceGiven)
+	if b.Section != "" {
+		name = b.Section
+		if _, found = file.Blocks()[name]; !found {
+			return "", "", fmt.Errorf("there is no section [providers.%s]", name)
+		}
+	}
 	if !found {
 		name = b.Block.System
 		taken := slices.Collect(maps.Keys(file.Blocks()))
@@ -135,13 +152,7 @@ func RemoveBoard(src, name string, sections bool) (out string, unused []string, 
 		return "", nil, fmt.Errorf("%d boards are named %q: rename one in the file first", n, name)
 	}
 	want := file.Without(board)
-	_, before := file.Unused()
-	_, after := want.Unused()
-	for _, s := range after {
-		if !slices.Contains(before, s) {
-			unused = append(unused, s)
-		}
-	}
+	unused = file.OnlyUsedBy(board)
 	if sections {
 		want = file.Without(board, unused...)
 	}
@@ -157,7 +168,7 @@ func RemoveBoard(src, name string, sections bool) (out string, unused []string, 
 		return "", nil, fmt.Errorf("removing the board would make an invalid file: %w", err)
 	}
 	if len(got.Boards()) != len(want.Boards()) {
-		return "", nil, errors.New("the file has its boards on one line: write them as [[boards]] first")
+		return "", nil, fmt.Errorf("%w: write them as [[boards]] first", ErrOneLine)
 	}
 	if err := SameMeaning(want, got); err != nil {
 		return "", nil, fmt.Errorf("the file without the board would not be right: %w", err)

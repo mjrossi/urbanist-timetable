@@ -31,6 +31,10 @@ TIMETABLE_PUBLIC_URL to the address in your browser, such as
 https://timetable.example.org, and restart.
 `
 
+// otherOrigin is also what the pages get behind a proxy that does not pass on
+// the name in the browser.
+const otherOrigin = "Changes from another address are refused. If this is your own, such as that of a proxy, set TIMETABLE_PUBLIC_URL to the address in your browser and restart."
+
 // Secure allows h only the hosts that a names, asks for its password and
 // refuses changes sent by other websites.
 //
@@ -51,6 +55,9 @@ func Secure(h http.Handler, a Access) (http.Handler, error) {
 		}
 		hosts[strings.ToLower(u.Hostname())] = true
 	}
+	cross.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		writeProblem(w, newProblem(http.StatusForbidden, otherOrigin))
+	}))
 	next := cross.Handler(h)
 	want := sha256.Sum256([]byte(a.Password))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -1,8 +1,7 @@
 # The web app's API
 
 `urbanist-timetable serve` answers these addresses for its own pages. You can use
-them too, but they may change before version 1.0. The API only reads: it cannot
-change the configuration.
+them too, but they may change before version 1.0.
 
 ```bash
 curl http://127.0.0.1:8080/api/v1/departures
@@ -17,6 +16,7 @@ curl http://127.0.0.1:8080/api/v1/departures
 | `/api/v1/systems/ID/stops?q=` | Stops by name or ID, at most 50; `more` counts the rest |
 | `/api/v1/systems/ID/departures?stop=` | Departures at any stop |
 | `/api/v1/status` | How the configuration and the clock are doing |
+| `/api/v1/config` | The boards, their settings and the clock's, and what each setting means; see [Changing the configuration](#changing-the-configuration) |
 | `/healthz` | `ok`, for a container's health check |
 
 `ID` is a verified system, a directory ID such as `mdb-2929`, or a `[providers]`
@@ -76,17 +76,63 @@ mean few more requests to the agencies.
 ```json
 {
   "configuration": { "loaded_at": "2027-01-04T11:40:02-05:00", "unset": ["TRANSITLAND_API_KEY"] },
-  "clock": { "state": "kept", "unset": ["TRANSITLAND_API_KEY"], "error": "TRANSITLAND_API_KEY is not set where Urbanist Timetable runs." },
+  "clock": { "state": "kept", "sent": true, "unset": ["TRANSITLAND_API_KEY"], "error": "TRANSITLAND_API_KEY is not set where Urbanist Timetable runs." },
   "quota": [{ "systems": ["ferry"], "requests_per_month": 21600, "quota": 50000, "over": false }]
 }
 ```
 
 - `loaded_at` is when the configuration in use was read. `error` says why a later
   one is not used, and `unset` lists variables that the environment lacks.
-- The clock's `state` is `off` without a clock or boards, `running`, `not started`,
-  or `kept` when it goes on with an earlier configuration. Its `error`, or the
+- The clock's `state` is `off` without a clock or boards, `running`, `failing` when
+  it did not take the last update, `not started`, or `kept` when it goes on with an
+  earlier configuration. `sent` is true once it has taken one. Its `error`, or the
   configuration's, says why.
 - `quota` estimates the requests that the clock makes to services that limit them.
+
+## Changing the configuration
+
+| Request | Does |
+|---|---|
+| `POST /api/v1/boards` | Adds a board: `system` and `stop`, and if you like `name`, `lines`, `layout` and `on_clock` |
+| `PATCH /api/v1/boards/NAME` | Changes a board: `values`, `stops` for a board that lists several, and `name` for a new name |
+| `DELETE /api/v1/boards/NAME` | Removes a board; with `?sections=true`, also the `[providers]` sections that only it used |
+| `PATCH /api/v1/settings` | Changes `values` for the whole file and the clock |
+
+Each needs the version of the file that it changes, in `If-Match`. It is the
+`version` and `ETag` of `/api/v1/config`, and of each answer to a change:
+
+```bash
+api=http://127.0.0.1:8080/api/v1
+version=$(curl -s "$api/config" | jq -r .version)
+curl -X PATCH "$api/boards/times-square" -H "If-Match: $version" \
+  -H "Content-Type: application/json" -d '{"values": {"min_lead": "4m", "clock.layout": "rows"}}'
+```
+
+```json
+{ "version": "\"9f2c0e6d1b7a4c35\"", "board": "times-square" }
+```
+
+- A request is saved whole or not at all, and is in use when it is answered. The
+  clock follows a moment later. Comments and the rest of the file stay, but
+  for comments inside a list or a table of short names that changes.
+- `values` go by the setting's `key` in `/api/v1/config`, whose `kind` says what to
+  give: text, a duration such as `"90s"`, a number, `true` or `false`, a list, or
+  an object of short names for `labels`. `null` takes a setting out.
+- `stops` has values by the stop's place, from 0: `{"stops": {"1": {"min_lead": "4m"}}}`.
+- The answer has `unset` when the change needs variables that are not set,
+  `unused` for `[providers]` sections that no board uses now, and `notes`.
+
+| Status | Means |
+|---|---|
+| 403 | The setting can only be changed in the file, or the file cannot be written |
+| 409 | The file has a mistake, or is written in a way that cannot be changed here |
+| 412 | The file changed since that version: read it again |
+| 422 | A value cannot be used; `field` names the setting |
+| 428 | `If-Match` is missing |
+
+Feed addresses, `[providers]` sections, the clock's login and a board's stop are
+changed only in the file or with `config edit`. The [security
+model](../SECURITY.md#the-web-app) says why.
 
 ## Errors
 

@@ -73,7 +73,26 @@ func serve(ctx context.Context, c *cli.Command) error {
 	f := &follower{app: a, path: path, clock: clock, log: log}
 	watcher, b, readErr := reload.New(path, reloadEvery)
 	first := f.open(ctx, b, readErr)
-	api := httpapi.New(httpapi.Config{App: a, Log: log, Clock: clock.State}, first)
+	api := httpapi.New(httpapi.Config{App: a, Log: log, Clock: clock.State, Save: func(file app.File, text string) error {
+		if err := file.Save(text); err != nil {
+			return err
+		}
+		watcher.Look()
+		return nil
+	}}, first)
+	// Only the newest state waits for the clock, which can take seconds to
+	// answer when it is off.
+	forClock := make(chan httpapi.State, 1)
+	forClock <- first
+	watcher.Changed = func(b []byte, err error) {
+		st := f.open(ctx, b, err)
+		api.Set(st)
+		select {
+		case <-forClock:
+		default:
+		}
+		forClock <- st
+	}
 
 	mux := http.NewServeMux()
 	mux.Handle("/api/", api)
@@ -100,13 +119,16 @@ func serve(ctx context.Context, c *cli.Command) error {
 		wg.Wait()
 		clock.Wait()
 	}()
+	wg.Go(func() { watcher.Run(ctx) })
 	wg.Go(func() {
-		f.setClock(ctx, first)
-		watcher.Run(ctx, func(b []byte, err error) {
-			st := f.open(ctx, b, err)
-			api.Set(st)
-			f.setClock(ctx, st)
-		})
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case st := <-forClock:
+				f.setClock(ctx, st)
+			}
+		}
 	})
 	return serveUntilDone(ctx, listener, handler, log)
 }

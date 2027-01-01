@@ -80,6 +80,9 @@ type Board struct {
 
 // BoardClock is how a board appears on the clock: the [boards.clock] table.
 type BoardClock struct {
+	// Show puts the board on the clock. File.Config sets it, to true when it
+	// is left out; the web app and the terminal show the board either way.
+	Show         *bool    `toml:"show"`
 	PollInterval Duration `toml:"poll_interval"`
 	// ActiveHours is when the board is polled and shown, not when the agency
 	// runs. Unset means all day.
@@ -116,6 +119,9 @@ type BoardClock struct {
 	// Labels maps headsigns to shorter display names.
 	Labels map[string]string `toml:"labels"`
 }
+
+// Shown reports whether the board is for the clock at all.
+func (c BoardClock) Shown() bool { return c.Show == nil || *c.Show }
 
 // Render returns the renderer options for the board, with the renderer's
 // defaults for anything left unset.
@@ -434,6 +440,14 @@ func (c *Config) validate() error {
 	return errors.Join(errs...)
 }
 
+// OnClock returns the configuration without the boards that are kept off the
+// clock.
+func (c *Config) OnClock() *Config {
+	out := *c
+	out.Boards = slices.DeleteFunc(slices.Clone(c.Boards), func(b Board) bool { return !b.Clock.Shown() })
+	return &out
+}
+
 // RequireClock reports what the clock commands need and the configuration
 // lacks: the clock's URL and at least one board.
 func (c *Config) RequireClock() error {
@@ -443,11 +457,16 @@ func (c *Config) RequireClock() error {
 	}
 	if len(c.Boards) == 0 {
 		errs = append(errs, errors.New("at least one [[boards]] entry is required"))
+	} else if len(c.OnClock().Boards) == 0 {
+		errs = append(errs, errors.New("every board has clock.show = false, so there is none for the clock"))
 	}
 	return errors.Join(errs...)
 }
 
 func (b *Board) applyDefaults() {
+	if b.Clock.Show == nil {
+		b.Clock.Show = new(true)
+	}
 	if b.Clock.PollInterval == 0 {
 		b.Clock.PollInterval = Duration(DefaultPollInterval)
 	}
