@@ -6,8 +6,12 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/mjrossi/urbanist-timetable/internal/httpapi"
 )
@@ -109,25 +113,59 @@ func TestSecureRefusesPublicURLs(t *testing.T) {
 	}
 }
 
+// logBuffer can be read while a timer logs to it.
+type logBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (l *logBuffer) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *logBuffer) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
+}
+
 func TestWrongPasswordsAreLogged(t *testing.T) {
-	var log bytes.Buffer
-	h := secured(t, httpapi.Access{Password: "test-pass", Log: slog.New(slog.NewTextHandler(&log, nil))})
-	ask := func(password string) {
-		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "http://localhost/", nil)
-		if password != "" {
-			r.SetBasicAuth("me", password)
+	synctest.Test(t, func(t *testing.T) {
+		var log logBuffer
+		h := secured(t, httpapi.Access{Password: "test-pass", Log: slog.New(slog.NewTextHandler(&log, nil))})
+		ask := func(password string) {
+			r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "http://localhost/", nil)
+			if password != "" {
+				r.SetBasicAuth("me", password)
+			}
+			h.ServeHTTP(httptest.NewRecorder(), r)
 		}
-		h.ServeHTTP(httptest.NewRecorder(), r)
-	}
-	ask("")
-	ask("test-pass")
-	if log.Len() != 0 {
-		t.Errorf("logged without a wrong password: %s", log.String())
-	}
-	for range 3 {
-		ask("guess-one")
-	}
-	if got := log.String(); strings.Count(got, "wrong password") != 1 || !strings.Contains(got, "from=192.0.2.1") || strings.Contains(got, "guess") {
-		t.Errorf("three guesses in a minute: %s, want one line without them", got)
-	}
+		lines := func(want ...string) {
+			t.Helper()
+			synctest.Wait()
+			got := slices.Collect(strings.Lines(log.String()))
+			if len(got) != len(want) || strings.Contains(log.String(), "guess") {
+				t.Fatalf("log:\n%s\nwant %d lines without the passwords", log.String(), len(want))
+			}
+			for i, w := range want {
+				if !strings.Contains(got[i], "from=[192.0.2.1] attempts="+w) {
+					t.Errorf("line %s, want %s attempts", got[i], w)
+				}
+			}
+		}
+		ask("")
+		ask("test-pass")
+		lines()
+		for range 5 {
+			ask("guess-one")
+		}
+		lines("1")
+		time.Sleep(time.Hour)
+		lines("1", "4")
+		ask("guess-two")
+		lines("1", "4", "1")
+		time.Sleep(time.Hour)
+	})
 }

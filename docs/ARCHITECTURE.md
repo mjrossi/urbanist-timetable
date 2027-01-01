@@ -187,7 +187,7 @@ Rules, from [CLAUDE.md](../CLAUDE.md):
 
 | Situation | What happens |
 |---|---|
-| A provider returns an error | That source backs off: `poll_interval × 2^failures`, at most ×64 and at most 10 min. The warning is logged on every failure. |
+| A provider returns an error | That source backs off: `poll_interval × 2^failures`, at most ×64 and at most 10 min. The warning is logged when it starts and changes, and every failure at debug level; `departures fetched again` marks its end. |
 | A source's last refresh failed, but its last good data is younger than `keep_old_for` (default 10 min) | The snapshot keeps the cached departures and marks the source `Failing`. The clock shows them schedule-only (no live marker), because their predictions are as old as the last good fetch. |
 | Every source is failing with nothing younger than `keep_old_for` | Nothing is published, which is logged when it starts. The app's `lifetimeMs` (default 3 × `poll_interval`) removes it from the clock instead of showing "No departures". |
 | No source on a board has departures left in the window | The runner asks each for the next day (`transit.Next`) and the clock shows "Next 5:42". The answer is kept until that departure has left, and forgotten when the window fills again or when a fetch reaches its time without it, such as a canceled trip. After a look-ahead that finds nothing, fails, or finds a departure the board's own fetch reached without returning, it waits 15 min. A failed look-ahead does not count as a failed fetch. |

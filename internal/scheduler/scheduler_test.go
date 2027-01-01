@@ -378,7 +378,6 @@ func TestLogsBoardStateOnChange(t *testing.T) {
 	want := []string{
 		"board shown",
 		"departures not fetched",
-		"departures not fetched",
 		"no usable data; board not updated",
 		"departures fetched again",
 		"board shown",
@@ -396,11 +395,14 @@ func TestLogsPublishRecovery(t *testing.T) {
 	h.runner.Tick(t.Context())
 	h.now = start.Add(2 * time.Minute)
 	h.runner.Tick(t.Context())
-	h.out.err = nil
+	h.out.err = errors.New("wrong password")
 	h.now = start.Add(3 * time.Minute)
 	h.runner.Tick(t.Context())
+	h.out.err = nil
+	h.now = start.Add(4 * time.Minute)
+	h.runner.Tick(t.Context())
 
-	want := []string{"board shown", "the clock did not take the board", "board shown"}
+	want := []string{"board shown", "the clock did not take the board", "the clock did not take the board", "board shown"}
 	if diff := cmp.Diff(want, h.logs.msgs); diff != "" {
 		t.Errorf("logs (-want +got):\n%s", diff)
 	}
@@ -578,6 +580,7 @@ func TestFailedWithdrawIsRetried(t *testing.T) {
 	h.quiet = true
 	h.out.err = errors.New("output offline")
 	h.runner.Tick(t.Context())
+	h.runner.Tick(t.Context())
 	h.out.err = nil
 	h.runner.Tick(t.Context())
 	h.runner.Tick(t.Context())
@@ -585,8 +588,8 @@ func TestFailedWithdrawIsRetried(t *testing.T) {
 	if diff := cmp.Diff(want, h.logs.msgs); diff != "" {
 		t.Errorf("logs (-want +got):\n%s", diff)
 	}
-	if h.out.withdrawals != 2 {
-		t.Errorf("withdrawals = %d, want 2", h.out.withdrawals)
+	if h.out.withdrawals != 3 {
+		t.Errorf("withdrawals = %d, want 3", h.out.withdrawals)
 	}
 }
 

@@ -180,7 +180,7 @@ func (f *follower) setClock(ctx context.Context, st httpapi.State) {
 		if f.clock.State().Running {
 			msg = "the clock keeps the boards it had; the pages show the new ones"
 		}
-		f.log.ErrorContext(ctx, msg, logs.Err(err))
+		f.log.ErrorContext(ctx, msg, logs.Part("clock"), logs.Err(err))
 	}
 }
 

@@ -27,7 +27,8 @@ version may break configuration.
 
 ### Fixed
 
-- A clock that is off is logged once for each board, not at every poll.
+- A problem that lasts, such as an agency that is down or a clock that is off, is logged
+  once for each board when it starts, changes and ends, not at every try.
 - An open page no longer repeats the same warning in the log at every refresh while an
   agency is down.
 - Wrong passwords for the web app are logged, at most once a minute.

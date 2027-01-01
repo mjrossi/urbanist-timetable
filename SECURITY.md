@@ -82,7 +82,7 @@ is meant for one household, not the public internet.
   keyed per process, so it tells nothing about the file.
 - **The password** (`TIMETABLE_WEB_PASSWORD`) is optional HTTP basic
   authentication, for everything but `/healthz`. There is no limit on attempts, so
-  use a long one. Wrong ones are logged with the address they came from, at most once
+  use a long one. Wrong ones are logged with the addresses they came from, at most once
   a minute and never with the password. It is sent in the clear without HTTPS. For access from
   outside, use a proxy or VPN that adds HTTPS and its own login.
 - **A proxy's access control** covers only what goes through the proxy. A port

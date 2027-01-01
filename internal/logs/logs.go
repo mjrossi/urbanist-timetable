@@ -5,6 +5,7 @@ package logs
 import (
 	"io"
 	"log/slog"
+	"regexp"
 	"strconv"
 	"sync"
 
@@ -41,16 +42,26 @@ func Stop(name string) slog.Attr { return slog.String("stop", name) }
 // Err is err, with the fields of the upstream problems in it under "problems",
 // so that a search can match a status or a host without parsing the message.
 func Err(err error) slog.Attr {
-	attrs := []any{slog.Any("err", err)}
 	var problems []any
 	for i, p := range transit.Problems(err) {
 		problems = append(problems, slog.Any(strconv.Itoa(i), p))
 	}
-	if len(problems) > 0 {
-		attrs = append(attrs, slog.Group("problems", problems...))
+	// A group without a name adds its fields to the line itself, and one without
+	// fields is left out.
+	return slog.Group("", slog.Any("err", err), slog.Group("problems", problems...))
+}
+
+// connection is the addresses that a network error starts with, such as
+// "192.0.2.7:51234->". The port is another one for each request.
+var connection = regexp.MustCompile(`\S+:\d+->`)
+
+// Text is err's message without what differs each time the same thing goes wrong,
+// to tell whether a problem is still the last one. It is empty for nil.
+func Text(err error) string {
+	if err == nil {
+		return ""
 	}
-	// A group without a name adds its fields to the line itself.
-	return slog.Group("", attrs...)
+	return connection.ReplaceAllString(err.Error(), "")
 }
 
 // maxLasting bounds a Lasting, whose keys can come from visitors.
@@ -63,21 +74,28 @@ type Lasting struct {
 	seen map[string]string
 }
 
-// Changed reports whether the problem of key differs from the last one given.
-// An empty problem means that there is none.
-func (l *Lasting) Changed(key, problem string) bool {
+// Changed reports whether the problem of key differs from the last one given. A
+// nil problem means that there is none.
+func (l *Lasting) Changed(key string, problem error) bool {
+	text := Text(problem)
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.seen[key] == problem {
+	last, known := l.seen[key]
+	switch {
+	case last == text:
 		return false
-	}
-	if problem == "" {
+	case problem == nil:
 		delete(l.seen, key)
 		return true
-	}
-	if l.seen == nil || len(l.seen) >= maxLasting {
+	case l.seen == nil:
 		l.seen = map[string]string{}
+	case !known && len(l.seen) >= maxLasting:
+		// Any one makes room. It is logged again if it lasts.
+		for k := range l.seen {
+			delete(l.seen, k)
+			break
+		}
 	}
-	l.seen[key] = problem
+	l.seen[key] = text
 	return true
 }

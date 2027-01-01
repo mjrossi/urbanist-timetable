@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"log/slog"
 	"maps"
@@ -243,12 +244,19 @@ func TestSetWithAnotherProvider(t *testing.T) {
 	}
 }
 
+// flaky fails like a network does: from another port each time.
+type flaky struct{ n atomic.Int32 }
+
+func (f *flaky) Departures(context.Context, transit.Query) ([]transit.Departure, error) {
+	return nil, fmt.Errorf("read tcp 192.0.2.7:%d->198.51.100.1:443: connection reset by peer", 50000+f.n.Add(1))
+}
+
 // An open page asks again and again, which must not repeat what is wrong.
 func TestLastingProblemsAreLoggedOnce(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var log bytes.Buffer
 		s := httpapi.New(httpapi.Config{App: &app.App{Now: time.Now}, Log: slog.New(slog.NewTextHandler(&log, nil))},
-			state(t, src, map[string]transit.Provider{"town": town{err: errors.New("is down")}, "down": town{}}))
+			state(t, src, map[string]transit.Provider{"town": &flaky{}, "down": town{}}))
 		for range 3 {
 			get(t, s, "/api/v1/departures")
 			time.Sleep(time.Minute)

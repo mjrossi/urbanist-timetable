@@ -131,9 +131,11 @@ type Board struct {
 }
 
 type sourceState struct {
-	deps        []transit.Departure
-	fetchedAt   time.Time
-	failures    int
+	deps      []transit.Departure
+	fetchedAt time.Time
+	failures  int
+	// failed is the last failure reported, as partial is.
+	failed      string
 	nextAttempt time.Time
 	// partial is the last partial-result problem reported, so a lasting
 	// one is logged when it starts and ends rather than every poll.
@@ -172,6 +174,9 @@ type Runner struct {
 	state []sourceState
 	shown bool
 	phase phase
+	// refused is what the output last refused, as logged, until it takes
+	// something.
+	refused string
 }
 
 // NewRunner returns a runner. now may be nil for the wall clock.
@@ -257,13 +262,11 @@ func (r *Runner) Tick(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		// A clock that is off fails at every poll.
-		if r.phase != phasePublishFailed {
-			r.log.WarnContext(ctx, "the clock did not take the board", logs.Err(err))
-		}
 		r.phase = phasePublishFailed
+		r.noteRefusal(ctx, "the clock did not take the board", err)
 		return
 	}
+	r.refused = ""
 	first := r.phase != phaseShown
 	r.phase = phaseShown
 	if !first && !r.log.Enabled(ctx, slog.LevelDebug) {
@@ -296,15 +299,25 @@ func (r *Runner) hide(ctx context.Context, p phase) {
 	if r.shown {
 		if err := r.out.Withdraw(ctx, r.board.Name); err != nil {
 			if ctx.Err() == nil {
-				r.log.WarnContext(ctx, "the board could not be hidden", slog.String("reason", reason), logs.Err(err))
+				r.noteRefusal(ctx, "the board could not be hidden", err, slog.String("reason", reason))
 			}
 			return
 		}
+		r.refused = ""
 		r.shown = false
 	}
 	if r.phase != p {
 		r.phase = p
 		r.log.InfoContext(ctx, "board hidden", slog.String("reason", reason))
+	}
+}
+
+// noteRefusal logs msg and why the output refused, unless that was logged last: a
+// clock that is off refuses at every tick.
+func (r *Runner) noteRefusal(ctx context.Context, msg string, err error, attrs ...any) {
+	if what := msg + ": " + logs.Text(err); what != r.refused {
+		r.refused = what
+		r.log.WarnContext(ctx, msg, append(attrs, logs.Err(err))...)
 	}
 }
 
@@ -479,7 +492,13 @@ func (r *Runner) refresh(ctx context.Context, src Source, st *sourceState, now t
 		st.failures++
 		wait := min(r.board.PollInterval<<min(st.failures, 6), maxBackoff)
 		st.nextAttempt = now.Add(wait)
-		r.log.WarnContext(ctx, "departures not fetched",
+		level := slog.LevelWarn
+		if text := logs.Text(err); text == st.failed {
+			level = slog.LevelDebug
+		} else {
+			st.failed = text
+		}
+		r.log.Log(ctx, level, "departures not fetched",
 			logs.Stop(src.Name),
 			slog.Int("failures", st.failures),
 			slog.Duration("retry_in", wait),
@@ -496,16 +515,13 @@ func (r *Runner) refresh(ctx context.Context, src Source, st *sourceState, now t
 		logs.Stop(src.Name),
 		slog.Int("departures", len(deps)),
 		slog.Duration("took", time.Since(began)))
-	st.deps, st.fetchedAt, st.failures, st.nextAttempt = deps, now, 0, time.Time{}
+	st.deps, st.fetchedAt, st.failures, st.failed, st.nextAttempt = deps, now, 0, "", time.Time{}
 }
 
 // notePartial logs when a source's partial-result problem appears,
 // changes or clears; problem is nil for a complete result.
 func (r *Runner) notePartial(ctx context.Context, src Source, st *sourceState, problem error) {
-	var msg string
-	if problem != nil {
-		msg = problem.Error()
-	}
+	msg := logs.Text(problem)
 	if msg == st.partial {
 		return
 	}

@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"crypto/sha256"
 	"crypto/subtle"
 	"errors"
@@ -9,6 +10,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -117,14 +119,20 @@ func allowed(host string, names map[string]bool) bool {
 // does not fill the log.
 const wrongEvery = time.Minute
 
+// maxFrom bounds the addresses in a line.
+const maxFrom = 10
+
+// wrongPasswords logs the first wrong password at once, and those of the minute
+// after it together when that ends.
 type wrongPasswords struct {
-	log   *slog.Logger
-	mu    sync.Mutex
-	count int
-	last  time.Time
+	log *slog.Logger
+
+	mu      sync.Mutex
+	waiting bool
+	count   int
+	from    []string
 }
 
-// note logs a wrong password, with how many there were since the last line.
 func (p *wrongPasswords) note(r *http.Request) {
 	if p.log == nil {
 		return
@@ -132,9 +140,26 @@ func (p *wrongPasswords) note(r *http.Request) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.count++
-	if now := time.Now(); now.Sub(p.last) >= wrongEvery {
-		from, _, _ := net.SplitHostPort(r.RemoteAddr)
-		p.log.WarnContext(r.Context(), "wrong password", slog.String("from", from), slog.Int("attempts", p.count))
-		p.last, p.count = now, 0
+	from, _, _ := net.SplitHostPort(r.RemoteAddr)
+	if len(p.from) < maxFrom && !slices.Contains(p.from, from) {
+		p.from = append(p.from, from)
 	}
+	if !p.waiting {
+		p.tell()
+	}
+}
+
+// tell logs what there is, if anything, and looks again later. p.mu is held.
+func (p *wrongPasswords) tell() {
+	p.waiting = p.count > 0
+	if !p.waiting {
+		return
+	}
+	p.log.WarnContext(context.Background(), "wrong password", slog.Any("from", p.from), slog.Int("attempts", p.count))
+	p.count, p.from = 0, nil
+	time.AfterFunc(wrongEvery, func() {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		p.tell()
+	})
 }

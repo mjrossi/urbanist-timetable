@@ -289,11 +289,7 @@ func (a *api) logProblems(ctx context.Context, b fetch.Board, r fetch.Result) {
 		stops[i] = s.Name
 	}
 	err := errors.Join(append(slices.Clone(r.Warnings), r.Err)...)
-	text := ""
-	if err != nil {
-		text = err.Error()
-	}
-	if !a.lasting.Changed(b.Name+"\x00"+strings.Join(stops, "\x00"), text) {
+	if !a.lasting.Changed(b.Name+"\x00"+strings.Join(stops, "\x00"), err) {
 		return
 	}
 	log := a.Log.With(slog.Any("stops", stops))

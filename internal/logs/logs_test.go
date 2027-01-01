@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -45,21 +46,43 @@ func TestErrHasItsProblems(t *testing.T) {
 
 func TestLasting(t *testing.T) {
 	var l logs.Lasting
+	down, slow := errors.New("down"), errors.New("slow")
 	for i, step := range []struct {
-		key, problem string
-		want         bool
+		key     string
+		problem error
+		want    bool
 	}{
-		{"a", "", false},
-		{"a", "down", true},
-		{"a", "down", false},
-		{"b", "down", true},
-		{"a", "slow", true},
-		{"a", "", true},
-		{"a", "", false},
-		{"b", "down", false},
+		{"a", nil, false},
+		{"a", down, true},
+		{"a", down, false},
+		{"b", down, true},
+		{"a", slow, true},
+		{"a", nil, true},
+		{"a", nil, false},
+		{"b", down, false},
+		{"c", errors.New("read tcp 192.0.2.7:51234->198.51.100.1:443: connection reset by peer"), true},
+		{"c", errors.New("read tcp 192.0.2.7:51240->198.51.100.1:443: connection reset by peer"), false},
+		{"c", errors.New("read tcp 192.0.2.7:51240->198.51.100.1:443: i/o timeout"), true},
 	} {
 		if got := l.Changed(step.key, step.problem); got != step.want {
-			t.Errorf("step %d: Changed(%q, %q) = %v", i, step.key, step.problem, got)
+			t.Errorf("step %d: Changed(%q, %v) = %v", i, step.key, step.problem, got)
 		}
+	}
+}
+
+func TestLastingStaysSmall(t *testing.T) {
+	var l logs.Lasting
+	down := errors.New("down")
+	for i := range 501 {
+		l.Changed(strconv.Itoa(i), down)
+	}
+	again := 0
+	for i := range 501 {
+		if l.Changed(strconv.Itoa(i), nil) {
+			again++
+		}
+	}
+	if again != 500 {
+		t.Errorf("%d problems were remembered, want 500", again)
 	}
 }
