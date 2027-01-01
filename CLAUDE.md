@@ -68,6 +68,8 @@ Part of the Urbanist family with *The Urbanist Lexicon* (mjrossi.com) and
 - `internal/app/` — what the commands do with systems, stops, boards and the
   configuration file, apart from asking and showing. `edit.go` holds changes as
   data, for the web app.
+- `internal/accounts/` — accounts, links, sessions and each account's boards in
+  SQLite, for a hosted site. All SQL is here. No command uses it yet.
 - `internal/service/` — running a configuration's boards on the clock, and
   switching to a changed one.
 - `internal/reload/` — noticing that the configuration file changed.
@@ -133,6 +135,8 @@ Mirrors urbanist-atlas.
   - `github.com/urfave/cli/v3` — CLI and flags
   - `github.com/pelletier/go-toml/v2` — configuration
   - `github.com/google/go-cmp` — test diffs
+  - `modernc.org/sqlite` and `github.com/pressly/goose/v3` — the database of
+    `internal/accounts` and its migrations, and nowhere else
 
   GTFS-RT is decoded from the protobuf wire format with `encoding/binary`
   (`pkg/transit/providers/gtfsrt/feed.go`), so no protobuf module is
