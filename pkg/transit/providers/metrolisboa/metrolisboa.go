@@ -258,6 +258,7 @@ func (p *Provider) Departures(ctx context.Context, q transit.Query) ([]transit.D
 					StopID:    q.StopID,
 					Scheduled: tr.at,
 					Predicted: &tr.at,
+					AsOf:      tr.asOf,
 					Status:    transit.StatusScheduled,
 				})
 			}
@@ -298,8 +299,9 @@ func (s *trainSet) add(k trainKey, d transit.Departure) {
 }
 
 type train struct {
-	id string
-	at time.Time
+	id   string
+	at   time.Time
+	asOf time.Time
 }
 
 // trains lists the trains in e that take passengers and arrive in q's
@@ -322,7 +324,7 @@ func (p *Provider) trains(e entry, q transit.Query) []train {
 		}
 		t := stamp.Add(time.Duration(tr.secs.n) * time.Second).In(q.Now.Location())
 		if q.Contains(t) {
-			out = append(out, train{id: tr.id, at: t})
+			out = append(out, train{id: tr.id, at: t, asOf: stamp})
 		}
 	}
 	return out

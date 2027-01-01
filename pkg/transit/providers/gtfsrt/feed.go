@@ -36,9 +36,12 @@ type feed struct {
 	trips []tripUpdate
 }
 
+// maxTime is the end of the year 9999, the last that JSON can hold.
+const maxTime = 253402300799
+
 // asOf is when the feed was made, or zero.
 func (f feed) asOf() time.Time {
-	if f.at <= 0 {
+	if f.at <= 0 || f.at > maxTime {
 		return time.Time{}
 	}
 	return time.Unix(f.at, 0)

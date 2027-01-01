@@ -64,7 +64,9 @@ section. Searches take 2 to 100 characters.
 - A board's `as_of` is when its live times were known: the time in the agency's feed, or
   of the fetch where the feed has none. With several, it is the oldest. It is absent
   without live times. When it is more than a minute before the top-level `at`, say so
-  beside the times: some agencies' terms ask for it.
+  beside the times: some agencies' terms ask for it. Times from `tfl` and `transitland`
+  can be older than it says, by up to 30 seconds and by the `transitland` cache (5 minutes
+  unless set): those count from the fetch of the board.
 - A board that could not be loaded has an `error` and no rows; the others still
   answer. `problems` are what may be missing from one that was.
 - A board that takes longer than 2 seconds does not hold back the others. With

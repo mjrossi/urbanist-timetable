@@ -287,6 +287,9 @@ func (a *api) fetch(ctx context.Context, b fetch.Board, perRow int, notes []app.
 		body.Hidden = r.Hidden.Count
 	}
 	body.Problems = problemsOf(r.Board)
+	if body.AsOf != nil {
+		*body.AsOf = body.AsOf.In(loc)
+	}
 	return fetched{body: body, loc: loc, used: r.Used}
 }
 

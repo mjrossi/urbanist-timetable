@@ -266,7 +266,7 @@ function board(b, now, longWaits, age, number, notes) {
   const known = Date.parse(b.as_of ?? b.at);
   // Counted to the answer and not to now, or the note would come and go
   // between refreshes.
-  const late = Date.parse(b.at) - known;
+  const late = b.as_of ? Date.parse(b.seen ?? b.at) - known : 0;
   if (b.failed) say(`${b.failed} ${rows.length ? `These times are ${ageOf(now - known)} old.` : ''}`);
   if (b.loading) say('Loading. The first time can take a few minutes, while the schedule downloads.');
   else if (b.error) say(b.error);
@@ -427,8 +427,9 @@ export function follow(path, { after, empty, patience = 20_000 }) {
   };
 
   // keep gives each board the time of its answer, and puts back what it had
-  // while the next one is loading or has failed. The configuration can change in between, and with it the board's
-  // stops.
+  // while the next one is loading or has failed, with the time of that next
+  // answer as seen. The configuration can change in between, and with it the
+  // board's stops.
   const keep = (next) => {
     const id = (b) => JSON.stringify([b.name, b.stops]);
     next.boards = next.boards.map((b) => {
@@ -436,7 +437,7 @@ export function follow(path, { after, empty, patience = 20_000 }) {
       const fresh = { ...b, at: next.at };
       if (!old?.rows.length || !(b.loading || b.error)) return fresh;
       if (Date.parse(next.at) - Date.parse(old.at) > keepFor) return fresh;
-      return { ...old, failed: b.error };
+      return { ...old, failed: b.error, seen: next.at };
     });
     return next;
   };

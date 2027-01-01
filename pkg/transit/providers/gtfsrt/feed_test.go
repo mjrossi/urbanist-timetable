@@ -68,7 +68,9 @@ func TestDecodeHandBuilt(t *testing.T) {
 }
 
 func TestFeedWithoutATime(t *testing.T) {
-	for name, header := range map[string][]byte{"none": nil, "zero": varint(3, 0)} {
+	for name, header := range map[string][]byte{
+		"none": nil, "zero": varint(3, 0), "negative": varint(3, 1<<63), "past any date": varint(3, 1<<63-1),
+	} {
 		f, err := decodeFeed(bytesField(1, header))
 		if err != nil || !f.asOf().IsZero() {
 			t.Errorf("%s: %v, %v", name, f.asOf(), err)
