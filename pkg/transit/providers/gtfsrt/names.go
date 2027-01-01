@@ -7,9 +7,13 @@ import (
 	"github.com/mjrossi/urbanist-timetable/pkg/transit"
 )
 
-// serves reports whether any trip in f stops at stop.
+// serves reports whether any trip in f, other than another system's, stops at
+// stop.
 func (f feed) serves(st *static, stop string) bool {
 	for _, tu := range f.trips {
+		if st.foreign(tu) {
+			continue
+		}
 		for _, stu := range tu.stops {
 			if st.atStop(stu.stopID, stop) {
 				return true

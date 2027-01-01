@@ -115,6 +115,9 @@ func (p *Provider) adopt(st *static) {
 		st.zr = nil
 	}
 	st.file = nil
+	if p.cfg.SharedRealtime && st.ownRoutes == nil {
+		st.keepOwnRoutes()
+	}
 	p.mu.Lock()
 	old := p.current
 	p.current = st

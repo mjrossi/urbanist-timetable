@@ -68,6 +68,10 @@ type Config struct {
 	// realtime trips do not match their schedule's; otherwise their lines
 	// show realtime trips only, with a warning.
 	Timetable *bool `toml:"timetable"`
+	// SharedRealtime says that the realtime feeds carry other systems' trips
+	// too, as New York's buses share one feed, and leaves out trips on routes
+	// that this schedule has no trips of.
+	SharedRealtime bool `toml:"shared_realtime"`
 	// Headers are sent with every request, for feeds that need an API key.
 	Headers map[string]string `toml:"headers"`
 	// APIKey is added to every realtime URL as the APIKeyParam query
@@ -124,6 +128,9 @@ func New(cfg Config, client *http.Client, opts ...Option) (*Provider, error) {
 	}
 	if len(cfg.RealtimeURLs) == 0 && cfg.Timetable != nil && !*cfg.Timetable {
 		return nil, errors.New("timetable = false needs realtime_urls, or nothing is left to show")
+	}
+	if cfg.SharedRealtime && (len(cfg.RealtimeURLs) == 0 || cfg.StaticURL == "") {
+		return nil, errors.New("shared_realtime needs static_url and realtime_urls: the schedule tells which live trips to show")
 	}
 	if cfg.StaticURL != "" {
 		if _, err := upstream.HTTPURL("static_url", cfg.StaticURL); err != nil {

@@ -49,6 +49,9 @@ version may break configuration.
 - Wrong passwords for the web app are logged, at most once a minute.
 - In the web app, the letter beside a board's name points to its fallback while the
   times are from there. The API marks the sources in use with `used`.
+- Each of New York's bus systems shows only its own buses. Those of another borough showed
+  as a bare route ID without a color. `shared_realtime` does the same for other feeds that
+  several systems share.
 - Destinations come from `stop_headsign` where a schedule gives it, so a Brown Line train
   into the Loop says "Loop", not "Kimball". A destination filter that named the old text
   needs the new one.

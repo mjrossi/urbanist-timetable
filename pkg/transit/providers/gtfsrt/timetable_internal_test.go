@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -1120,5 +1121,55 @@ func TestOldStopIndexIsReplaced(t *testing.T) {
 	}
 	if b, err := os.ReadFile(index); err != nil || !strings.HasPrefix(string(b), indexVersion+",S\n") {
 		t.Errorf("index = %.20q, err %v; want it in format %s", b, err, indexVersion)
+	}
+}
+
+// New York's buses share one live feed between six schedules, each of which
+// lists nearly every route.
+func TestSharedRealtime(t *testing.T) {
+	stops := [][]byte{stopUpdate(0, "S1", 0, timeOf(at(2026, 3, 30, 8, 20))), stopUpdate(0, "U", 0, timeOf(at(2026, 3, 30, 8, 30)))}
+	feed := [][]byte{
+		tripEntity("added", "", "R1", tripNew, stops...),
+		tripEntity("t1", "20260330", "", 0, stopUpdate(2, "S1", 0, delayOf(60))),
+		// Routes that the schedule lists without trips, and does not list, and
+		// none at all.
+		tripEntity("other1", "", "R3", 0, stops...),
+		tripEntity("other2", "", "R4", 0, stops...),
+		tripEntity("other3", "", "", 0, stops...),
+		// A stop where only another system's buses stop.
+		tripEntity("other4", "", "R3", 0, stopUpdate(0, "FAR", 0, timeOf(at(2026, 3, 30, 8, 20))), stopUpdate(0, "U", 0, timeOf(at(2026, 3, 30, 8, 30)))),
+	}
+	s := newTown(t, townWith(map[string]string{"routes.txt": town["routes.txt"] + "R3,3,,3,0000FF\n"}))
+	s.setFeed(feed...)
+	for shared, want := range map[bool][]string{false: {"R1", "R1", "R3", "R4", "unknown"}, true: {"R1", "R1"}} {
+		p, err := New(Config{StaticURL: s.URL + "/gtfs.zip", RealtimeURLs: []string{s.URL + "/rt.pb"}, SharedRealtime: shared}, s.Client())
+		if err != nil {
+			t.Fatal(err)
+		}
+		deps, err := p.Departures(t.Context(), transit.Query{StopID: "S1", Now: monday8, Window: 30 * time.Minute})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, d := range deps {
+			got = append(got, d.Line.ID)
+		}
+		slices.Sort(got)
+		if diff := cmp.Diff(want, got); diff != "" {
+			t.Errorf("shared = %t: lines (-want +got):\n%s", shared, diff)
+		}
+		_, err = p.Departures(t.Context(), transit.Query{StopID: "FAR", Now: monday8, Window: 30 * time.Minute})
+		if errors.Is(err, transit.ErrUnknownStop) != shared {
+			t.Errorf("shared = %t: another system's stop gave err %v", shared, err)
+		}
+	}
+}
+
+func TestSharedRealtimeNeedsBoth(t *testing.T) {
+	for _, cfg := range []Config{{StaticURL: "https://example.com/gtfs.zip"}, {RealtimeURLs: []string{"https://example.com/rt.pb"}}} {
+		cfg.SharedRealtime = true
+		if _, err := New(cfg, nil); err == nil {
+			t.Errorf("New accepted shared_realtime with %+v", cfg)
+		}
 	}
 }

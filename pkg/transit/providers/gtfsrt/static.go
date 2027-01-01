@@ -28,6 +28,10 @@ type static struct {
 	// stopIDs lists stop IDs by stopInfo.idx.
 	stopIDs []string
 	trips   map[string]tripInfo
+	// ownRoutes holds the routes with trips, when the realtime feeds are shared
+	// with other systems; nil otherwise. routes.txt does not tell: each of New
+	// York's bus schedules lists nearly every route of the city.
+	ownRoutes map[string]bool
 	// loc is the agency's time zone, which schedule times count in.
 	loc *time.Location
 	// zoned is true when the schedule names loc; it is UTC otherwise.
@@ -66,6 +70,23 @@ func (s *static) release() {
 		_ = s.file.Close()
 		s.file = nil
 	}
+}
+
+// keepOwnRoutes fills ownRoutes.
+func (s *static) keepOwnRoutes() {
+	s.ownRoutes = map[string]bool{}
+	for _, t := range s.trips {
+		s.ownRoutes[t.routeID] = true
+	}
+}
+
+// foreign reports whether tu is another system's trip in a shared feed.
+func (s *static) foreign(tu tripUpdate) bool {
+	if s == nil || s.ownRoutes == nil {
+		return false
+	}
+	_, known := s.trips[tu.tripID]
+	return !known && !s.ownRoutes[tu.routeID]
 }
 
 type stopInfo struct {

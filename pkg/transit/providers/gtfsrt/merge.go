@@ -245,7 +245,7 @@ func departures(st *static, f feed, q transit.Query, sts []stopTime, used map[*t
 	var out []transit.Departure
 	for ti := range f.trips {
 		tu := &f.trips[ti]
-		if tu.relation == tripDeleted || used[tu] {
+		if tu.relation == tripDeleted || used[tu] || st.foreign(*tu) {
 			continue
 		}
 		for i, stu := range tu.stops {

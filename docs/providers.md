@@ -109,6 +109,7 @@ its address.
 | `static_url` | The GTFS schedule zip. Gives line names and colors, stop names, destinations and the timetable. Needed for `stops`. |
 | `realtime_urls` | GTFS-Realtime TripUpdates feeds. Agencies that split their network, like the New York subway, list several. |
 | `timetable` | `false` shows only trips a feed predicts. Default `true`. |
+| `shared_realtime` | `true` leaves out live trips on routes that this schedule has no trips of, for a feed that carries other systems' trips too, as New York's six bus systems share one. Default `false`, which shows every live trip, also on a route that the agency added today. |
 | `headers` | Sent with every request, for feeds that need a key: `headers = { "X-Api-Key" = "${MY_KEY}" }`. |
 | `api_key`, `api_key_param` | For feeds that take their key in the URL: `api_key = "${MY_KEY}"` and `api_key_param = "key"` add `?key=…` to every realtime URL. Set both or neither. |
 
