@@ -275,7 +275,7 @@ export function sources(list, notice) {
 const zoned = (ms) =>
   new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZoneName: 'short' }).replace(/\b(GMT|UTC)[+-]0$/, '$1');
 
-const loadingEvery = 5_000;
+const loadingEvery = 3_000;
 // Older times than this do more harm than an error alone.
 const keepFor = 10 * minute;
 
@@ -337,7 +337,7 @@ export function follow(path, { after, empty, patience = 20_000 }) {
     try {
       const next = await load(path, AbortSignal.timeout(patience));
       if (mine !== asked) return;
-      if (next.boards.some((b) => b.loading)) pause = loadingEvery;
+      if (next.boards.some((b) => b.loading || b.refreshing)) pause = loadingEvery;
       data = keep(next);
       got = Date.now();
       trouble = '';

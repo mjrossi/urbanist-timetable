@@ -19,6 +19,9 @@ type call[T any] struct {
 	err error
 	// when is wall time: the monotonic clock stops while a computer sleeps.
 	when time.Time
+
+	// before is the answer that this one replaces. The memo's mu guards it.
+	before *call[T]
 }
 
 // start runs load apart from ctx's cancellation, and then finished.
@@ -58,6 +61,9 @@ func (c *call[T]) finished() bool {
 // little more than one does. Errors are not kept.
 type memo[T any] struct {
 	ttl time.Duration
+	// keep is how long an answer can stand in for a newer one that is slow to
+	// come. Zero means not at all.
+	keep time.Duration
 	// limit caps the answers kept.
 	limit int
 
@@ -73,6 +79,7 @@ func (m *memo[T]) get(ctx context.Context, key string, load func(context.Context
 	m.mu.Lock()
 	c, ok := m.entries[key]
 	if !ok || c.finished() && m.old(c) {
+		before := c
 		delete(m.entries, key)
 		m.makeRoom()
 		c = start(ctx, load, func(c *call[T]) {
@@ -80,16 +87,36 @@ func (m *memo[T]) get(ctx context.Context, key string, load func(context.Context
 				m.drop(key, c)
 			}
 		})
+		if before != nil {
+			before.before = nil
+			c.before = before
+		}
 		m.entries[key] = c
 	}
 	m.mu.Unlock()
 	return c.wait(ctx)
 }
 
+// last returns the answer for key from before the one that is loading, unless
+// it is too old to stand in for it.
+func (m *memo[T]) last(key string) (v T, ok bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	c := m.entries[key]
+	if c == nil || c.before == nil || c.before.err != nil || olderThan(c.before, m.keep) {
+		return v, false
+	}
+	return c.before.v, true
+}
+
 // old reports whether c, which has finished, is too old to use.
-func (m *memo[T]) old(c *call[T]) bool {
+func (m *memo[T]) old(c *call[T]) bool { return olderThan(c, m.ttl) }
+
+// olderThan is also true for an answer from the future, after the clock was
+// set back.
+func olderThan[T any](c *call[T], limit time.Duration) bool {
 	age := time.Since(c.when)
-	return age < 0 || age >= m.ttl
+	return age < 0 || age >= limit
 }
 
 // adopt takes over the answer for key from another memo, or the wait for it. Its
@@ -123,14 +150,14 @@ func (m *memo[T]) drop(key string, c *call[T]) {
 	}
 }
 
-// makeRoom drops answers that are too old, and the oldest when still full.
+// makeRoom drops answers that are of no more use, and the oldest when still full.
 func (m *memo[T]) makeRoom() {
 	var oldest string
 	var when time.Time
 	for k, c := range m.entries {
 		switch {
 		case !c.finished():
-		case m.old(c):
+		case olderThan(c, max(m.ttl, m.keep)):
 			delete(m.entries, k)
 		case when.IsZero() || c.when.Before(when):
 			oldest, when = k, c.when

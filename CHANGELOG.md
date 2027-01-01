@@ -7,6 +7,12 @@ version may break configuration.
 
 ## [Unreleased]
 
+### Fixed
+
+- A source that is slow or down no longer holds back the other boards in the browser.
+  They show after 2 seconds at most, and the slow board keeps its last times while new
+  ones load.
+
 ## [0.13.0] - 2027-01-01
 
 ### Breaking

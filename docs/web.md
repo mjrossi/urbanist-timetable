@@ -212,6 +212,10 @@ page cannot reach `serve`. On any screen, a notice then says how old the times a
 When only an agency does not answer, its board keeps its last times for up
 to 10 minutes and says how old they are.
 
+An agency that is slow to answer does not hold back the other boards: they show after
+2 seconds at most. The slow board shows its last times until the new ones come, or
+"Loading" when it has none from the last 10 minutes.
+
 "Sources", at the foot of the page, is there because many agencies ask for a credit;
 [data.md](./data.md) explains them, and how to set your own. Lines show the name and
 color in the agency's data, not its official symbols, which are trademarks.
