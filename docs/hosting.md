@@ -14,7 +14,9 @@ Elsewhere, run the Docker image with the command `host`, the same settings, a vo
 - [People](#people)
 - [Backups](#backups)
 - [Changes](#changes)
+- [Looking after it](#looking-after-it)
 - [When something is wrong](#when-something-is-wrong)
+- [Closing the site](#closing-the-site)
 - [Settings](#settings)
 
 ## Before you start
@@ -64,8 +66,9 @@ For a site of your own, change `app` and `TIMETABLE_PUBLIC_URL` in `fly.toml`.
    gh workflow run publish.yml
    ```
 
-   From now on, each merge to `main` updates the site. The token works for a year: make a
-   new one the same way before it ends.
+   The last command deploys `main`. From now on, each [release](../CONTRIBUTING.md#releasing)
+   updates the site, and a merge to `main` does not: run `just site-deploy` for a change that
+   cannot wait. The token works for a year: make a new one the same way before it ends.
 
    `FLY_APP` also turns on the nightly [backup](#backups), which fails, and opens an issue,
    until you have set it up in step 6.
@@ -227,6 +230,9 @@ everyone's stops and costs money: `fly volumes destroy vol_OLD`.
 
 ## Changes
 
+A change to `fly.toml` or the code reaches the site with the next release, or when you run
+`just site-deploy` after merging it.
+
 - **Another key:** `fly secrets import` again. The site restarts.
 - **Another system:** read its terms and add a record to [data.md](./data.md#the-hosted-site).
   Then add its ID to `TIMETABLE_SYSTEMS` in `fly.toml`, and its city to
@@ -246,29 +252,89 @@ everyone's stops and costs money: `fly volumes destroy vol_OLD`.
 - **Another address:** change `TIMETABLE_PUBLIC_URL`, and add a certificate and DNS records
   for it. Everyone has to sign in again, with a new link.
 
+## Looking after it
+
+### What to do when
+
+The uptime monitor tells you when the site is down, and a GitHub issue when a backup failed.
+Nothing tells you about the rest:
+
+| When | What |
+|---|---|
+| Each month | See that the bucket has a file from last night. Run `just site-status`, and look through `just site-logs` for [warnings](#what-the-log-says). Look at Fly.io's bill |
+| Each month | Run `just vuln`. If it finds something, update Go or the module, and release |
+| Each half year | [Put a backup back](#putting-one-back) for practice. Read the agencies' [terms](./data.md#the-hosted-site) again |
+| Before a year is over | Make a new Fly.io token for GitHub, as in [step 3](#setting-it-up). Without one, both deploys and backups fail. `fly tokens list` shows when it ends |
+| When you change DNS | Keep both records of the site, A and AAAA. Fly.io needs the AAAA record to renew the certificate |
+
+### Where things are
+
+| What | Where | If it gets out |
+|---|---|---|
+| Accounts and boards | The volume `timetable_data`, its snapshots, and the R2 bucket | Tell the people: it has their names and stops. Nobody can sign in with it |
+| Agencies' keys | Fly.io, `fly secrets list` | Ask the agency for a new one, and set it with `fly secrets import` |
+| `FLY_API_TOKEN` | GitHub's secrets | Find its ID with `fly tokens list`, and end it with `fly tokens revoke ID`. Then make another, as in [step 3](#setting-it-up) |
+| `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | GitHub's secrets | Delete the token in Cloudflare, make another, and set both again, as in [Backups](#backups) |
+| DNS records | Cloudflare | |
+
+GitHub and Fly.io do not show a secret again. Your accounts at Fly.io, GitHub and Cloudflare
+each give access to everyone's boards, so turn on two-factor sign-in for all three.
+
+### What people may ask
+
+- **What do you keep about me?** The list in [SECURITY.md](../SECURITY.md#the-hosted-site).
+  You can see all of it.
+- **Can I have my boards, or be deleted?** Both are under Settings, "Your account". You can
+  also run `just site-delete Sam`. Backups have a deleted account for up to 30 days more.
+- **Can I have another name?** No command changes it. Invite them under the new name, have
+  them add their boards there, and delete the old account.
+- **Someone else may have my link, or my phone.** Run `just site-sign-out Sam`, and then
+  `just site-invite Sam --again`.
+- **How many boards can I have?** 20.
+
 ## When something is wrong
 
-`fly logs` shows the log, and `fly status` the machine.
+`just site-status` shows the machine and what the site answers, and `just site-logs` the log.
+
+### What the log says
+
+The log never has names, boards or stops. These lines need you:
+
+| Message | What to do |
+|---|---|
+| `the accounts cannot be used` | The database cannot be read, and the site is down. See what `err` says. If a restart does not help, [put a backup back](#putting-one-back) |
+| `the accounts cannot be changed` | People see their boards, but cannot save or sign in. Most likely the disk is full, which `fly ssh console -C "df -h /data"` shows. The volume grows by itself up to the limit in `fly.toml`. Raise that, or run `fly volumes extend` |
+| `an account's boards cannot be read` | Something saved earlier does not work with this version. [Go back](#a-deploy-was-bad) to the one before |
+| `keys are not set, so their systems have no live times` | Set the keys in `vars` with `fly secrets import` |
+
+These are usually an agency's problem, and end by themselves:
+
+| Message | Meaning |
+|---|---|
+| `a system could not be loaded, and is tried again` | Its boards show an error until `the system is loaded now` |
+| `board not loaded`, `board incomplete` | A live feed or schedule failed. `board complete again` ends it |
+| `GTFS schedule waits while the earlier one is in force` | Nothing is wrong: the agency published its next timetable early |
 
 ### A deploy was bad
 
-Go back to the image of an earlier commit on `main`. Its name has the first 7 characters of
-the commit, and `fly releases --image` lists those that ran:
+Go back to an earlier image. `fly releases --image` lists those that ran. A release's is
+named after its version, such as `0.15.0`, and one deployed by hand has the first 7
+characters of its commit, as `sha-XXXXXXX`:
 
 ```bash
-fly deploy --image ghcr.io/mjrossi/urbanist-timetable:sha-XXXXXXX --ha=false
-fly status
+just site-rollback 0.15.0
+just site-status
 ```
 
 If the machine had stopped, a deploy leaves it stopped: open the site, or run
 `fly machine start`.
 
-- This uses the `fly.toml` in your folder, not the one of that commit. If the bad deploy
-  changed it, run `git switch --detach XXXXXXX` first.
+- This uses the `fly.toml` in your folder, not the one of that image. If the bad deploy
+  changed it, run `git switch --detach v0.15.0` first, with the image's version or commit.
 - It does not bring back keys that you changed.
 - It does not undo what a new version did to the database. That is why the release before
   must be able to read the database after each migration. If it cannot, put a backup back.
-- The next merge to `main` deploys again, so revert the bad commit there.
+- The next release deploys `main` again, so revert the bad commit there first.
 
 ### The site does not start
 
@@ -293,7 +359,7 @@ Then [put a backup back](#putting-one-back), but in place of `fly machine restar
 the image that the site had, from `fly releases --image`. That also ends the sleep:
 
 ```bash
-fly deploy --image ghcr.io/mjrossi/urbanist-timetable:sha-XXXXXXX --ha=false
+just site-rollback 0.15.0
 ```
 
 ### Not tried yet
@@ -302,6 +368,23 @@ The `fly` commands for going back, for a site that does not start and for a snap
 Fly.io's documentation and `fly` 0.5.46, but have not been run on a real site. What they do
 inside the container was tried with the local image. Go back to an earlier image once before
 you invite others.
+
+## Closing the site
+
+Tell people first, so that they can download their boards. Then:
+
+1. Stop the deploys and backups: `gh variable delete FLY_APP`.
+2. Delete the app. This also deletes its volume with all accounts, the volume's snapshots and
+   the keys, and ends its charges. It cannot be undone:
+
+   ```bash
+   fly apps destroy urbanist-timetable
+   ```
+
+3. In Cloudflare, delete the R2 bucket with its backups, its API token and the DNS records.
+4. Delete the secrets on GitHub: `gh secret delete FLY_API_TOKEN`, and the same for the four
+   that begin with `R2_`.
+5. Turn off the uptime monitor, and give up the agencies' keys if you do not need them.
 
 ## Settings
 
