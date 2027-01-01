@@ -225,6 +225,7 @@ function time(d, i, now, longWaits) {
 
 const ageOf = (ms) => {
   const n = Math.floor(ms / minute);
+  if (n >= 60) return 'more than an hour';
   return n < 1 ? 'less than a minute' : n === 1 ? '1 minute' : `${n} minutes`;
 };
 
@@ -262,7 +263,11 @@ function board(b, now, longWaits, age, number, notes) {
   const rows = b.rows
     .map((r) => ({ ...r, departures: r.departures.filter((d) => Date.parse(d.at) - now > -minute / 4) }))
     .filter((r) => r.departures.length);
-  if (b.failed) say(`${b.failed} ${rows.length ? `These times are ${ageOf(now - Date.parse(b.at))} old.` : ''}`);
+  const known = Date.parse(b.as_of ?? b.at);
+  // Counted to the answer and not to now, or the note would come and go
+  // between refreshes.
+  const late = Date.parse(b.at) - known;
+  if (b.failed) say(`${b.failed} ${rows.length ? `These times are ${ageOf(now - known)} old.` : ''}`);
   if (b.loading) say('Loading. The first time can take a few minutes, while the schedule downloads.');
   else if (b.error) say(b.error);
   else if (rows.length) {
@@ -273,6 +278,7 @@ function board(b, now, longWaits, age, number, notes) {
     out.style.gridTemplateColumns = `auto minmax(0, 1fr) repeat(${columns + 1}, auto)`;
     for (const r of rows) ul.append(row(r, rows.filter((o) => key(o) === key(r)).length > 1, columns, now, longWaits));
     out.append(ul);
+    if (!b.failed && late > minute) say(`These live times are ${ageOf(late)} old, so they may not be real time.`);
   } else if (b.rows.length || age > refreshEvery * 3) {
     if (!b.failed) say('These times have passed. Waiting for new ones.');
   } else {
@@ -415,7 +421,7 @@ export function follow(path, { after, empty, patience = 20_000 }) {
     put('connection-what', trouble);
     $('live').hidden = !data && !trouble;
     $('live').classList.toggle('off', !!trouble);
-    put('live', trouble ? 'Out of date' : 'Up to date');
+    put('live', trouble ? 'Not connected' : 'Connected');
     dateline();
     $('connection-age').textContent = `${data ? `These times are ${ageOf(age)} old. ` : ''}Trying again every 30 seconds.`;
   };
