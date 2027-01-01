@@ -7,9 +7,9 @@ status = "maintained"
 verified = "2026-12-25"
 sample_stop = "BC"
 info_url = "https://api.metrolisboa.pt/store/"
-data_license = "CC BY 4.0"
-credit = "© Metropolitano de Lisboa, CC BY 4.0."
-credit_url = "https://creativecommons.org/licenses/by/4.0/"
+data_license = "CC BY-SA 4.0"
+credit = "© Metropolitano de Lisboa, CC BY-SA 4.0."
+credit_url = "https://creativecommons.org/licenses/by-sa/4.0/"
 required_options = ["client_id", "client_secret"]
 notes = """
 Needs a free OAuth client: register at the API Store, subscribe an

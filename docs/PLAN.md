@@ -63,7 +63,7 @@ lacks). New adapters are frozen unless the maintainer needs one.
 | Operator | Source | Status |
 |---|---|---|
 | Carris Metropolitana (regional bus) | Own JSON API, `https://api.carrismetropolitana.pt/v2/arrivals/by_stop/{id}`, no key. Returns the whole service day; `Cache-Control: max-age=20`; unknown stops get 404. Live line IDs carry a `[XXXXX]` feed prefix that `/lines` does not. Data CC BY 4.0 | **Done** (`carrismetropolitana` provider) |
-| Metro de Lisboa | EstadoServicoML API behind a WSO2 gateway; free registration and a client-credentials OAuth token. Wait times have no line field (read per line), errors come as HTTP 200 with `codigo`, some platforms are frozen since 2024, and terminals list trains twice. Data CC BY 4.0 | **Done** (`metrolisboa` provider) |
+| Metro de Lisboa | EstadoServicoML API behind a WSO2 gateway; free registration and a client-credentials OAuth token. Wait times have no line field (read per line), errors come as HTTP 200 with `codigo`, some platforms are frozen since 2024, and terminals list trains twice. Data CC BY-SA 4.0 | **Done** (`metrolisboa` provider) |
 | Carris (city bus and tram) | GTFS and GTFS-RT vehicle positions on `https://gateway.carris.pt/gateway/gtfs/api/v2.11/GTFS`; its trip updates and alerts paths answer 404. The GTFS has no headsigns, so destinations are the last stop's name. Transitland has the schedule (`f-carris~pt`) but no realtime | **Schedule only**, through `gtfsrt` or `transitland` |
 | CP (rail) | GTFS in the Mobility Database (`mdb-2057`); Transitland has it too (`f-eyc-cp`); a third-party `TripUpdates` feed exists (see Open questions) | **Schedule only**, through `gtfsrt` or `transitland` |
 | Fertagus, ferries | — | Not researched |

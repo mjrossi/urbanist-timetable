@@ -5,7 +5,7 @@
 // through this API, not as GTFS-RT. The API needs an OAuth client: register
 // at https://api.metrolisboa.pt/store/, subscribe an application to
 // EstadoServicoML, and configure its consumer key and secret. Data is
-// CC BY 4.0.
+// CC BY-SA 4.0.
 //
 // The API's response schemas are undocumented; the behavior below follows
 // recorded responses (see testdata/README.md).

@@ -197,7 +197,7 @@ board's `system`.
 Station IDs are two letters, such as `BC` for Baixa/Chiado;
 `stops metro-lisboa chiado` finds them. Every time is a live
 prediction: the API has no timetable. Lines are Azul, Amarela, Verde and
-Vermelha. Data CC BY 4.0, © Metropolitano de Lisboa.
+Vermelha. Data CC BY-SA 4.0, © Metropolitano de Lisboa.
 
 The API's gateway can be down for days. Metro's GTFS schedule, `tld-716`,
 uses the same station IDs, so it makes a good

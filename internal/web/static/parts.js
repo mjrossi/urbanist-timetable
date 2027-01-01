@@ -322,9 +322,19 @@ export function sources(list, notice, notes) {
   $('sources').parentElement.hidden = !said.length;
 }
 
+// A browser knows the short names of zones only for some languages: in American
+// English, Lisbon has just its offset. British English has Europe's.
+const zoneName = (date) => {
+  const named = (locale) => new Intl.DateTimeFormat(locale, { timeZoneName: 'short' }).formatToParts(date).find((p) => p.type === 'timeZoneName').value;
+  const own = named([]);
+  return [own, ...['en-GB', 'en-US', 'en-AU'].map(named)].find((n) => !/[+\-\u2212]/.test(n)) ?? own.replace(/[+-]0$/, '');
+};
+
 // zoned is the time at ms on the reader's clock, with its zone.
-const zoned = (ms) =>
-  new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZoneName: 'short' }).replace(/\b(GMT|UTC)[+-]0$/, '$1');
+const zoned = (ms) => {
+  const date = new Date(ms);
+  return `${date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })} ${zoneName(date)}`;
+};
 
 const loadingEvery = 3_000;
 // Older times than this do more harm than an error alone.
