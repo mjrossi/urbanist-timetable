@@ -88,7 +88,12 @@ stop = "W"
 
 func handler(t *testing.T, src string, provs map[string]transit.Provider, openErr error) (*httpapi.Server, *bytes.Buffer) {
 	t.Helper()
-	a := &app.App{Now: func() time.Time { return now }}
+	return handlerAt(t, src, provs, openErr, func() time.Time { return now })
+}
+
+func handlerAt(t *testing.T, src string, provs map[string]transit.Provider, openErr error, clock func() time.Time) (*httpapi.Server, *bytes.Buffer) {
+	t.Helper()
+	a := &app.App{Now: clock}
 	var log bytes.Buffer
 	st := state(t, src, provs)
 	st.OpenErr = openErr
@@ -143,7 +148,7 @@ func TestDepartures(t *testing.T) {
 	want := parsed(t, `{
 		"at": "2026-12-31T11:45:00Z", "configured": true, "long_waits": "time",
 		"boards": [
-			{"name": "home", "title": "S", "sources": [{"system": "town", "title": "town", "via": "schedule", "credit": {"text": "Data from town. License not stated: ask the agency before reusing it."}, "used": true}], "stops": ["town:S"], "clock": "11:45 UTC", "window_minutes": 60, "rows": [
+			{"name": "home", "title": "S", "sources": [{"system": "town", "title": "town", "via": "schedule", "credit": {"text": "Data from town. License not stated: ask the agency before reusing it."}, "used": true}], "stops": ["town:S"], "clock": "11:45 UTC", "as_of": "2026-12-31T11:45:00Z", "window_minutes": 60, "rows": [
 				{"line": {"name": "1", "color": "#D82233", "mode": "metro"}, "headsign": "<b>Harbor</b>", "departures": [
 					{"at": "2026-12-31T11:49:00Z", "live": true}, {"at": "2026-12-31T11:54:00Z", "live": false},
 					{"at": "2026-12-31T12:00:00Z", "live": false, "canceled": true}]}]},
@@ -380,11 +385,12 @@ func (p hanging) Departures(ctx context.Context, q transit.Query) ([]transit.Dep
 
 func TestSlowBoardKeepsItsLastTimes(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		h, _ := handler(t, src, map[string]transit.Provider{"town": town{}, "down": hanging{new(atomic.Int32)}}, nil)
+		h, _ := handlerAt(t, src, map[string]transit.Provider{"town": town{}, "down": hanging{new(atomic.Int32)}}, nil, time.Now)
+		var body string
 		ask := func() (work string, waited time.Duration) {
 			t.Helper()
 			start := time.Now()
-			_, _, body := get(t, h, "/api/v1/departures")
+			_, _, body = get(t, h, "/api/v1/departures")
 			_, work, _ = strings.Cut(body, `"name":"work"`)
 			return work, time.Since(start)
 		}
@@ -394,6 +400,10 @@ func TestSlowBoardKeepsItsLastTimes(t *testing.T) {
 		time.Sleep(time.Minute)
 		if work, waited := ask(); !strings.Contains(work, "Harbor") || !strings.Contains(work, `"refreshing":true`) || waited > 3*time.Second {
 			t.Errorf("while it hangs, after %v: %s", waited, work)
+		}
+		var a dates
+		if err := json.Unmarshal([]byte(body), &a); err != nil || a.Boards[1].AsOf == nil || a.At.Sub(*a.Boards[1].AsOf) < time.Minute {
+			t.Errorf("its times are not said to be old, %v: %s", err, body)
 		}
 		time.Sleep(8 * time.Second)
 		if work, _ := ask(); !strings.Contains(work, "Harbor") || strings.Contains(work, "refreshing") {
@@ -405,6 +415,58 @@ func TestSlowBoardKeepsItsLastTimes(t *testing.T) {
 		}
 		time.Sleep(time.Minute)
 	})
+}
+
+// dates is what an answer says about when its times were known.
+type dates struct {
+	At     time.Time
+	Boards []struct {
+		AsOf *time.Time `json:"as_of"`
+	}
+}
+
+// dated gives a live departure for each of its times, zero for one that is not
+// known, and one from the timetable.
+type dated struct {
+	town
+	asOf []time.Time
+}
+
+func (p dated) Departures(_ context.Context, q transit.Query) ([]transit.Departure, error) {
+	line := transit.Line{ID: "1", Mode: transit.ModeMetro}
+	out := []transit.Departure{{StopID: q.StopID, Line: line, Scheduled: q.Now.Add(time.Minute), Status: transit.StatusScheduled}}
+	for i, asOf := range p.asOf {
+		at := q.Now.Add(time.Duration(i+2) * time.Minute)
+		out = append(out, transit.Departure{StopID: q.StopID, Line: line, Scheduled: at, Predicted: &at, AsOf: asOf, Status: transit.StatusScheduled})
+	}
+	return out, nil
+}
+
+func TestBoardsSayHowOldTheirLiveTimesAre(t *testing.T) {
+	old := now.Add(-5 * time.Minute)
+	for name, tt := range map[string]struct {
+		asOf []time.Time
+		want *time.Time
+	}{
+		"the oldest":                   {[]time.Time{now.Add(-20 * time.Second), old}, &old},
+		"unknown":                      {[]time.Time{{}}, &now},
+		"one unknown, one old":         {[]time.Time{{}, old}, &old},
+		"ahead of the server":          {[]time.Time{now.Add(2 * time.Minute)}, &now},
+		"timetabled":                   {nil, nil},
+		"an old one that is not shown": {[]time.Time{now, now, old}, &now},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, _ := handler(t, src, map[string]transit.Provider{"town": dated{asOf: tt.asOf}, "down": town{}}, nil)
+			_, _, body := get(t, h, "/api/v1/departures?board=home")
+			var a dates
+			if err := json.Unmarshal([]byte(body), &a); err != nil {
+				t.Fatal(err)
+			}
+			if diff := cmp.Diff(tt.want, a.Boards[0].AsOf); diff != "" {
+				t.Errorf("as_of (-want +got):\n%s\n%s", diff, body)
+			}
+		})
+	}
 }
 
 func TestStopSearchSaysWhyASavedSystemIsClosed(t *testing.T) {
