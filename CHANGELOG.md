@@ -7,6 +7,17 @@ version may break configuration.
 
 ## [Unreleased]
 
+### Breaking
+
+- Destinations can read differently. They now come from `stop_headsign` where a schedule
+  gives it, so a Brown Line train into Chicago's Loop says "Loop", not "Kimball". If a
+  board filters by `destinations` or has `labels` with the old text, change them to what
+  `departures` shows now.
+- Log messages and fields have new names. If you search or alert on them: the field
+  `source` is now `stop`, with its system, such as `bart:EMBR`, durations read as `1m30s`,
+  and for example "fetch departures" is "departures not fetched", "source recovered" is
+  "departures fetched again", and "publish" is "the clock did not take the board".
+
 ### Added
 
 - `host` runs a site where people you invite keep their own boards. `host invite NAME`
@@ -16,23 +27,28 @@ version may break configuration.
 - New York's buses, with live times: `mta-bus-manhattan`, `mta-bus-bronx`,
   `mta-bus-brooklyn`, `mta-bus-queens`, `mta-bus-staten-island` and
   `mta-bus-company`. All read one free key from `MTA_BUSTIME_KEY`.
+- The web app says when a board's live times are more than a minute old, also when the
+  agency's feed has stopped changing. The API gives their time as `as_of`.
 - The web app shows in the search which systems need a key that is not set, gives the
   steps to add it on a stop's page and after saving, and lists in Settings the keys
   that your boards use, as set or not set.
-- The web app says when a board's live times are more than a minute old, also when the
-  agency's feed has stopped changing. The API gives their time as `as_of`.
+- `shared_realtime` in a `[providers]` section leaves out the trips of other systems, for
+  a live feed that several systems share.
 - In the web app, the message after saving or removing a board closes by itself, unless
   it says what is left to do.
+- In the library, `Departure.AsOf` is when a prediction was made, and
+  `transit.ScheduleError` says when a timetable starts or ended.
 
 ### Changed
 
 - A key that is not set no longer stops the whole clock, or changes to other boards.
   The boards that need it show the timetable, or stay off the clock when that needs the
-  key too. `clock run` and `clock preview` do the same. A variable of the clock's own,
-  such as its password's, is still needed.
-- Logs are easier to read and search: durations read as `1m30s`, `board`, `stop`,
-  `system` and `err` mean the same in every line, and messages say what happened. With
-  `serve`, `part` tells the clock's lines from the web app's.
+  key too. A variable of the clock's own, such as its password's, is still needed.
+- Logs are easier to read. `board`, `stop`, `system` and `err` mean the same in every
+  line. With `serve`, `part` tells the clock's lines from the web app's.
+- A problem that lasts, such as an agency that is down or a clock that is off, is logged
+  for each board when it starts, changes and ends, not at every try or every refresh of an
+  open page. Wrong passwords for the web app are logged, at most once a minute.
 - In the web app, "Up to date" and "Out of date" are now "Connected" and "Not connected",
   since they tell about the page and not about the agencies' data.
 - `serve` no longer loads an agency's schedule again when you add a board for a stop that
@@ -40,32 +56,21 @@ version may break configuration.
 
 ### Fixed
 
-- In the web app, "Keep this stop" also appears when the stop's departures or your
-  configuration could not be read at first.
-- A trip that its agency's live feed gives to two vehicles shows once where both have
-  the same time, as some of New York's buses do before they set off.
-- A problem that lasts, such as an agency that is down or a clock that is off, is logged
-  once for each board when it starts, changes and ends, not at every try.
-- In the web app, boards after the ninth are numbered x, xi, xii, not 10, 11, 12.
-- An open page no longer repeats the same warning in the log at every refresh while an
-  agency is down.
-- Wrong passwords for the web app are logged, at most once a minute.
-- Adding a board while its agency's schedule loads for the first time no longer stops
-  the loading, which left the agency's boards without a timetable for 15 minutes.
-- In the web app, the letter beside a board's name points to its fallback while the
-  times are from there. The API marks the sources in use with `used`.
 - A timetable that an agency publishes before it starts no longer replaces the one in force,
   which left boards without timetabled departures for days. It takes over on its first day.
+- Adding a board while its agency's schedule loads for the first time no longer stops
+  the loading, which left the agency's boards without a timetable for 15 minutes.
 - When an agency's timetable has not started or has ended, the web app says on which date,
   instead of that the departures could not be loaded.
-- Each of New York's bus systems shows only its own buses. Those of another borough showed
-  as a bare route ID without a color. `shared_realtime` does the same for other feeds that
-  several systems share.
-- Destinations come from `stop_headsign` where a schedule gives it, so a Brown Line train
-  into the Loop says "Loop", not "Kimball". A destination filter that named the old text
-  needs the new one.
+- In the web app, "Keep this stop" also appears when the stop's departures or your
+  configuration could not be read at first.
+- A trip that an agency's live feed gives to two vehicles shows once where both have
+  the same time.
+- In the web app, the letter beside a board's name points to its fallback while the
+  times are from there. The API marks the sources in use with `used`.
 - Asking for a stop that an agency does not have no longer reads its whole timetable, or
   leaves a file in the cache directory.
+- In the web app, boards after the ninth are numbered x, xi, xii, not 10, 11, 12.
 
 ## [0.14.0] - 2027-01-01
 
