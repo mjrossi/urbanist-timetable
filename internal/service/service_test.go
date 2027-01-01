@@ -129,3 +129,26 @@ func (c *counting) Departures(context.Context, transit.Query) ([]transit.Departu
 	c.calls.Add(1)
 	return nil, nil
 }
+
+func TestNewWithoutAKey(t *testing.T) {
+	f, err := config.Decode([]byte("[clock]\nurl = \"http://c\"\n" + demoBoard + "[[boards]]\nname = \"bus\"\nsystem = \"cta\"\nstop = \"1\"\n[[boards]]\nname = \"lisbon\"\nsystem = \"metro-lisboa\"\nstop = \"1\"\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, missing, err := f.ConfigForClock(func(string) (string, bool) { return "", false })
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := New(cfg, source.Opener{}, Options{Missing: missing, Log: slog.New(slog.DiscardHandler)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c.runners) != 3 {
+		t.Errorf("%d boards run, want 3", len(c.runners))
+	}
+	// CTA's schedule needs no key; Metro de Lisboa has nothing without one.
+	_, err = c.provs["metro-lisboa"].Departures(t.Context(), transit.Query{StopID: "1"})
+	if err == nil || !strings.Contains(err.Error(), "METRO_LISBOA_CLIENT_ID") {
+		t.Errorf("metro-lisboa: %v, want its variables named", err)
+	}
+}

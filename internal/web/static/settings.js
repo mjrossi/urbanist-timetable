@@ -1,4 +1,4 @@
-import { $, aftermath, arrive, block, button, crumbs, el, leave, link, load, notice, numeral, obtained, Refusal, send, show } from './parts.js';
+import { $, aftermath, arrive, block, button, crumbs, el, leave, link, load, notice, numeral, obtained, outside, passing, Refusal, send, show } from './parts.js';
 import { field, guide, leaving, more, place, unreachable, worded } from './forms.js';
 
 const root = $('settings');
@@ -79,6 +79,10 @@ async function origins(box) {
   }
   const list = el('dl', 'from');
   for (const s of systems.values()) list.append(el('div', '', el('dt', '', s.title), el('dd', '', `${obtained(s.via)}.`)));
+  for (const k of status.value?.keys ?? []) {
+    const how = k.set ? ['Set.'] : ['Not set. Add it where Urbanist Timetable runs, and restart. ', outside(k.url, 'Get a key')];
+    list.append(el('div', '', el('dt', 'var', k.name), el('dd', '', ...how)));
+  }
   for (const q of status.value?.quota ?? []) {
     const bar = el('i');
     bar.style.width = `${Math.min(100, (100 * q.requests_per_month) / q.quota)}%`;
@@ -336,7 +340,10 @@ $('discard').addEventListener('click', () => draw());
 addEventListener('beforeunload', (e) => changed().length && e.preventDefault());
 
 const said = arrive();
-if (said) $('flash').append(notice(said.text, '', ...said.notes.map((n) => el('p', '', n))));
+if (said) {
+  const told = notice(said.text, '', ...said.notes.map((n) => el('p', '', n)));
+  $('flash').append(said.notes.length ? told : passing(told));
+}
 try {
   config = await load('/config', AbortSignal.timeout(20_000));
 } catch (e) {

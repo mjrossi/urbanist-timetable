@@ -18,6 +18,7 @@ import (
 
 	"github.com/mjrossi/urbanist-timetable/internal/app"
 	"github.com/mjrossi/urbanist-timetable/internal/atomicfile"
+	"github.com/mjrossi/urbanist-timetable/internal/directory"
 	"github.com/mjrossi/urbanist-timetable/internal/httpapi"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit"
 )
@@ -179,6 +180,32 @@ func TestAddAStopThatIsNotKnown(t *testing.T) {
 	d = newDesk(t, changeSrc, town{context.DeadlineExceeded})
 	if w := d.send("POST", "/boards", add, match(d.version())); w.Code != 201 || !strings.Contains(w.Body.String(), "The stop could not be checked.") {
 		t.Errorf("a stop that cannot be checked: %d %s", w.Code, w.Body)
+	}
+}
+
+// The pages say what lacks a key before and after a board is saved.
+func TestMissingKeysAreNamed(t *testing.T) {
+	t.Setenv("CTA_API_KEY", "")
+	t.Setenv("METRO_LISBOA_CLIENT_ID", "")
+	t.Setenv("METRO_LISBOA_CLIENT_SECRET", "secret-value")
+	srv := httptest.NewServer(http.NotFoundHandler())
+	defer srv.Close()
+	a := &app.App{Now: func() time.Time { return now }, Dir: &directory.Directory{MobilityDBURL: srv.URL, HTTP: srv.Client()}}
+	h := httpapi.New(httpapi.Config{App: a, Log: slog.New(slog.DiscardHandler)},
+		state(t, "[[boards]]\nname = \"a\"\nsystem = \"metro-lisboa\"\nstop = \"BC\"\n", map[string]transit.Provider{"metro-lisboa": named{}}))
+	for path, want := range map[string]string{
+		"/api/v1/agencies?q=chicago":   `"unset":["CTA_API_KEY"]`,
+		"/api/v1/systems/cta":          `"schedule_without":true`,
+		"/api/v1/systems/metro-lisboa": `"unset":["METRO_LISBOA_CLIENT_ID"]`,
+		"/api/v1/status":               `"keys":[{"name":"METRO_LISBOA_CLIENT_ID","set":false,"url":"https://`,
+	} {
+		_, _, body := get(t, h, path)
+		if !strings.Contains(body, want) || strings.Contains(body, "secret-value") {
+			t.Errorf("%s: %s, want %s", path, body, want)
+		}
+	}
+	if _, _, body := get(t, h, "/api/v1/systems/metro-lisboa"); strings.Contains(body, "schedule_without") {
+		t.Errorf("metro-lisboa has no timetable without its key: %s", body)
 	}
 }
 

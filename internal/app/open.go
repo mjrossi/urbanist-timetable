@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"slices"
+	"strings"
 
 	"github.com/mjrossi/urbanist-timetable/internal/config"
 	"github.com/mjrossi/urbanist-timetable/internal/directory"
@@ -76,6 +78,56 @@ func MissingFor(file *config.File, sys directory.System, b directory.Block) []st
 		return nil
 	}
 	return unset(sys.Needs)
+}
+
+// UnsetNeeds is MissingFor for a search result, whose block is not known yet.
+func UnsetNeeds(file *config.File, sys directory.System) []string {
+	if _, ok := file.BlockFor(map[string]any{"system": sys.ID}, false); ok {
+		return nil
+	}
+	return unset(sys.Needs)
+}
+
+// HasSchedule reports whether b's timetable can be read without its keys.
+func HasSchedule(b directory.Block) bool { return source.HasSchedule(b) }
+
+// Key is an environment variable that the boards' systems read.
+type Key struct {
+	Name string `json:"name"`
+	Set  bool   `json:"set"`
+	// URL is where to get it, if known.
+	URL string `json:"url,omitempty"`
+}
+
+// Keys lists the variables that the boards' systems need, by name.
+func Keys(file *config.File) []Key {
+	cfg, needed, err := file.ConfigWithoutKeys(func(string) (string, bool) { return "", false })
+	if err != nil {
+		return nil
+	}
+	keys := map[string]Key{}
+	for name := range blocksFor(cfg, cfg.Boards) {
+		id, _ := catalog.Identify(name, cfg.Providers[name])
+		sys, _ := catalog.Get(id)
+		for _, v := range needed[name] {
+			k := Key{Name: v, Set: os.Getenv(v) != ""}
+			if slices.Contains(catalogVars(sys), v) {
+				k.URL = sys.InfoURL
+			}
+			if k.URL != "" || keys[v].Name == "" {
+				keys[v] = k
+			}
+		}
+	}
+	return slices.SortedFunc(maps.Values(keys), func(a, b Key) int { return strings.Compare(a.Name, b.Name) })
+}
+
+func catalogVars(s catalog.System) []string {
+	var out []string
+	for _, k := range s.EnvOptions() {
+		out = append(out, s.EnvName(k))
+	}
+	return out
 }
 
 // UnsetOptional lists the variables b works without that are not set.

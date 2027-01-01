@@ -1,18 +1,20 @@
-import { $, arrive, button, el, follow, link, notice } from './parts.js';
+import { $, arrive, button, el, follow, keySteps, link, notice, passing } from './parts.js';
 
 const said = arrive();
 let scroll = said?.board;
 
 if (said) {
   const more = said.board ? [' ', link(`/settings?${new URLSearchParams({ board: said.board })}`, 'Change its settings')] : [];
-  $('flash').append(notice(said.text, '', ...more, ...said.notes.map((n) => el('p', '', n))));
+  const told = notice(said.text, '', ...more, ...said.notes.map((n) => el('p', '', n)), ...(said.key ? [keySteps(said.key)] : []));
+  // What is left to do stays.
+  $('flash').append(said.notes.length || said.key ? told : passing(told));
 }
 
 follow('/departures', {
   after: () => {
     const added = scroll && document.getElementById(`board-${scroll}`);
     // With notes, those come first.
-    if (added && !said.notes.length) added.closest('section').scrollIntoView({ block: 'nearest' });
+    if (added && !said.notes.length && !said.key) added.closest('section').scrollIntoView({ block: 'nearest' });
     scroll = null;
   },
   empty: (data) =>

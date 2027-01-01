@@ -11,6 +11,8 @@ type statusBody struct {
 	Configuration configurationBody `json:"configuration"`
 	Clock         clockBody         `json:"clock"`
 	Quota         []quotaBody       `json:"quota"`
+	// Keys are the variables that the boards' systems need.
+	Keys []app.Key `json:"keys,omitempty"`
 }
 
 type configurationBody struct {
@@ -39,6 +41,7 @@ func (a *api) status(*http.Request) (any, error) {
 	body := statusBody{
 		Configuration: configurationBody{LoadedAt: a.loadedAt, Error: a.newer, Unset: app.UnsetIn(a.File)},
 		Quota:         []quotaBody{},
+		Keys:          app.Keys(a.File),
 	}
 	if a.mistaken() {
 		body.Configuration.Error = mistake

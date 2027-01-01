@@ -4,6 +4,8 @@ package service
 import (
 	"context"
 	"log/slog"
+	"maps"
+	"slices"
 	"sync"
 	"time"
 
@@ -23,6 +25,9 @@ type Options struct {
 	State string
 	// Version is for the startup log.
 	Version string
+	// Missing are the variables that sections of the configuration lack. New
+	// opens what works of those without them.
+	Missing map[string][]string
 	Log     *slog.Logger
 }
 
@@ -43,7 +48,7 @@ func New(cfg *config.Config, o source.Opener, opts Options) (*Clock, error) {
 	if err != nil {
 		return nil, err
 	}
-	provs, err := o.OpenBlocks(cfg.Providers)
+	provs, err := o.OpenAvailable(cfg.Providers, opts.Missing)
 	if err != nil {
 		return nil, err
 	}
@@ -59,6 +64,7 @@ func New(cfg *config.Config, o source.Opener, opts Options) (*Clock, error) {
 func (c *Clock) Run(ctx context.Context) error {
 	log := c.opts.Log
 	logStartup(ctx, log, c.opts.Version, c.cfg, c.client.Host())
+	logMissing(ctx, log, c.opts.Missing)
 	logQuotaUses(ctx, log, c.cfg.QuotaUses(c.provs))
 	var wg sync.WaitGroup
 	if c.opts.State != "" {
@@ -165,6 +171,14 @@ func logBoard(ctx context.Context, log *slog.Logger, b config.Board) {
 		slog.Duration("poll_interval", b.Clock.PollInterval.D()),
 		slog.Duration("lifetime", b.Clock.RemoveAfter.D()))
 	log.InfoContext(ctx, "board configured", attrs...)
+}
+
+// logMissing says which systems lack variables. They give their timetable, or
+// nothing when that needs a key too.
+func logMissing(ctx context.Context, log *slog.Logger, missing map[string][]string) {
+	for _, name := range slices.Sorted(maps.Keys(missing)) {
+		log.WarnContext(ctx, "no live times from a system: its variables are not set", slog.String("system", name), slog.Any("variables", missing[name]))
+	}
 }
 
 func logQuotaUses(ctx context.Context, log *slog.Logger, uses []config.QuotaUse) {

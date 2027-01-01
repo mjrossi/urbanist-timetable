@@ -285,3 +285,35 @@ func TestIgnoredSetting(t *testing.T) {
 		})
 	}
 }
+
+func TestConfigForClock(t *testing.T) {
+	const boards = "[[boards]]\nname = \"a\"\nsystem = \"cta\"\nstop = \"1\"\n"
+	env := map[string]string{"PASSWORD": "secret", "EMPTY": ""}
+	lookup := func(name string) (string, bool) { v, ok := env[name]; return v, ok }
+	for name, tt := range map[string]struct {
+		password, want string
+		lacks          []string
+	}{
+		"set":     {password: "${PASSWORD}", want: "secret"},
+		"empty":   {password: "${EMPTY}"},
+		"not set": {password: "${NONE}", lacks: []string{"NONE"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := decode(t, "[clock]\nurl = \"http://c\"\nusername = \"me\"\npassword = \""+tt.password+"\"\n"+boards)
+			cfg, missing, err := f.ConfigForClock(lookup)
+			var unset *config.MissingEnvError
+			if errors.As(err, &unset) != (tt.lacks != nil) || unset != nil && !slices.Equal(unset.Names, tt.lacks) {
+				t.Fatalf("err = %v, want %v missing", err, tt.lacks)
+			}
+			if err != nil {
+				return
+			}
+			if cfg.Clock.Password != tt.want || cfg.Clock.URL != "http://c" {
+				t.Errorf("clock = %+v", cfg.Clock)
+			}
+			if diff := cmp.Diff(map[string][]string{"cta": {"CTA_API_KEY"}}, missing); diff != "" {
+				t.Errorf("missing (-want +got):\n%s", diff)
+			}
+		})
+	}
+}

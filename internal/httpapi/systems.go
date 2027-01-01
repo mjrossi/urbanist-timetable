@@ -100,16 +100,19 @@ type systemBody struct {
 	// Via is how it is read, where that is known without opening it.
 	Via app.Via `json:"via,omitempty"`
 	// Unset and OptionalUnset are variables that are not in the environment.
-	Unset         []string     `json:"unset,omitempty"`
-	OptionalUnset []string     `json:"optional_unset,omitempty"`
-	InfoURL       string       `json:"info_url,omitempty"`
-	Credits       []app.Credit `json:"credits,omitempty"`
+	Unset         []string `json:"unset,omitempty"`
+	OptionalUnset []string `json:"optional_unset,omitempty"`
+	// ScheduleWithout is set when its timetable works without those in Unset.
+	ScheduleWithout bool         `json:"schedule_without,omitempty"`
+	InfoURL         string       `json:"info_url,omitempty"`
+	Credits         []app.Credit `json:"credits,omitempty"`
 }
 
 func (a *api) systemBody(sys directory.System, b directory.Block) systemBody {
+	missing := app.MissingFor(a.File, sys, b)
 	return systemBody{
 		System: sys, Title: termout.Clean(sys.Title()), Via: app.ViaOf("", b.Settings()), InfoURL: sys.InfoURL,
-		Unset: app.MissingFor(a.File, sys, b), OptionalUnset: app.UnsetOptional(b),
+		Unset: missing, OptionalUnset: app.UnsetOptional(b), ScheduleWithout: len(missing) > 0 && app.HasSchedule(b),
 	}
 }
 
@@ -174,7 +177,7 @@ func (a *api) searchAgencies(r *http.Request) (any, error) {
 	}
 	body := agenciesBody{Systems: make([]systemBody, len(res.Systems)), More: res.More, Suggestion: res.Suggestion, Transitland: !res.NoTransitland}
 	for i, s := range res.Systems {
-		body.Systems[i] = systemBody{System: s, Title: termout.Clean(s.Title()), InfoURL: s.InfoURL}
+		body.Systems[i] = systemBody{System: s, Title: termout.Clean(s.Title()), InfoURL: s.InfoURL, Unset: app.UnsetNeeds(a.File, s)}
 	}
 	if slices.ContainsFunc(res.Systems, func(s directory.System) bool { return s.Source == directory.SourceTransitland }) {
 		body.Credits = []app.Credit{app.SearchCredit}

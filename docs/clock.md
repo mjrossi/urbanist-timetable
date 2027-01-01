@@ -162,9 +162,10 @@ the repository and run `docker build -t urbanist-timetable .`.
 
 `${NAME}` in the `[clock]` and `[providers.*]` settings is read from the
 environment, so keys and passwords can stay out of `config.toml`. Pass
-them with `-e NAME=...` or Compose's `environment:`. A variable that is
-referenced but not set is a configuration error for the clock; `departures`
-shows the boards that do not need it, and the schedule where that needs no key.
+them with `-e NAME=...` or Compose's `environment:`. The clock does not start
+without a variable of its own, such as its password's. An agency's key that is not
+set concerns only the boards that need it: they show the timetable, or stay off the
+clock when that needs the key too. `config validate` lists what is missing.
 
 ### Adding the web app
 

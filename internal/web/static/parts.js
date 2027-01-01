@@ -33,6 +33,20 @@ dateline();
 
 export const notice = (title, body, ...more) => el('div', 'notice', el('b', '', title), ...(body ? [el('p', '', body)] : []), ...more);
 
+const noticeTime = 10_000;
+
+// passing takes a notice away after a while, but not from under a pointer or the
+// focus. It returns the notice.
+export function passing(e) {
+  const leaves = () => {
+    if (!e.isConnected) return;
+    if (e.matches(':hover, :focus-within')) setTimeout(leaves, 2000);
+    else e.remove();
+  };
+  setTimeout(leaves, noticeTime);
+  return e;
+}
+
 // show puts kids in root only where they differ, so that a refresh does not
 // undo a selection or move focus.
 export function show(root, kids) {
@@ -137,9 +151,29 @@ export function aftermath(r) {
   const out = [...(r.notes ?? [])];
   if (r.unset?.length) {
     const many = r.unset.length > 1;
-    out.push(`${r.unset.join(' and ')} ${many ? 'are' : 'is'} not set where Urbanist Timetable runs. Set ${many ? 'them' : 'it'} there and restart it. Until then, a clock keeps the boards it had.`);
+    out.push(`${r.unset.join(' and ')} ${many ? 'are' : 'is'} not set where Urbanist Timetable runs. Set ${many ? 'them' : 'it'} there and restart it. Until then, only what needs ${many ? 'them' : 'it'} goes without.`);
   }
   return out;
+}
+
+// keySteps says how to give a system the key that it lacks. key has the
+// variables that are not set, where to get one, and whether the timetable works
+// without.
+export function keySteps({ unset, url, schedule }) {
+  const many = unset.length > 1;
+  const get = many ? 'Get the keys' : 'Get a key';
+  return el(
+    'div',
+    'keys',
+    el('p', '', el('b', '', many ? 'Live times need keys.' : 'Live times need a key.'), ` Until ${many ? 'they are' : 'it is'} set, ${schedule ? 'you get the timetable' : 'there are no times'}.`),
+    el(
+      'ol',
+      '',
+      el('li', '', outside(url, get) || `${get} from the agency`, '.'),
+      el('li', '', 'Add it where Urbanist Timetable runs:', ...unset.map((v) => el('code', '', `${v}=your-${many ? 'value' : 'key'}`))),
+      el('li', '', 'Restart it. With Docker Compose, list it under ', el('code', 'in', 'environment'), ' in ', el('code', 'in', 'compose.yaml'), ' and run ', el('code', 'in', 'docker compose up -d'), '.'),
+    ),
+  );
 }
 
 const minute = 60_000;

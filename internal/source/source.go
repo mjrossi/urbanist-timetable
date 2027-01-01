@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"strings"
 
@@ -106,9 +107,27 @@ func (o Opener) OpenSchedule(b directory.Block) (transit.Provider, error) {
 	return o.openSchedule(typ, from)
 }
 
-func (o Opener) openSchedule(typ string, settings map[string]any) (transit.Provider, error) {
+// HasSchedule reports whether OpenSchedule gives a schedule for b.
+func HasSchedule(b directory.Block) bool {
+	typ, from := b.Type, b.Options
+	if sys, ok := catalog.Get(b.System); ok {
+		typ, from = sys.Provider, sys.Options
+	}
+	return scheduleURL(typ, from) != ""
+}
+
+// scheduleURL is the address of a schedule that needs no key, or empty.
+func scheduleURL(typ string, settings map[string]any) string {
 	static, _ := settings["static_url"].(string)
-	if typ != "gtfsrt" || static == "" || strings.Contains(static, "${") {
+	if typ != "gtfsrt" || strings.Contains(static, "${") {
+		return ""
+	}
+	return static
+}
+
+func (o Opener) openSchedule(typ string, settings map[string]any) (transit.Provider, error) {
+	static := scheduleURL(typ, settings)
+	if static == "" {
 		return nil, nil
 	}
 	return providers.Open("schedule", map[string]any{"type": typ, "static_url": static}, o.Options...)
@@ -140,6 +159,27 @@ func (p *failing) Departures(context.Context, transit.Query) ([]transit.Departur
 }
 
 func (p *failing) SearchStops(context.Context, string) ([]transit.Stop, error) { return nil, p.err }
+
+// OpenAvailable is OpenBlocks where sections may lack variables, which missing
+// lists. OpenWithoutKeys opens those.
+func (o Opener) OpenAvailable(blocks map[string]map[string]any, missing map[string][]string) (map[string]transit.Provider, error) {
+	whole := maps.Clone(blocks)
+	partly := map[string]transit.Provider{}
+	for name, vars := range missing {
+		p, _, err := o.OpenWithoutKeys(name, blocks[name], vars)
+		if err != nil {
+			return nil, fmt.Errorf("providers.%s: %w", name, err)
+		}
+		partly[name] = p
+		delete(whole, name)
+	}
+	out, err := o.OpenBlocks(whole)
+	if err != nil {
+		return nil, err
+	}
+	maps.Copy(out, partly)
+	return out, nil
+}
 
 // OpenBlocks builds every provider block once, so boards that share a
 // provider share its caches and connections.

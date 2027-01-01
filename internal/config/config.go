@@ -272,14 +272,16 @@ var envRef = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)\}`)
 // references in comments are left alone and values need no TOML escaping.
 func (c *Config) expandEnv(lookup func(string) (string, bool), missing map[string]bool) {
 	expand := expander(lookup, missing)
-	c.Clock.URL = expand(c.Clock.URL)
-	c.Clock.Username = expand(c.Clock.Username)
-	c.Clock.Password = expand(c.Clock.Password)
+	c.Clock.expand(expand)
 	blocks := make(map[string]map[string]any, len(c.Providers))
 	for name, settings := range c.Providers {
 		blocks[name] = expandTable(settings, expand)
 	}
 	c.Providers = blocks
+}
+
+func (c *Clock) expand(expand func(string) string) {
+	c.URL, c.Username, c.Password = expand(c.URL), expand(c.Username), expand(c.Password)
 }
 
 // expander replaces ${NAME} references through lookup, recording the names
