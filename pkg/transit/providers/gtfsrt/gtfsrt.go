@@ -41,6 +41,9 @@ const (
 	// outOfRangeRecheck is how often a schedule outside its coverage is
 	// checked for a new one.
 	outOfRangeRecheck = time.Hour
+	// nextWait is how long a query waits for a schedule that is due to be read
+	// from disk, which takes seconds for the largest.
+	nextWait = 10 * time.Second
 	// unusedGrace is how long a cached schedule that has ended is kept
 	// after a process last used it.
 	unusedGrace = 7 * 24 * time.Hour
@@ -68,6 +71,10 @@ type Config struct {
 	// realtime trips do not match their schedule's; otherwise their lines
 	// show realtime trips only, with a warning.
 	Timetable *bool `toml:"timetable"`
+	// SharedRealtime says that the realtime feeds carry other systems' trips
+	// too, as New York's buses share one feed, and leaves out trips on routes
+	// that this schedule has no trips of.
+	SharedRealtime bool `toml:"shared_realtime"`
 	// Headers are sent with every request, for feeds that need an API key.
 	Headers map[string]string `toml:"headers"`
 	// APIKey is added to every realtime URL as the APIKeyParam query
@@ -91,6 +98,10 @@ type Provider struct {
 	// feeds holds one cache per realtime URL. Failures are cached for
 	// feedTTL too, so boards sharing a failing feed do not each retry it.
 	feeds map[string]*upstream.Cache[feed]
+
+	// next waits for its start without the cache directory. Only loads of
+	// schedule use it, and those run one at a time.
+	next *nextSchedule
 
 	mu sync.Mutex
 	// current is the latest schedule, whose timetable is closed when a newer
@@ -124,6 +135,9 @@ func New(cfg Config, client *http.Client, opts ...Option) (*Provider, error) {
 	}
 	if len(cfg.RealtimeURLs) == 0 && cfg.Timetable != nil && !*cfg.Timetable {
 		return nil, errors.New("timetable = false needs realtime_urls, or nothing is left to show")
+	}
+	if cfg.SharedRealtime && (len(cfg.RealtimeURLs) == 0 || cfg.StaticURL == "") {
+		return nil, errors.New("shared_realtime needs static_url and realtime_urls: the schedule tells which live trips to show")
 	}
 	if cfg.StaticURL != "" {
 		if _, err := upstream.HTTPURL("static_url", cfg.StaticURL); err != nil {
@@ -199,14 +213,14 @@ func (p *Provider) Departures(ctx context.Context, q transit.Query) ([]transit.D
 	if err != nil {
 		return nil, err
 	}
-	st, plans, hasTimes, ttErr := p.timetabled(ctx, st, q)
+	st, sts, plans, ttErr := p.timetabled(ctx, st, q)
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	o := outcome{
 		realtime: len(p.cfg.RealtimeURLs) > 0, schedule: st != nil, scheduleErr: staticErr,
 		feedsLoaded: len(feeds), feedProblems: problems, servedByOK: servedByOK, servedByFailed: servedByFailed,
-		hasTimes: hasTimes, planned: len(plans), timetableErr: ttErr,
+		hasTimes: len(sts) > 0, planned: len(plans), timetableErr: ttErr,
 	}
 	if st != nil {
 		_, o.stopKnown = st.stops[q.StopID]
@@ -220,7 +234,7 @@ func (p *Provider) Departures(ctx context.Context, q transit.Query) ([]transit.D
 	out, used, shown := merge(st, plans, feeds, q)
 	var live []transit.Departure
 	for _, f := range feeds {
-		live = append(live, departures(st, f, q, used, shown)...)
+		live = append(live, departures(st, f, q, sts, used, shown)...)
 	}
 	if dup := duplicatedLines(out, live); len(dup) > 0 {
 		out = slices.DeleteFunc(out, func(d transit.Departure) bool { return dup[d.Line.ID] && !d.Realtime() })
@@ -252,8 +266,8 @@ type outcome struct {
 	stopKnown                  bool // the schedule has the stop
 	timetableErr               error
 	noTimetable                bool // the schedule has no timetable
-	// outOfRange is errScheduleEnded or errScheduleNotStarted when the
-	// query falls outside the schedule's coverage.
+	// outOfRange is a *transit.ScheduleError when the query falls outside the
+	// schedule's coverage.
 	outOfRange error
 }
 
@@ -312,22 +326,22 @@ func (p *Provider) readFeeds(ctx context.Context, st *static, q transit.Query) (
 	return feeds, problems, servedByOK, servedByFailed, nil
 }
 
-// timetabled returns the trips the timetable plans at q.StopID, with the
-// schedule they came from, which a refresh may have replaced, and whether
-// the stop has any stop times at all.
-func (p *Provider) timetabled(ctx context.Context, st *static, q transit.Query) (_ *static, plans []planned, hasTimes bool, err error) {
+// timetabled returns all stop times at q.StopID and the trips they plan around
+// the query's window, with the schedule they came from, which a refresh may
+// have replaced.
+func (p *Provider) timetabled(ctx context.Context, st *static, q transit.Query) (*static, []stopTime, []planned, error) {
 	if st == nil || st.tt == nil || !p.timetableOn() {
-		return st, nil, false, nil
+		return st, nil, nil, nil
 	}
 	// Trips are looked for from a while before q.Now, since a late one can
 	// still be ahead, and a little after the window for early ones.
 	from, to := q.Now.Add(-maxDelay), q.Now.Add(q.Window+maxEarly)
 	st, sts, err := p.stopTimes(ctx, st, q.StopID)
 	if err != nil {
-		return st, nil, false, fmt.Errorf("timetable: %w", err)
+		return st, nil, nil, fmt.Errorf("timetable: %w", err)
 	}
-	plans = st.planned(sts, from, to)
-	return st, plans, len(sts) > 0, nil
+	plans := st.planned(sts, from, to)
+	return st, sts, plans, nil
 }
 
 // stopTimes reads id's stop times from st's timetable, or from the current
@@ -522,7 +536,7 @@ func (s *static) stopLines(sts []stopTime) []transit.StopLine {
 	var lines []transit.StopLine
 	for _, t := range sts {
 		if routeID := s.trips[t.trip].routeID; routeID != "" {
-			lines = transit.AddStopLine(lines, s.routeLine(routeID), s.tripHeadsign(t.trip, t.last))
+			lines = transit.AddStopLine(lines, s.routeLine(routeID), s.headsignAt(t))
 		}
 	}
 	slices.SortFunc(lines, func(a, b transit.StopLine) int { return transit.CompareLines(a.Line, b.Line) })

@@ -43,7 +43,7 @@ func merge(st *static, plans []planned, feeds []feed, q transit.Query) ([]transi
 	for _, pl := range plans {
 		d := transit.Departure{
 			Line:      st.routeLine(pl.route),
-			Headsign:  st.tripHeadsign(pl.trip, pl.last),
+			Headsign:  pl.headsign,
 			Direction: directionLabel(int(pl.dir)),
 			StopID:    q.StopID,
 			Scheduled: pl.at,
@@ -238,13 +238,14 @@ func duplicatedLines(merged, live []transit.Departure) map[string]bool {
 // sign of a mismatch rather than a trip the schedule lacks.
 const minUnmatched = 2
 
-// departures returns the realtime departures in f at q's stop, leaving out
-// the updates in used and the predictions in shown. It adds its own to those.
-func departures(st *static, f feed, q transit.Query, used map[*tripUpdate]bool, shown map[prediction]bool) []transit.Departure {
+// departures returns the realtime departures in f at q's stop, whose timetabled
+// ones are sts, leaving out the updates in used and the predictions in shown. It
+// adds its own to those.
+func departures(st *static, f feed, q transit.Query, sts []stopTime, used map[*tripUpdate]bool, shown map[prediction]bool) []transit.Departure {
 	var out []transit.Departure
 	for ti := range f.trips {
 		tu := &f.trips[ti]
-		if tu.relation == tripDeleted || used[tu] {
+		if tu.relation == tripDeleted || used[tu] || st.foreign(*tu) {
 			continue
 		}
 		for i, stu := range tu.stops {
@@ -279,7 +280,7 @@ func departures(st *static, f feed, q transit.Query, used map[*tripUpdate]bool, 
 			}
 			out = append(out, transit.Departure{
 				Line:      st.line(*tu),
-				Headsign:  st.headsign(*tu),
+				Headsign:  st.headsign(*tu, stu, sts),
 				Direction: st.tripDirection(*tu),
 				StopID:    q.StopID,
 				Scheduled: t.Add(-time.Duration(ev.delay) * time.Second),

@@ -111,10 +111,23 @@ func (w words) explain(err error, otherwise string) string {
 	return otherwise + w.seeLog()
 }
 
-// sentences tells the upstream problems in errs without the servers' own
-// words, which could repeat a key.
+// sentences tells which timetables in errs are out of their period, and the
+// upstream problems without the servers' own words, which could repeat a key.
 func sentences(errs ...error) []string {
 	var out []string
+	for _, err := range errs {
+		var period *transit.ScheduleError
+		if !errors.As(err, &period) {
+			continue
+		}
+		verb := "starts"
+		if period.Ended {
+			verb = "ended"
+		}
+		if s := "The agency's timetable " + verb + " on " + period.Date.Format("January 2, 2006") + "."; !slices.Contains(out, s) {
+			out = append(out, s)
+		}
+	}
 	for _, p := range transit.Problems(errors.Join(errs...)) {
 		q := *p
 		q.Detail = ""

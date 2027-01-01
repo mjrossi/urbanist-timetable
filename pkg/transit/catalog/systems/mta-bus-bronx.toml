@@ -26,4 +26,5 @@ api_key = "MTA_BUSTIME_KEY"
 [options]
 static_url = "https://rrgtfsfeeds.s3.amazonaws.com/gtfs_bx.zip"
 realtime_urls = ["https://gtfsrt.prod.obanyc.com/tripUpdates"]
+shared_realtime = true
 api_key_param = "key"

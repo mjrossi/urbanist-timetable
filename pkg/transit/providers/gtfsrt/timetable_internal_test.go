@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -756,19 +757,23 @@ func TestStopTimesAfterRefresh(t *testing.T) {
 	}
 }
 
-func TestTripHeadsign(t *testing.T) {
+func TestHeadsignAt(t *testing.T) {
 	s := &static{
 		trips: map[string]tripInfo{"named": {headsign: "Harbor"}, "bare": {}},
 		stops: map[string]stopInfo{"P": {name: "Central"}, "P1": {name: "Central A", parent: "P"}},
 	}
-	tests := []struct{ trip, last, want string }{
-		{"named", "P1", "Harbor"},
-		{"bare", "P1", "Central"}, // the last stop's station
-		{"bare", "", ""},          // nothing to go by
+	tests := []struct {
+		at   stopTime
+		want string
+	}{
+		{stopTime{trip: "named", last: "P1", headsign: "Loop"}, "Loop"},
+		{stopTime{trip: "named", last: "P1"}, "Harbor"},
+		{stopTime{trip: "bare", last: "P1"}, "Central"}, // the last stop's station
+		{stopTime{trip: "bare"}, ""},                    // nothing to go by
 	}
 	for _, tt := range tests {
-		if got := s.tripHeadsign(tt.trip, tt.last); got != tt.want {
-			t.Errorf("tripHeadsign(%q, %q) = %q, want %q", tt.trip, tt.last, got, tt.want)
+		if got := s.headsignAt(tt.at); got != tt.want {
+			t.Errorf("headsignAt(%+v) = %q, want %q", tt.at, got, tt.want)
 		}
 	}
 }
@@ -1009,5 +1014,162 @@ func TestDetourOnOneRun(t *testing.T) {
 	}
 	if diff := cmp.Diff(want, rows(deps)); diff != "" {
 		t.Errorf("mismatch (-want +got):\n%s", diff)
+	}
+}
+
+// A stop the schedule lacks is answered without reading stop_times.txt, and
+// leaves nothing behind, or invented IDs would fill the disk.
+func TestUnknownStopIsNotScanned(t *testing.T) {
+	s := newTown(t, town)
+	s.setFeed(tripEntity("x9", "", "R1", tripNew, stopUpdate(0, "TMP", 0, timeOf(at(2026, 3, 30, 8, 30))), stopUpdate(0, "U", 0, timeOf(at(2026, 3, 30, 8, 45)))))
+	dir := t.TempDir()
+	var logged bytes.Buffer
+	p := s.provider(t, true, WithCacheDir(dir), WithLogger(slog.New(slog.NewTextHandler(&logged, nil))))
+	ask := func(stop string) ([]transit.Departure, error) {
+		return p.Departures(t.Context(), transit.Query{StopID: stop, Now: monday8, Window: time.Hour})
+	}
+	if _, err := ask("NOPE"); !errors.Is(err, transit.ErrUnknownStop) {
+		t.Errorf("err = %v, want unknown stop", err)
+	}
+	if deps, err := ask("TMP"); err != nil || len(deps) != 1 {
+		t.Errorf("a stop only the feed has: got %v, err %v; want its departure", rows(deps), err)
+	}
+	if lines, err := p.StopLines(t.Context(), []string{"NOPE"}, monday8); err != nil || len(lines) != 0 {
+		t.Errorf("StopLines = %v, %v; want none", lines, err)
+	}
+	if strings.Contains(logged.String(), "indexed GTFS stop times") {
+		t.Error("stop_times.txt was read for stops the schedule lacks")
+	}
+	if saved := mustGlob(t, filepath.Join(dir, "*.stops")); len(saved) != 0 {
+		t.Errorf("indexes saved for stops the schedule lacks: %v", saved)
+	}
+	if kept := p.currentStatic().tt.stops; len(kept) != 0 {
+		t.Errorf("stop times kept for stops the schedule lacks: %v", kept)
+	}
+}
+
+// Chicago's trips have no trip_headsign: stop_headsign says where a train goes,
+// and changes along the way of one that goes around the Loop and back.
+func TestStopHeadsign(t *testing.T) {
+	s := newTown(t, townWith(map[string]string{
+		"stop_times.txt": `trip_id,arrival_time,departure_time,stop_id,stop_sequence,stop_headsign
+t1,08:00:00,08:00:00,T,1,
+t1,08:10:00,08:10:00,S1,2,Express
+t1,08:20:00,08:20:00,U,3,Express
+nohead,08:30:00,08:30:00,T,1,Loop
+nohead,08:40:00,08:40:00,S1,2,Loop
+nohead,08:45:00,08:45:00,S2,3,Market
+nohead,08:55:00,08:55:00,S1,4,Market
+nohead,09:00:00,09:00:00,T,5,Market
+`,
+		"frequencies.txt": "",
+	}))
+	// Yesterday's run of a trip that the timetable plans only for today, and a
+	// second vehicle on a trip.
+	s.setFeed(
+		tripEntity("nohead", "20260329", "", 0, stopUpdate(2, "S1", 0, timeOf(at(2026, 3, 30, 8, 5))), stopUpdate(5, "T", 0, timeOf(at(2026, 3, 30, 8, 50)))),
+		tripEntity("t1", "20260330", "", 0, stopUpdate(2, "S1", 0, timeOf(at(2026, 3, 30, 8, 10))), stopUpdate(3, "U", 0, timeOf(at(2026, 3, 30, 8, 20)))),
+		tripEntity("t1", "20260330", "", 0, stopUpdate(0, "S1", 0, timeOf(at(2026, 3, 30, 8, 12))), stopUpdate(0, "U", 0, timeOf(at(2026, 3, 30, 8, 22)))),
+	)
+	dir := t.TempDir()
+	for _, process := range []string{"read from stop_times.txt", "read from the saved index"} {
+		t.Run(process, func(t *testing.T) {
+			p := s.provider(t, true, WithCacheDir(dir))
+			deps, err := p.Departures(t.Context(), transit.Query{StopID: "S1", Now: monday8, Window: time.Hour})
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := []plannedRow{
+				{"Mon 08:05", "08:05", "2", "Loop", true, "scheduled"},
+				{"Mon 08:10", "08:10", "1", "Express", true, "scheduled"},
+				{"Mon 08:12", "08:12", "1", "Express", true, "scheduled"},
+				{"Mon 08:40", "08:40", "2", "Loop", false, "scheduled"},
+				{"Mon 08:55", "08:55", "2", "Market", false, "scheduled"},
+			}
+			if diff := cmp.Diff(want, rows(deps)); diff != "" {
+				t.Errorf("departures (-want +got):\n%s", diff)
+			}
+			lines, err := p.StopLines(t.Context(), []string{"S1", "T"}, monday8)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := map[string][]string{}
+			for id, ls := range lines {
+				for _, l := range ls {
+					got[id] = append(got[id], l.Line.ShortName+" to "+strings.Join(l.Headsigns, "|"))
+				}
+			}
+			wantLines := map[string][]string{"S1": {"1 to Express", "2 to Loop|Market"}, "T": {"1 to Harbor", "2 to Loop"}}
+			if diff := cmp.Diff(wantLines, got); diff != "" {
+				t.Errorf("lines (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// An index in an earlier format is read again from the schedule.
+func TestOldStopIndexIsReplaced(t *testing.T) {
+	dir := t.TempDir()
+	s := newTown(t, town)
+	scans(t, s, dir, 1)
+	index := mustGlob(t, filepath.Join(dir, "*.stops"))[0]
+	if err := os.WriteFile(index, []byte("v2,S\nt1,29400,2,28800,U\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := scans(t, s, dir, 2); got != 1 {
+		t.Errorf("%d scans for two processes, want 1", got)
+	}
+	if b, err := os.ReadFile(index); err != nil || !strings.HasPrefix(string(b), indexVersion+",S\n") {
+		t.Errorf("index = %.20q, err %v; want it in format %s", b, err, indexVersion)
+	}
+}
+
+// New York's buses share one live feed between six schedules, each of which
+// lists nearly every route.
+func TestSharedRealtime(t *testing.T) {
+	stops := [][]byte{stopUpdate(0, "S1", 0, timeOf(at(2026, 3, 30, 8, 20))), stopUpdate(0, "U", 0, timeOf(at(2026, 3, 30, 8, 30)))}
+	feed := [][]byte{
+		tripEntity("added", "", "R1", tripNew, stops...),
+		tripEntity("t1", "20260330", "", 0, stopUpdate(2, "S1", 0, delayOf(60))),
+		// Routes that the schedule lists without trips, and does not list, and
+		// none at all.
+		tripEntity("other1", "", "R3", 0, stops...),
+		tripEntity("other2", "", "R4", 0, stops...),
+		tripEntity("other3", "", "", 0, stops...),
+		// A stop where only another system's buses stop.
+		tripEntity("other4", "", "R3", 0, stopUpdate(0, "FAR", 0, timeOf(at(2026, 3, 30, 8, 20))), stopUpdate(0, "U", 0, timeOf(at(2026, 3, 30, 8, 30)))),
+	}
+	s := newTown(t, townWith(map[string]string{"routes.txt": town["routes.txt"] + "R3,3,,3,0000FF\n"}))
+	s.setFeed(feed...)
+	for shared, want := range map[bool][]string{false: {"R1", "R1", "R3", "R4", "unknown"}, true: {"R1", "R1"}} {
+		p, err := New(Config{StaticURL: s.URL + "/gtfs.zip", RealtimeURLs: []string{s.URL + "/rt.pb"}, SharedRealtime: shared}, s.Client())
+		if err != nil {
+			t.Fatal(err)
+		}
+		deps, err := p.Departures(t.Context(), transit.Query{StopID: "S1", Now: monday8, Window: 30 * time.Minute})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, d := range deps {
+			got = append(got, d.Line.ID)
+		}
+		slices.Sort(got)
+		if diff := cmp.Diff(want, got); diff != "" {
+			t.Errorf("shared = %t: lines (-want +got):\n%s", shared, diff)
+		}
+		_, err = p.Departures(t.Context(), transit.Query{StopID: "FAR", Now: monday8, Window: 30 * time.Minute})
+		if errors.Is(err, transit.ErrUnknownStop) != shared {
+			t.Errorf("shared = %t: another system's stop gave err %v", shared, err)
+		}
+	}
+}
+
+func TestSharedRealtimeNeedsBoth(t *testing.T) {
+	for _, cfg := range []Config{{StaticURL: "https://example.com/gtfs.zip"}, {RealtimeURLs: []string{"https://example.com/rt.pb"}}} {
+		cfg.SharedRealtime = true
+		if _, err := New(cfg, nil); err == nil {
+			t.Errorf("New accepted shared_realtime with %+v", cfg)
+		}
 	}
 }

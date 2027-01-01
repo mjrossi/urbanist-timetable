@@ -49,6 +49,18 @@ version may break configuration.
 - Wrong passwords for the web app are logged, at most once a minute.
 - In the web app, the letter beside a board's name points to its fallback while the
   times are from there. The API marks the sources in use with `used`.
+- A timetable that an agency publishes before it starts no longer replaces the one in force,
+  which left boards without timetabled departures for days. It takes over on its first day.
+- When an agency's timetable has not started or has ended, the web app says on which date,
+  instead of that the departures could not be loaded.
+- Each of New York's bus systems shows only its own buses. Those of another borough showed
+  as a bare route ID without a color. `shared_realtime` does the same for other feeds that
+  several systems share.
+- Destinations come from `stop_headsign` where a schedule gives it, so a Brown Line train
+  into the Loop says "Loop", not "Kimball". A destination filter that named the old text
+  needs the new one.
+- Asking for a stop that an agency does not have no longer reads its whole timetable, or
+  leaves a file in the cache directory.
 
 ## [0.14.0] - 2027-01-01
 

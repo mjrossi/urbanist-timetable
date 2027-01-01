@@ -28,6 +28,10 @@ type static struct {
 	// stopIDs lists stop IDs by stopInfo.idx.
 	stopIDs []string
 	trips   map[string]tripInfo
+	// ownRoutes holds the routes with trips, when the realtime feeds are shared
+	// with other systems; nil otherwise. routes.txt does not tell: each of New
+	// York's bus schedules lists nearly every route of the city.
+	ownRoutes map[string]bool
 	// loc is the agency's time zone, which schedule times count in.
 	loc *time.Location
 	// zoned is true when the schedule names loc; it is UTC otherwise.
@@ -54,6 +58,9 @@ type static struct {
 	checked time.Time
 	// src is the cache file the schedule was read from, nil when uncached.
 	src os.FileInfo
+	// until is when a newer schedule, already downloaded, replaces this one;
+	// zero when there is none.
+	until time.Time
 	// revalidatable is true once the server has answered that the schedule
 	// has not changed, so checking it costs little. Sending validators is
 	// not enough: some servers send a new ETag with every response.
@@ -66,6 +73,23 @@ func (s *static) release() {
 		_ = s.file.Close()
 		s.file = nil
 	}
+}
+
+// keepOwnRoutes fills ownRoutes.
+func (s *static) keepOwnRoutes() {
+	s.ownRoutes = map[string]bool{}
+	for _, t := range s.trips {
+		s.ownRoutes[t.routeID] = true
+	}
+}
+
+// foreign reports whether tu is another system's trip in a shared feed.
+func (s *static) foreign(tu tripUpdate) bool {
+	if s == nil || s.ownRoutes == nil {
+		return false
+	}
+	_, known := s.trips[tu.tripID]
+	return !known && !s.ownRoutes[tu.routeID]
 }
 
 type stopInfo struct {
@@ -94,7 +118,7 @@ func parseStatic(r io.ReaderAt, size int64) (*static, error) {
 	}
 	s := &static{
 		routes: map[string]transit.Line{}, stops: map[string]stopInfo{}, trips: map[string]tripInfo{},
-		loc: time.UTC, services: map[string]*service{}, freqs: map[string][]frequency{}, zr: zr,
+		services: map[string]*service{}, freqs: map[string][]frequency{}, zr: zr,
 		stopZones: map[string]*time.Location{},
 	}
 	// Large feeds have hundreds of thousands of trips but few distinct
@@ -156,9 +180,7 @@ func parseStatic(r io.ReaderAt, size int64) (*static, error) {
 	// The rest is only needed for timetabled trips. GTFS requires agency.txt
 	// and one of the calendar files, but a schedule without them still names
 	// lines and stops, so they are optional here.
-	var zones []string
 	err = readOptionalTable(zr, "agency.txt", func(r row) {
-		zones = append(zones, r.get("agency_timezone"))
 		if name := r.get("agency_name"); name != "" && !slices.Contains(s.agencies, name) {
 			s.agencies = append(s.agencies, strings.Clone(name))
 		}
@@ -166,11 +188,8 @@ func parseStatic(r io.ReaderAt, size int64) (*static, error) {
 	if err != nil {
 		return nil, err
 	}
-	for _, z := range zones {
-		if loc, ok := upstream.Zone(z); ok {
-			s.loc, s.zoned = loc, true
-			break
-		}
+	if s.loc, s.zoned, err = readZone(zr); err != nil {
+		return nil, err
 	}
 	if err := readServices(zr, s.services, in); err != nil {
 		return nil, err
@@ -200,18 +219,36 @@ func parseStatic(r io.ReaderAt, size int64) (*static, error) {
 	return s, nil
 }
 
-// readCoverageOnly reads a schedule's coverage without its routes, stops and
-// trips, for judging a cached schedule nobody is using.
-func readCoverageOnly(r io.ReaderAt, size int64) (coverage, error) {
+// readZone returns the first valid time zone in agency.txt, or UTC and false.
+func readZone(zr *zip.Reader) (*time.Location, bool, error) {
+	loc, ok := time.UTC, false
+	err := readOptionalTable(zr, "agency.txt", func(r row) {
+		if !ok {
+			if z, valid := upstream.Zone(r.get("agency_timezone")); valid {
+				loc, ok = z, true
+			}
+		}
+	})
+	return loc, ok, err
+}
+
+// readCoverageOnly reads a schedule's coverage and time zone without its
+// routes, stops and trips, for judging a cached schedule that is not in use.
+func readCoverageOnly(r io.ReaderAt, size int64) (coverage, *time.Location, error) {
 	zr, err := zip.NewReader(r, size)
 	if err != nil {
-		return coverage{}, fmt.Errorf("open GTFS zip: %w", err)
+		return coverage{}, nil, fmt.Errorf("open GTFS zip: %w", err)
+	}
+	loc, _, err := readZone(zr)
+	if err != nil {
+		return coverage{}, nil, err
 	}
 	services := map[string]*service{}
 	if err := readServices(zr, services, interner{}); err != nil {
-		return coverage{}, err
+		return coverage{}, nil, err
 	}
-	return readCoverage(zr, services)
+	c, err := readCoverage(zr, services)
+	return c, loc, err
 }
 
 // hasTimetable reports whether the schedule can give timetabled trips: it
