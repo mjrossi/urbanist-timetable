@@ -63,3 +63,5 @@ jobs:
       - uses: jdx/mise-action@v4
       - name: Start compose.yaml and save a change
         run: just compose-check
+      - name: Start the hosted site, and put a backup back
+        run: just host-check

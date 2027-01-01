@@ -91,6 +91,21 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+  # The hosted site. Without the variable FLY_APP there is none.
+  deploy:
+    needs: image
+    if: github.ref == 'refs/heads/main' && vars.FLY_APP != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v4
+        with:
+          install_args: aqua:superfly/flyctl
+      - run: flyctl deploy --app "$FLY_APP" --image "$IMAGE:sha-${GITHUB_SHA::7}" --ha=false
+        env:
+          FLY_APP: ${{ vars.FLY_APP }}
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+
   release:
     needs: ci
     if: github.ref_type == 'tag'
