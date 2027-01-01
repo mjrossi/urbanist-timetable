@@ -22,6 +22,10 @@ curl http://127.0.0.1:8080/api/v1/departures
 `ID` is a verified system, a directory ID such as `mdb-2929`, or a `[providers]`
 section. Searches take 2 to 100 characters.
 
+`host` answers the same addresses for who is signed in, without the clock and with texts
+that name no variables or files. It adds `/api/v1/session` and `/api/v1/account`, which are
+for its own pages.
+
 ## Departures
 
 ```json

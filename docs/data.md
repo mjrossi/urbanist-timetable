@@ -50,3 +50,21 @@ maintainers cannot license them to you. They are usually trademarks, which open
 data licenses do not cover: New York's MTA, for one, licenses its
 [route symbols](https://www.mta.info/doing-business-with-us/licensing-program)
 separately. Lines are shown by the name and color in the agency's own data.
+
+## The hosted site
+
+The site in [hosting.md](./hosting.md) shows departures to several people, so it offers only
+systems whose terms were read. This is an engineer's reading, not legal advice. Read the terms
+again before a site opens to the public or takes money.
+
+| Systems | Terms, read 2027-01-01 | What they allow | What they ask for | Key |
+|---|---|---|---|---|
+| `mta-subway`, `mta-bus-manhattan`, `mta-bus-bronx`, `mta-bus-brooklyn`, `mta-bus-queens`, `mta-bus-staten-island`, `mta-bus-company` | [MTA](https://www.mta.info/developers/terms-and-conditions), of 2024-03-13 | Showing the data to riders from a server of your own, which must stand between them and the MTA | Say when data is more than a minute old. Do not imply that it is accurate, complete or timely. No logos, maps or symbols without a license | Buses: one for the site |
+| `cta` | [CTA](https://www.transitchicago.com/developers/terms) | Distributing, showing and processing the data to help riders, and keeping copies that are up to date | The credit. No implied endorsement. You answer for claims against the CTA. When permission ends, delete all its data, timetables too | One for the site, which cannot be passed on |
+| `bart` | [BART](https://www.bart.gov/schedules/developers/developer-license-agreement) | Using, copying and passing on the data | No BART trademarks. BART can end it | None |
+| `mbta` | MassDOT Developers License Agreement, of 2009-11-13, from [the MBTA's page](https://www.mbta.com/developers) | Using, copying and passing on the data, also with other data | Credit MassDOT. Do not misrepresent the data or guarantee it. No logos. MassDOT can end it | None |
+
+How the site keeps to them: the sources are credited at the foot of each page with departures, and
+so is that times can be late, wrong or missing and that no agency endorses the site. A board says
+when its live times are more than a minute old. People never get the keys, and
+[taking a system off](./hosting.md#changes) deletes its data.

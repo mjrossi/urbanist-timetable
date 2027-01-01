@@ -165,7 +165,8 @@ docker compose up -d
 ```
 
 [docs/web.md](./docs/web.md) covers that, a password, a proxy and access from
-outside.
+outside. To run a site where several people keep their own boards, see
+[docs/hosting.md](./docs/hosting.md).
 
 ## On a pixel clock
 
@@ -409,6 +410,7 @@ just ci          # lint, test, validate the example config
 | `just example` | Builds the example importer, a module of its own |
 | `just release-check` | Validates the GoReleaser config and builds a snapshot |
 | `just docker-build` / `just docker-run [config]` / `just docker-serve [config]` | Builds the image; runs the clock, or the web app, in it against `config.toml`. The folder is mounted read-only |
+| `just host-check` | Checks the site with the local image: joining, keeping boards, and putting a backup back |
 | `just compose-up` / `just compose-down` / `just compose-check` | Starts and stops `compose.yaml` with the local image; checks that it starts, saves a change and keeps it |
 
 Secrets for local runs go in `mise.local.toml` (gitignored); copy
