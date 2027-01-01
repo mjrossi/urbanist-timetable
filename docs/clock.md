@@ -421,7 +421,10 @@ and says so under the board; its `--lines`, `--destinations` and
   is retried with backoff, from one minute up to one hour. Apps of other
   senders, scripts and built-in apps are left alone.
 - Logs show each board's configuration and changes of state. Set
-  `TIMETABLE_LOG_LEVEL=debug` to log every fetch and push.
+  `TIMETABLE_LOG_LEVEL=debug` to log every fetch and push. Lines name a `board`, a
+  `stop` with its system, such as `bart:EMBR`, or a `system`. `err` says what went
+  wrong, and `problems` has an agency's answer as fields. With `serve`, `part` is
+  `clock` or `web`, for which of them met it.
 - The clock forgets pushed apps when it restarts; the next poll restores
   them.
 

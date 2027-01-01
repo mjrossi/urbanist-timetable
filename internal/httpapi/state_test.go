@@ -1,6 +1,7 @@
 package httpapi_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -240,4 +241,28 @@ func TestSetWithAnotherProvider(t *testing.T) {
 			}
 		})
 	}
+}
+
+// An open page asks again and again, which must not repeat what is wrong.
+func TestLastingProblemsAreLoggedOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var log bytes.Buffer
+		s := httpapi.New(httpapi.Config{App: &app.App{Now: time.Now}, Log: slog.New(slog.NewTextHandler(&log, nil))},
+			state(t, src, map[string]transit.Provider{"town": town{err: errors.New("is down")}, "down": town{}}))
+		for range 3 {
+			get(t, s, "/api/v1/departures")
+			time.Sleep(time.Minute)
+		}
+		if n := strings.Count(log.String(), "board not loaded"); n != 1 {
+			t.Errorf("logged %d times, want once:\n%s", n, log.String())
+		}
+		s.Set(state(t, src, map[string]transit.Provider{"town": town{}, "down": town{}}))
+		for range 2 {
+			get(t, s, "/api/v1/departures")
+			time.Sleep(time.Minute)
+		}
+		if n := strings.Count(log.String(), "board complete again"); n != 1 {
+			t.Errorf("the end is logged %d times, want once:\n%s", n, log.String())
+		}
+	})
 }

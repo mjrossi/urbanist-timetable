@@ -72,6 +72,7 @@ directory IDs.
 | `internal/fold` | lowercase, unaccented text for stop search and board names | none |
 | `internal/suggest` | what a mistyped name or search was meant to be | `fold` |
 | `internal/tomlout` | TOML values for generated files | none |
+| `internal/logs` | what log lines share: the format, the names of fields (`Board`, `Stop`, `System`, `Err`), and telling a lasting problem once (`Lasting`) | `transit` |
 | `internal/recent` | the systems and stops searches found, kept in the cache directory for shell completion | `atomicfile` |
 | `internal/directory` | systems from every directory: searching the catalog, the Mobility Database's feed list (cached a week) and Transitland's operators, and turning an ID into a system and its provider block (Transitland lookups cached a week) | `atomicfile`, `fold`, `suggest`, `tomlout`, `catalog` |
 | `internal/source` | opening providers by name: a configuration block, a system, or a type (`Opener`) | `transit`, `config`, `directory`, `catalog`, `providers` |
@@ -196,7 +197,7 @@ Rules, from [CLAUDE.md](../CLAUDE.md):
 | Outside `active_hours`, or in `quiet_hours` | No provider calls, and in `quiet_hours` no cleanup attempts. The board is withdrawn once; on the clock the app expires at once (see "Removed boards"). A failed withdrawal is retried until the app's lifetime has passed. A runner that starts then sends nothing, because it has pushed nothing to withdraw. |
 | A board is removed from the configuration | At the next start, `clockout.Cleanup` compares the configured boards with the names in the state file and calls `awtrix.Client.ForgetApps`, retrying until the clock answers: after 1 min, doubling up to 1 h. See below. |
 | The clock reboots | Pushed apps live in its RAM; the next tick pushes again. |
-| Pushing to the clock fails | Logged; the next tick retries. |
+| Pushing to the clock fails | Logged when it starts and, as `board shown`, when it ends; the next tick retries. |
 
 ## Removed boards
 

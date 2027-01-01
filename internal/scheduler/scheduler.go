@@ -6,10 +6,10 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"strconv"
 	"sync"
 	"time"
 
+	"github.com/mjrossi/urbanist-timetable/internal/logs"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit"
 )
 
@@ -185,7 +185,7 @@ func NewRunner(b Board, out Output, log *slog.Logger, now func() time.Time) *Run
 	return &Runner{
 		board: b,
 		out:   out,
-		log:   log.With(slog.String("board", b.Name)),
+		log:   log.With(logs.Board(b.Name)),
 		now:   now,
 		state: newStates(b.Sources),
 	}
@@ -257,8 +257,11 @@ func (r *Runner) Tick(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
+		// A clock that is off fails at every poll.
+		if r.phase != phasePublishFailed {
+			r.log.WarnContext(ctx, "the clock did not take the board", logs.Err(err))
+		}
 		r.phase = phasePublishFailed
-		r.log.WarnContext(ctx, "publish", slog.Any("err", err))
 		return
 	}
 	first := r.phase != phaseShown
@@ -293,7 +296,7 @@ func (r *Runner) hide(ctx context.Context, p phase) {
 	if r.shown {
 		if err := r.out.Withdraw(ctx, r.board.Name); err != nil {
 			if ctx.Err() == nil {
-				r.log.WarnContext(ctx, "hide board", slog.String("reason", reason), slog.Any("err", err))
+				r.log.WarnContext(ctx, "the board could not be hidden", slog.String("reason", reason), logs.Err(err))
 			}
 			return
 		}
@@ -413,7 +416,7 @@ func (r *Runner) lookAhead(ctx context.Context, src Source, st *sourceState, now
 	}
 	st.next, st.nextLook = time.Time{}, now.Add(lookAheadRetry)
 	if err != nil && ctx.Err() == nil {
-		r.log.DebugContext(ctx, "look ahead", slog.String("source", src.Name), slog.Any("err", err))
+		r.log.DebugContext(ctx, "could not look ahead", logs.Stop(src.Name), logs.Err(err))
 	}
 }
 
@@ -448,7 +451,7 @@ func (r *Runner) noteFallback(ctx context.Context, src Source, st *sourceState, 
 		return
 	}
 	st.onFallback = on
-	attrs := []any{slog.String("source", src.Name), slog.String("fallback", src.Fallback.Name)}
+	attrs := []any{logs.Stop(src.Name), slog.String("fallback", src.Fallback.Name)}
 	switch {
 	case on:
 		r.log.InfoContext(ctx, "using fallback", attrs...)
@@ -476,22 +479,21 @@ func (r *Runner) refresh(ctx context.Context, src Source, st *sourceState, now t
 		st.failures++
 		wait := min(r.board.PollInterval<<min(st.failures, 6), maxBackoff)
 		st.nextAttempt = now.Add(wait)
-		r.log.WarnContext(ctx, "fetch departures",
-			slog.String("source", src.Name),
+		r.log.WarnContext(ctx, "departures not fetched",
+			logs.Stop(src.Name),
 			slog.Int("failures", st.failures),
 			slog.Duration("retry_in", wait),
-			slog.Any("err", err),
-			problemsAttr(err))
+			logs.Err(err))
 		return
 	}
 	if partial == nil {
 		r.notePartial(ctx, src, st, nil)
 	}
 	if st.failures > 0 {
-		r.log.InfoContext(ctx, "source recovered", slog.String("source", src.Name))
+		r.log.InfoContext(ctx, "departures fetched again", logs.Stop(src.Name))
 	}
 	r.log.DebugContext(ctx, "fetched departures",
-		slog.String("source", src.Name),
+		logs.Stop(src.Name),
 		slog.Int("departures", len(deps)),
 		slog.Duration("took", time.Since(began)))
 	st.deps, st.fetchedAt, st.failures, st.nextAttempt = deps, now, 0, time.Time{}
@@ -508,22 +510,11 @@ func (r *Runner) notePartial(ctx context.Context, src Source, st *sourceState, p
 		return
 	}
 	if problem == nil {
-		r.log.InfoContext(ctx, "source complete again", slog.String("source", src.Name))
+		r.log.InfoContext(ctx, "departures complete again", logs.Stop(src.Name))
 	} else {
-		r.log.WarnContext(ctx, "partial departures", slog.String("source", src.Name), slog.String("err", msg), problemsAttr(problem))
+		r.log.WarnContext(ctx, "departures incomplete", logs.Stop(src.Name), logs.Err(problem))
 	}
 	st.partial = msg
-}
-
-// problemsAttr logs the fields of the upstream problems in err, keyed by
-// position, so a log search can match a status or host without parsing
-// the message. It is empty, and so dropped, when err holds none.
-func problemsAttr(err error) slog.Attr {
-	var attrs []any
-	for i, p := range transit.Problems(err) {
-		attrs = append(attrs, slog.Any(strconv.Itoa(i), p))
-	}
-	return slog.Group("problems", attrs...)
 }
 
 // RunAll runs every runner until ctx is done.

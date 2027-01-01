@@ -12,6 +12,7 @@ import (
 	"github.com/mjrossi/urbanist-timetable/internal/app"
 	"github.com/mjrossi/urbanist-timetable/internal/clockout"
 	"github.com/mjrossi/urbanist-timetable/internal/config"
+	"github.com/mjrossi/urbanist-timetable/internal/logs"
 	"github.com/mjrossi/urbanist-timetable/internal/scheduler"
 	"github.com/mjrossi/urbanist-timetable/pkg/awtrix"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit"
@@ -68,7 +69,7 @@ func (c *Clock) Run(ctx context.Context) error {
 	if c.opts.State != "" {
 		wg.Go(func() { newCleanup(c.cfg, c.opts.State, c.client, log).Run(ctx) })
 	} else {
-		log.InfoContext(ctx, "no state file; boards removed from the config keep their place on the clock")
+		log.InfoContext(ctx, "no state file; boards removed while this is not running keep their place on the clock")
 	}
 	err := scheduler.RunAll(ctx, c.runners)
 	wg.Wait()
@@ -160,14 +161,14 @@ func logBoard(ctx context.Context, log *slog.Logger, b config.Board) {
 			fallbacks = append(fallbacks, fb.System+":"+fb.ID)
 		}
 	}
-	attrs := []any{slog.String("board", b.Name), slog.Any("stops", stops)}
+	attrs := []any{logs.Board(b.Name), slog.Any("stops", stops)}
 	if len(fallbacks) > 0 {
 		attrs = append(attrs, slog.Any("fallbacks", fallbacks))
 	}
 	attrs = append(attrs,
 		slog.Any("active_hours", b.Clock.ActiveHours),
 		slog.Duration("poll_interval", b.Clock.PollInterval.D()),
-		slog.Duration("lifetime", b.Clock.RemoveAfter.D()))
+		slog.Duration("remove_after", b.Clock.RemoveAfter.D()))
 	log.InfoContext(ctx, "board configured", attrs...)
 }
 
@@ -188,13 +189,13 @@ func read(cfg *config.Config, missing map[string][]string) map[string][]string {
 // nothing when that needs a key too.
 func logMissing(ctx context.Context, log *slog.Logger, missing map[string][]string) {
 	for _, name := range slices.Sorted(maps.Keys(missing)) {
-		log.WarnContext(ctx, "no live times from a system: its variables are not set", slog.String("system", name), slog.Any("variables", missing[name]))
+		log.WarnContext(ctx, "no live times from a system: its variables are not set", logs.System(name), slog.Any("variables", missing[name]))
 	}
 }
 
 func logQuotaUses(ctx context.Context, log *slog.Logger, uses []config.QuotaUse) {
 	for _, u := range uses {
-		attrs := []any{slog.Any("providers", u.Providers), slog.Int("requests_per_month", u.Requests), slog.Int("monthly_quota", u.Quota)}
+		attrs := []any{slog.Any("systems", u.Providers), slog.Int("requests_per_month", u.Requests), slog.Int("monthly_quota", u.Quota)}
 		if u.Over() {
 			log.WarnContext(ctx, "estimated requests exceed the provider's monthly quota; raise refresh_interval or narrow active_hours", attrs...)
 		} else {

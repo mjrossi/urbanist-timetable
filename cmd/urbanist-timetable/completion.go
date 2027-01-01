@@ -14,6 +14,7 @@ import (
 
 	"github.com/mjrossi/urbanist-timetable/internal/config"
 	"github.com/mjrossi/urbanist-timetable/internal/directory"
+	"github.com/mjrossi/urbanist-timetable/internal/logs"
 	"github.com/mjrossi/urbanist-timetable/internal/recent"
 	"github.com/mjrossi/urbanist-timetable/internal/termout"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit"
@@ -186,7 +187,7 @@ func showCompletionCommand(c *cli.Command) { c.Hidden = false }
 // Failing only loses the hint, so it is not returned.
 func remember(c *cli.Command, err error) {
 	if err != nil {
-		newLogger(c).Debug("could not remember results for completion", "err", err)
+		newLogger(c).Debug("could not remember results for completion", logs.Err(err))
 	}
 }
 

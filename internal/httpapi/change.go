@@ -22,6 +22,7 @@ import (
 	"github.com/mjrossi/urbanist-timetable/internal/configedit"
 	"github.com/mjrossi/urbanist-timetable/internal/directory"
 	"github.com/mjrossi/urbanist-timetable/internal/fetch"
+	"github.com/mjrossi/urbanist-timetable/internal/logs"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit"
 )
 
@@ -94,7 +95,14 @@ func (s *Server) save(r *http.Request, do change) (changedBody, error) {
 	if err := s.config.Save(f, e.Text); err != nil {
 		return changedBody{}, err
 	}
-	s.config.Log.InfoContext(r.Context(), "the configuration was changed in the browser", slog.String("request", r.Method+" "+r.URL.Path), slog.String("board", e.Board), slog.Any("settings", e.Settings))
+	attrs := []any{slog.String("request", r.Method+" "+r.URL.Path)}
+	if e.Board != "" {
+		attrs = append(attrs, logs.Board(e.Board))
+	}
+	if len(e.Settings) > 0 {
+		attrs = append(attrs, slog.Any("settings", e.Settings))
+	}
+	s.config.Log.InfoContext(r.Context(), "the configuration was changed in the browser", attrs...)
 	now := app.File{Text: e.Text}
 	if file, err := config.Decode([]byte(e.Text)); err == nil {
 		body.Unset = app.NewlyUnset(f.File, file)
@@ -130,7 +138,7 @@ func (s *Server) refuse(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.As(err, &unknown):
 		p = newProblem(http.StatusNotFound, "There is no board with this name.")
 	default:
-		s.config.Log.WarnContext(r.Context(), "the configuration was not changed", slog.String("path", r.URL.Path), slog.Any("err", err))
+		s.config.Log.WarnContext(r.Context(), "the configuration was not changed", slog.String("path", r.URL.Path), logs.Err(err))
 		p = fileProblem(err)
 		if errors.As(err, &failed) {
 			p = newProblem(http.StatusForbidden, notSaved(failed))
@@ -284,7 +292,7 @@ func (a *api) checkStop(ctx context.Context, sys directory.System, block directo
 			return stop, nil, ctx.Err()
 		}
 		if len(app.MissingFor(a.File, sys, block)) == 0 {
-			a.Log.WarnContext(ctx, "the stop of a new board could not be checked", slog.Any("err", err))
+			a.Log.WarnContext(ctx, "the stop of a new board could not be checked", logs.Err(err))
 		}
 		return stop, unchecked, nil
 	}

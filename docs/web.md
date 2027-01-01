@@ -289,7 +289,10 @@ it at their next refresh.
 - **A variable that is not set** is named on the boards that need it. The clock
   shows those boards from the timetable, or leaves them off when that needs the
   key too. A system without such a timetable, such as Metro de Lisboa, needs its key
-  before its stops can be searched. Settings lists the keys that your boards use, and which are not set.
+  before its stops can be searched. Settings lists the keys that your boards use, and
+  which are not set.
+- **The log** has a problem with a board when it starts, changes and ends, not at
+  every refresh of an open page. Wrong passwords are logged, at most once a minute.
 - **Restart `serve`** after setting a variable, since a program reads its
   environment once, and after changing one of the settings below.
 

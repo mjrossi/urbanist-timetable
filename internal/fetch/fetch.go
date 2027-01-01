@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/mjrossi/urbanist-timetable/internal/logs"
 	"github.com/mjrossi/urbanist-timetable/internal/scheduler"
 	"github.com/mjrossi/urbanist-timetable/internal/termout"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit"
@@ -84,7 +85,7 @@ func All(ctx context.Context, now time.Time, log *slog.Logger, boards []Board) [
 	results := make([]Result, len(boards))
 	var wg sync.WaitGroup
 	for i, b := range boards {
-		wg.Go(func() { results[i] = b.fetch(ctx, now, log.With(slog.String("board", b.Name))) })
+		wg.Go(func() { results[i] = b.fetch(ctx, now, log.With(logs.Board(b.Name))) })
 	}
 	wg.Wait()
 	return results
@@ -241,7 +242,7 @@ func next(ctx context.Context, now time.Time, log *slog.Logger, stops []schedule
 		}
 		wg.Go(func() {
 			d, ok, err := transit.Next(ctx, s.Provider, s.StopID, now, s.Filter)
-			log.DebugContext(ctx, "looked ahead", slog.String("stop", s.Name), slog.Bool("found", ok), slog.Any("err", err))
+			log.DebugContext(ctx, "looked ahead", logs.Stop(s.Name), slog.Bool("found", ok), logs.Err(err))
 			if ok {
 				found[i] = d.Time()
 			}
@@ -287,8 +288,8 @@ func (b Board) fetchStop(ctx context.Context, now time.Time, log *slog.Logger, s
 func (b Board) fetchSource(ctx context.Context, now time.Time, log *slog.Logger, s scheduler.Source, msg string) ([]transit.Departure, error) {
 	start := time.Now()
 	deps, err := s.Provider.Departures(ctx, transit.Query{StopID: s.StopID, Now: now, Window: b.Window})
-	log.DebugContext(ctx, msg, slog.String("stop", s.Name),
-		slog.Int("departures", len(deps)), slog.Duration("took", time.Since(start).Round(time.Millisecond)), slog.Any("err", err))
+	log.DebugContext(ctx, msg, logs.Stop(s.Name),
+		slog.Int("departures", len(deps)), slog.Duration("took", time.Since(start).Round(time.Millisecond)), logs.Err(err))
 	return deps, err
 }
 

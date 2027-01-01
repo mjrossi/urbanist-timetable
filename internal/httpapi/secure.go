@@ -4,11 +4,14 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"errors"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/netip"
 	"net/url"
 	"strings"
+	"sync"
+	"time"
 )
 
 // Access says who may use a server.
@@ -18,6 +21,8 @@ type Access struct {
 	PublicURLs []string
 	// Password is asked for on every page, unless it is empty.
 	Password string
+	// Log is told of wrong passwords. It may be nil.
+	Log *slog.Logger
 }
 
 // contentPolicy lets pages load only their own files, so that text from a feed
@@ -60,6 +65,7 @@ func Secure(h http.Handler, a Access) (http.Handler, error) {
 	}))
 	next := cross.Handler(h)
 	want := sha256.Sum256([]byte(a.Password))
+	wrong := &wrongPasswords{log: a.Log}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		head := w.Header()
 		head.Set("Content-Security-Policy", contentPolicy)
@@ -77,9 +83,13 @@ func Secure(h http.Handler, a Access) (http.Handler, error) {
 			return
 		}
 		if a.Password != "" && r.URL.Path != "/healthz" {
-			_, given, _ := r.BasicAuth()
+			_, given, sent := r.BasicAuth()
 			got := sha256.Sum256([]byte(given))
 			if subtle.ConstantTimeCompare(got[:], want[:]) != 1 {
+				// A browser's first request has none.
+				if sent {
+					wrong.note(r)
+				}
 				head.Set("WWW-Authenticate", `Basic realm="Urbanist Timetable", charset="UTF-8"`)
 				http.Error(w, "Enter the password that Urbanist Timetable was started with. Any user name works.", http.StatusUnauthorized)
 				return
@@ -101,4 +111,30 @@ func allowed(host string, names map[string]bool) bool {
 		return true
 	}
 	return names[strings.ToLower(name)]
+}
+
+// wrongEvery is how often wrong passwords are logged at most, so that guessing
+// does not fill the log.
+const wrongEvery = time.Minute
+
+type wrongPasswords struct {
+	log   *slog.Logger
+	mu    sync.Mutex
+	count int
+	last  time.Time
+}
+
+// note logs a wrong password, with how many there were since the last line.
+func (p *wrongPasswords) note(r *http.Request) {
+	if p.log == nil {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.count++
+	if now := time.Now(); now.Sub(p.last) >= wrongEvery {
+		from, _, _ := net.SplitHostPort(r.RemoteAddr)
+		p.log.WarnContext(r.Context(), "wrong password", slog.String("from", from), slog.Int("attempts", p.count))
+		p.last, p.count = now, 0
+	}
 }

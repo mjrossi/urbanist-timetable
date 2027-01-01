@@ -1,7 +1,9 @@
 package httpapi_test
 
 import (
+	"bytes"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -104,5 +106,28 @@ func TestSecureRefusesPublicURLs(t *testing.T) {
 		if err == nil || strings.Contains(err.Error(), "secret") {
 			t.Errorf("%s: err = %v", u, err)
 		}
+	}
+}
+
+func TestWrongPasswordsAreLogged(t *testing.T) {
+	var log bytes.Buffer
+	h := secured(t, httpapi.Access{Password: "test-pass", Log: slog.New(slog.NewTextHandler(&log, nil))})
+	ask := func(password string) {
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "http://localhost/", nil)
+		if password != "" {
+			r.SetBasicAuth("me", password)
+		}
+		h.ServeHTTP(httptest.NewRecorder(), r)
+	}
+	ask("")
+	ask("test-pass")
+	if log.Len() != 0 {
+		t.Errorf("logged without a wrong password: %s", log.String())
+	}
+	for range 3 {
+		ask("guess-one")
+	}
+	if got := log.String(); strings.Count(got, "wrong password") != 1 || !strings.Contains(got, "from=192.0.2.1") || strings.Contains(got, "guess") {
+		t.Errorf("three guesses in a minute: %s, want one line without them", got)
 	}
 }

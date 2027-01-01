@@ -3,7 +3,6 @@ package httpapi
 import (
 	"errors"
 	"io/fs"
-	"log/slog"
 	"net/http"
 	"strings"
 
@@ -11,6 +10,7 @@ import (
 	"github.com/mjrossi/urbanist-timetable/internal/atomicfile"
 	"github.com/mjrossi/urbanist-timetable/internal/config"
 	"github.com/mjrossi/urbanist-timetable/internal/configedit"
+	"github.com/mjrossi/urbanist-timetable/internal/logs"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit/catalog"
 )
 
@@ -78,7 +78,7 @@ func (s *Server) showConfig(w http.ResponseWriter, r *http.Request) {
 	if s.config.Save == nil {
 		body.ReadOnly = onlyShows
 	} else if err := s.config.App.CanSave(); err != nil {
-		s.config.Log.InfoContext(r.Context(), "the configuration cannot be changed in the browser", slog.Any("err", err))
+		s.config.Log.InfoContext(r.Context(), "the configuration cannot be changed in the browser", logs.Err(err))
 		body.ReadOnly = notSaved(err)
 	}
 	body.Writable = body.ReadOnly == ""

@@ -95,6 +95,7 @@ Part of the Urbanist family with *The Urbanist Lexicon* (mjrossi.com) and
 - `internal/fetch/` — one fetch of a board's departures for the terminal,
   with fallbacks.
 - `internal/atomicfile/` — replacing a file in one step.
+- `internal/logs/` — what log lines share: format, field names, lasting problems.
 - `internal/recent/` — the systems and stops searches found, kept in the
   cache directory for shell completion.
 - `internal/scheduler/` — polling, active and quiet hours, backoff,
@@ -134,7 +135,9 @@ Mirrors urbanist-atlas.
   (`pkg/transit/providers/gtfsrt/feed.go`), so no protobuf module is
   needed. Ask the maintainer before adding any other module.
 - **Logging:** `log/slog` with an explicit `*slog.Logger`; JSON in
-  production, text in development.
+  production, text in development. Take the fields that lines share from
+  `internal/logs`. A message is a short lowercase statement of what happened, and a
+  problem that lasts is logged when it starts, changes and ends.
 - **Errors:** stdlib `errors` and `fmt.Errorf("...: %w", err)`.
 - **Config:** a TOML file for boards and providers; flags with `TIMETABLE_*`
   env-var fallbacks for process settings. `${NAME}` in clock and provider

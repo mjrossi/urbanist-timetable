@@ -3,13 +3,13 @@ package httpapi
 import (
 	"cmp"
 	"context"
-	"log/slog"
 	"net/http"
 	"slices"
 	"strings"
 
 	"github.com/mjrossi/urbanist-timetable/internal/app"
 	"github.com/mjrossi/urbanist-timetable/internal/directory"
+	"github.com/mjrossi/urbanist-timetable/internal/logs"
 	"github.com/mjrossi/urbanist-timetable/internal/termout"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit"
 	"github.com/mjrossi/urbanist-timetable/pkg/transit/catalog"
@@ -188,7 +188,7 @@ func (a *api) searchAgencies(r *http.Request) (any, error) {
 		// The next search tries the directory again.
 		a.agencies.forget(key)
 		for _, err := range res.Problems {
-			a.Log.WarnContext(r.Context(), "directory not searched", slog.Any("err", err))
+			a.Log.WarnContext(r.Context(), "directory not searched", logs.Err(err))
 			body.Problems = append(body.Problems, explain(err, "Some agencies may be missing: a directory did not answer."))
 		}
 	}

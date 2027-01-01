@@ -79,10 +79,10 @@ func TestFailedLookAheadStillPublishes(t *testing.T) {
 	if _, ok := h.out.pushes[0].Next(start); ok {
 		t.Error("Next is set after a failed look-ahead")
 	}
-	if count(h.logs.debug, "look ahead") != 1 {
+	if count(h.logs.debug, "could not look ahead") != 1 {
 		t.Errorf("debug logs = %q, want one look-ahead failure", h.logs.debug)
 	}
-	if count(h.logs.msgs, "fetch departures") != 0 {
+	if count(h.logs.msgs, "departures not fetched") != 0 {
 		t.Errorf("logs = %q; a failed look-ahead is not a failed fetch", h.logs.msgs)
 	}
 }
