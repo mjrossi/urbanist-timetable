@@ -113,6 +113,9 @@ func CheckDepartures(t testing.TB, q transit.Query, deps []transit.Departure) {
 		if d.Predicted != nil && d.Predicted.IsZero() {
 			t.Errorf("departure %d: predicted time set but zero; use nil for no prediction", i)
 		}
+		if d.Predicted == nil && !d.AsOf.IsZero() {
+			t.Errorf("departure %d: as of %s without a prediction", i, d.AsOf)
+		}
 		switch d.Status {
 		case transit.StatusScheduled, transit.StatusCanceled, transit.StatusAdded:
 		default:

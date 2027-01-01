@@ -25,9 +25,11 @@ func merge(st *static, plans []planned, feeds []feed, q transit.Query) ([]transi
 	byTrip := map[string][]*tripUpdate{}
 	byStart := map[tripStart]*tripUpdate{}
 	detours := map[string][]*tripUpdate{}
+	asOf := map[*tripUpdate]time.Time{}
 	for _, f := range feeds {
 		for i := range f.trips {
 			tu := &f.trips[i]
+			asOf[tu] = f.asOf()
 			if tu.detour {
 				detours[tu.tripID] = append(detours[tu.tripID], tu)
 			} else if _, ok := st.trips[tu.tripID]; ok {
@@ -69,7 +71,7 @@ func merge(st *static, plans []planned, feeds []feed, q transit.Query) ([]transi
 				}
 				if ok {
 					at = at.In(q.Now.Location())
-					d.Predicted = &at
+					d.Predicted, d.AsOf = &at, asOf[tu]
 					shown[predictionOf(tu, at)] = true
 				}
 			}
@@ -282,6 +284,7 @@ func departures(st *static, f feed, q transit.Query, used map[*tripUpdate]bool, 
 				StopID:    q.StopID,
 				Scheduled: t.Add(-time.Duration(ev.delay) * time.Second),
 				Predicted: &t,
+				AsOf:      f.asOf(),
 				Status:    status(tu.relation),
 			})
 		}

@@ -156,6 +156,34 @@ func TestContract(t *testing.T) {
 	})
 }
 
+// The times are those in the recorded feeds' headers.
+func TestLiveTimesHaveTheirFeedsTime(t *testing.T) {
+	for dir, tt := range map[string]struct {
+		stop string
+		now  time.Time
+		want int64
+	}{"mta": {"235", mtaRecorded, 1795441269}, "bart": {"EMBR", bartRecorded, 1795441272}} {
+		deps, err := newAgency(t, dir).provider(t).Departures(t.Context(), transit.Query{StopID: tt.stop, Now: tt.now, Window: 15 * time.Minute})
+		if err != nil {
+			t.Fatal(err)
+		}
+		live := 0
+		for _, d := range deps {
+			var want time.Time
+			if d.Realtime() {
+				live++
+				want = time.Unix(tt.want, 0)
+			}
+			if !d.AsOf.Equal(want) {
+				t.Errorf("%s: live %v as of %v, want %v", dir, d.Realtime(), d.AsOf, want)
+			}
+		}
+		if live == 0 {
+			t.Errorf("%s: no live departures", dir)
+		}
+	}
+}
+
 type row struct{ Time, Scheduled, Line, Color, Headsign string }
 
 func summarize(deps []transit.Departure) []row {

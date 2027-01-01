@@ -173,7 +173,9 @@ type Departure struct {
 	// Predicted is the realtime estimate, or nil when only the schedule is
 	// known.
 	Predicted *time.Time
-	Status    Status
+	// AsOf is when the source made the prediction, or zero when it does not say.
+	AsOf   time.Time
+	Status Status
 }
 
 // Time is the best known departure time: the prediction if there is one,

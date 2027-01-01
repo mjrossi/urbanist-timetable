@@ -58,12 +58,21 @@ func TestDecodeHandBuilt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := feed{trips: []tripUpdate{{
+	want := feed{at: 1700000000, trips: []tripUpdate{{
 		tripID: "t1", routeID: "R", startDate: "20231114", startTime: "25:10:00", direction: 1, relation: tripCanceled,
 		stops: []stopTimeUpdate{{stopID: "S1N", seq: 7, hasSeq: true, relation: stopSkipped, arrival: event{time: 1700000300, hasTime: true, delay: -90, hasDelay: true}}},
 	}}}
 	if diff := cmp.Diff(want, f, cmp.AllowUnexported(feed{}, tripUpdate{}, stopTimeUpdate{}, event{})); diff != "" {
 		t.Errorf("mismatch (-want +got):\n%s", diff)
+	}
+}
+
+func TestFeedWithoutATime(t *testing.T) {
+	for name, header := range map[string][]byte{"none": nil, "zero": varint(3, 0)} {
+		f, err := decodeFeed(bytesField(1, header))
+		if err != nil || !f.asOf().IsZero() {
+			t.Errorf("%s: %v, %v", name, f.asOf(), err)
+		}
 	}
 }
 

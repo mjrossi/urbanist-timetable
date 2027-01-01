@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 )
 
 // This file decodes the parts of a GTFS-Realtime FeedMessage that departure
@@ -30,7 +31,17 @@ const (
 )
 
 type feed struct {
+	// at is when the feed was made, in Unix seconds, or 0 when it does not say.
+	at    int64
 	trips []tripUpdate
+}
+
+// asOf is when the feed was made, or zero.
+func (f feed) asOf() time.Time {
+	if f.at <= 0 {
+		return time.Time{}
+	}
+	return time.Unix(f.at, 0)
 }
 
 type tripUpdate struct {
@@ -71,9 +82,13 @@ func decodeFeed(b []byte) (feed, error) {
 	err := fields(b, func(num, wt int, _ uint64, data []byte) error {
 		switch {
 		case num == 1 && wt == wireBytes: // header
-			// Nothing in it is needed, but a malformed one means the body
-			// is not a feed.
-			return fields(data, func(int, int, uint64, []byte) error { return nil })
+			// A malformed one means the body is not a feed.
+			return fields(data, func(num, wt int, v uint64, _ []byte) error {
+				if num == 3 && wt == wireVarint { // timestamp
+					f.at = int64(v)
+				}
+				return nil
+			})
 		case num == 2 && wt == wireBytes: // entity
 			var (
 				tu      tripUpdate
